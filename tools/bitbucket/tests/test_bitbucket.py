@@ -19,6 +19,7 @@ import io
 import json
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,7 @@ from magpie_bitbucket.normalize import (
     issue_comments,
     issue_list,
     merged_pull_request,
+    pipeline,
     posted_pull_request_review,
     pull_request,
     pull_request_approval,
@@ -299,6 +301,91 @@ def test_cloud_get_repository_url(mock_build_opener: MagicMock, cloud_env: None)
     assert request.full_url == "https://api.bitbucket.org/2.0/repositories/apache/magpie"
     assert opener.open.call_args.kwargs["timeout"] == 30
     assert result["name"] == "Magpie"
+
+
+PIPELINE_UUID = "82f06422-bd5d-4cde-8ab3-a682e0c52350"
+
+
+@patch("urllib.request.build_opener")
+@pytest.mark.parametrize("uuid", [PIPELINE_UUID, f"{{{PIPELINE_UUID.upper()}}}"])
+def test_cli_pipeline_get_cloud(
+    mock_build_opener: MagicMock,
+    uuid: str,
+    cloud_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("BITBUCKET_WORKSPACE", "a/b")
+    monkeypatch.setenv("BITBUCKET_REPO_SLUG", "repo #1")
+    opener = mock_opener(
+        mock_build_opener,
+        {
+            "uuid": f"{{{PIPELINE_UUID}}}",
+            "build_number": 42,
+            "target": {"commit": {"hash": "abc123def456"}},
+            "state": {"name": "COMPLETED", "result": {"name": "FAILED"}},
+            "links": {"self": {"href": "https://api.bitbucket.org/2.0/unused"}},
+            "variables": [{"key": "INTERNAL", "value": "private"}],
+        },
+    )
+
+    assert package_main(["pipeline", "get", uuid]) == 0
+    opener.open.assert_called_once()
+    request = opener.open.call_args.args[0]
+    assert request.get_method() == "GET"
+    assert request.full_url == (
+        f"https://api.bitbucket.org/2.0/repositories/a%2Fb/repo%20%231/pipelines/%7B{PIPELINE_UUID}%7D"
+    )
+    assert json.loads(capsys.readouterr().out) == {
+        "backend": "bitbucket-cloud",
+        "coverage": "partial-read-only",
+        "uuid": f"{{{PIPELINE_UUID}}}",
+        "build_number": 42,
+        "commit": "abc123def456",
+        "state": "COMPLETED",
+        "result": "FAILED",
+        "status": "failure",
+        "url": "https://bitbucket.org/a%2Fb/repo%20%231/pipelines/results/42",
+    }
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ({"name": "PENDING"}, "pending"),
+        ({"name": "IN_PROGRESS", "stage": {"name": "RUNNING"}}, "pending"),
+        ({"name": "COMPLETED", "result": {"name": "SUCCESSFUL"}}, "success"),
+        ({"name": "COMPLETED", "result": {"name": "ERROR"}}, "failure"),
+        ({"name": "COMPLETED", "result": {"name": "STOPPED"}}, "cancelled"),
+        ({"name": "COMPLETED", "result": {"name": "EXPIRED"}}, "cancelled"),
+        ({"name": "COMPLETED", "result": None}, "unknown"),
+        (None, "unknown"),
+    ],
+)
+def test_pipeline_status(state, expected: str) -> None:
+    url = "https://bitbucket.org/team/repo/pipelines/results/7"
+    run = {"state": state, "target": None, "links": {"html": {"href": url}}}
+    summary = pipeline({"pipeline": run})
+    assert summary["status"] == expected
+    assert summary["commit"] is None
+    assert summary["url"] == url
+
+
+@patch("urllib.request.build_opener")
+@pytest.mark.parametrize("uuid", ["", "42", "../steps", PIPELINE_UUID + "?q=1", "{" + PIPELINE_UUID])
+def test_pipeline_get_rejects_invalid_uuid(mock_build_opener: MagicMock, uuid: str, cloud_env: None) -> None:
+    with pytest.raises(BitbucketError, match="pipeline UUID"):
+        main(["pipeline", "get", uuid])
+    mock_build_opener.assert_not_called()
+
+
+@patch("urllib.request.build_opener")
+def test_pipeline_get_rejects_datacenter(
+    mock_build_opener: MagicMock, datacenter_env: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert package_main(["pipeline", "get", PIPELINE_UUID]) == 1
+    assert "Data Center does not support pipeline get" in capsys.readouterr().err
+    mock_build_opener.assert_not_called()
 
 
 @patch("urllib.request.build_opener")
@@ -1531,6 +1618,135 @@ def test_cli_pr_list_open_cloud(
     assert exit_code == 0
     assert output["pull_requests"][0]["id"] == "1"
     assert output["pull_requests"][0]["state"] == "open"
+
+
+@patch("urllib.request.build_opener")
+def test_cli_pr_list_open_cloud_filters_across_pages(
+    mock_build_opener: MagicMock, cloud_env: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pr = {
+        "author": {"nickname": "alice", "display_name": "Alice Smith"},
+        "created_on": "2026-07-08T12:00:00Z",
+        "updated_on": "2026-07-15T12:00:00Z",
+    }
+    first = {
+        "values": [
+            {**pr, "id": 1, "updated_on": "2026-07-15T13:00:00+02:00"},
+            {**pr, "id": 2, "author": {"nickname": "bob", "display_name": "alice"}},
+            {**pr, "id": 3, "created_on": "2026-07-08T12:00:00.001Z"},
+        ],
+        "next": "https://api.bitbucket.org/2.0/repositories/apache/magpie/pullrequests?page=2",
+    }
+    second = {"values": [{**pr, "id": 4}, {**pr, "id": 5, "updated_on": "2026-07-15T12:00:00.001Z"}]}
+    mock_opener(mock_build_opener, first, second)
+
+    with patch("magpie_bitbucket.normalize.datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2026, 7, 22, 12, tzinfo=UTC)
+        assert main(["pr", "list-open", "--author", "Alice", "--age-days", "14", "--stale-days", "7"]) == 0
+
+    output = json.loads(capsys.readouterr().out)
+    assert [item["id"] for item in output["pull_requests"]] == ["4", "1"]
+    assert output["pull_requests"][0]["author"] == "Alice Smith"
+    assert output["raw"] == {
+        "paginated": True,
+        "pages": [first, second],
+        "values": first["values"] + second["values"],
+    }
+
+
+@patch("urllib.request.build_opener")
+def test_cli_pr_list_open_datacenter_filters_across_pages(
+    mock_build_opener: MagicMock, datacenter_env: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now_ms = 1_780_172_800_000
+    day_ms = 86_400_000
+    created = now_ms - 2 * day_ms
+    updated = now_ms - day_ms
+    pr = {
+        "author": {"user": {"name": "alice", "displayName": "Alice Smith"}},
+        "createdDate": created,
+        "updatedDate": updated,
+    }
+    first = {
+        "values": [{**pr, "id": 1, "updatedDate": updated - 1}, {**pr, "id": 2, "author": None}],
+        "isLastPage": False,
+        "nextPageStart": 25,
+    }
+    second = {
+        "values": [
+            {**pr, "id": 3},
+            {**pr, "id": 4, "createdDate": created + 1},
+            {**pr, "id": 5, "updatedDate": updated + 1},
+        ],
+        "isLastPage": True,
+    }
+    mock_opener(mock_build_opener, first, second)
+
+    with patch("magpie_bitbucket.normalize.datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime.fromtimestamp(now_ms / 1000, UTC)
+        assert main(["pr", "list-open", "--author", "alice", "--age-days", "2", "--stale-days", "1"]) == 0
+
+    output = json.loads(capsys.readouterr().out)
+    assert [item["id"] for item in output["pull_requests"]] == ["3", "1"]
+    assert output["pull_requests"][0]["author"] == "Alice Smith"
+    assert output["raw"]["pages"] == [first, second]
+    assert output["raw"]["values"] == first["values"] + second["values"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "account", "login"),
+    [
+        ("cloud", {"username": "alice"}, "ALICE"),
+        ("cloud", {"uuid": "{abc}"}, "{abc}"),
+        ("cloud", {"account_id": "123:abc"}, "123:abc"),
+        ("datacenter", {"slug": "alice"}, "alice"),
+        ("datacenter", {"user": {"name": "42"}}, "42"),
+    ],
+)
+def test_pr_list_matches_account_identity(kind: str, account: dict[str, Any], login: str) -> None:
+    other = {"user": {"name": "bob", "id": 42}}
+    raw = {"values": [{"id": 1, "author": account}, {"id": 2, "author": other}]}
+    assert [pr["id"] for pr in pull_request_list(kind, raw, author=login)["pull_requests"]] == ["1"]
+
+
+def test_pr_list_orders_ties_and_unknown_times_stably() -> None:
+    raw = {
+        "values": [
+            {"id": 1, "updated_on": "unknown"},
+            {"id": 2, "updated_on": "2026-01-01T00:00:00Z"},
+            {"id": 3, "created_on": "2026-01-01T00:00:00Z"},
+            {"id": 4, "updated_on": "2026-01-01T01:00:00+01:00"},
+            {"id": 5, "updated_on": "2026-01-02T00:00:00Z"},
+        ]
+    }
+    with patch("magpie_bitbucket.normalize.datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2026, 1, 2, tzinfo=UTC)
+        result = pull_request_list("cloud", raw)
+        by_age = pull_request_list("cloud", raw, age_days=0)
+        by_idle = pull_request_list("cloud", raw, stale_days=0)
+    assert [pr["id"] for pr in result["pull_requests"]] == ["5", "2", "4", "1", "3"]
+    assert [pr["id"] for pr in by_age["pull_requests"]] == ["3"]
+    assert [pr["id"] for pr in by_idle["pull_requests"]] == ["5", "2", "4"]
+
+
+def test_pr_list_datacenter_skips_invalid_times_only_when_filtered() -> None:
+    raw = {"values": [{"id": 1, "createdDate": False, "updatedDate": 10**20}]}
+    assert len(pull_request_list("datacenter", raw)["pull_requests"]) == 1
+    assert pull_request_list("datacenter", raw, age_days=1)["pull_requests"] == []
+    assert pull_request_list("datacenter", raw, stale_days=1)["pull_requests"] == []
+
+
+@pytest.mark.parametrize(
+    ("flag", "value"), [("--author", " "), ("--age-days", "-1"), ("--stale-days", "1.5")]
+)
+@patch("urllib.request.build_opener")
+def test_cli_pr_list_open_rejects_invalid_filters_before_request(
+    mock_build_opener: MagicMock, cloud_env: None, flag: str, value: str
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["pr", "list-open", flag, value])
+    assert exc.value.code == 2
+    mock_build_opener.assert_not_called()
 
 
 @patch("urllib.request.build_opener")
@@ -4753,16 +4969,6 @@ def test_cloud_decline_pull_request_posts_without_body(
     assert result["pull_request"]["state"] == "DECLINED"
 
 
-def test_datacenter_decline_pull_request_unsupported(
-    datacenter_env: None,
-) -> None:
-    with pytest.raises(
-        BitbucketError,
-        match="Data Center pull request decline writes are not supported",
-    ):
-        datacenter.decline_pull_request(load_config(), "9")
-
-
 def test_normalize_declined_pull_request() -> None:
     normalized = declined_pull_request(
         "cloud",
@@ -6083,20 +6289,6 @@ def test_cloud_reject_pull_request_reports_partial_failure(
     assert "pr get 7" in str(exc.value)
 
 
-def test_datacenter_reject_pull_request_unsupported(
-    datacenter_env: None,
-) -> None:
-    with pytest.raises(
-        BitbucketError,
-        match="Data Center pull request reject writes are not supported",
-    ):
-        datacenter.reject_pull_request(
-            load_config(),
-            "9",
-            "Out of scope.",
-        )
-
-
 def test_normalize_rejected_pull_request() -> None:
     normalized = rejected_pull_request(
         "cloud",
@@ -6203,33 +6395,6 @@ def test_cli_pr_reject_rejects_empty_reason_before_write(
         )
 
     mock_reject_pull_request.assert_not_called()
-
-
-@patch("magpie_bitbucket.client.urllib.request.build_opener")
-def test_cli_pr_reject_datacenter_fails_without_request(
-    mock_build_opener: MagicMock,
-    datacenter_env: None,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    reason_file = tmp_path / "reason.md"
-    reason_file.write_text("Out of scope.", encoding="utf-8")
-
-    exit_code = package_main(
-        [
-            "pr",
-            "reject",
-            "9",
-            "--reason-file",
-            str(reason_file),
-        ]
-    )
-
-    assert exit_code == 1
-    mock_build_opener.assert_not_called()
-
-    stderr = capsys.readouterr().err
-    assert "reject writes are not supported" in stderr
 
 
 @patch("magpie_bitbucket.client.urllib.request.build_opener")

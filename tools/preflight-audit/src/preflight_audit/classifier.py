@@ -17,7 +17,7 @@
 """Pure classifier for the bulk-mode pre-flight no-op skip decision.
 
 This module is the executable spec of the rule table documented in
-[`.claude/skills/security-issue-sync/bulk-mode.md`](../../../.claude/skills/security-issue-sync/bulk-mode.md).
+[`security-issue-sync/bulk-mode.md`](../../../../plugins/magpie-security/skills/issue-sync/bulk-mode.md).
 Both representations must stay in sync — a PR that changes one
 should change the other.
 

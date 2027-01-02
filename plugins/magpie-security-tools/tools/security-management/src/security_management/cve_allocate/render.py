@@ -38,8 +38,9 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from security_management.cve_allocate.gate import CVE_ALLOCATED, record_url
+from security_management.cve_allocate.gate import CVE_ALLOCATED
 from security_management.shared import refs, rollup
+from security_management.shared.cve_tool import record_url
 from security_management.shared.rollup import code, one_line
 from security_management.shared.selectors import CVE
 from security_management.shell import dq
@@ -188,6 +189,11 @@ def rollup_entry(data: Mapping[str, Any]) -> dict[str, Any]:
     allocated_via = f"Allocated via the project's CVE tool at {one_line(data.get('allocate_url') or 'the allocation form')}"
     if one_line(data.get("allocated_by")) == "api":
         allocated_via = "Allocated through the CVE tool's API"
+    elif one_line(data.get("allocated_by")) == "reuse":
+        allocated_via = (
+            "Reserved earlier for an issue that did not need it and never given out; its record shows the old "
+            "title and text until this CVE JSON is pushed"
+        )
     mapping = (
         f" Scope `{scope}` → product `{product}` → `packageName` `{package}`." if scope and product else ""
     )

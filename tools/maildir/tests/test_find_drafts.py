@@ -73,6 +73,20 @@ def test_matches_by_thread_message_id(tmp_path):
     assert by_root[0]["draft_flag"] is True
 
 
+def test_matches_raw_utf8_thread_headers(tmp_path):
+    drafts = tmp_path / "Drafts"
+    box = mailbox.Maildir(str(drafts), create=True)
+    # Store wire bytes so the email parser sees the UTF-8 headers unchanged.
+    key = box.add("In-Reply-To: <回复@example.org>\r\nReferences: <报告@example.org>\r\n\r\nHi".encode())
+    box.close()
+
+    for wanted in ("报告@example.org", "<回复@example.org>"):
+        (match,) = find_drafts(drafts, message_ids=[wanted])
+        assert match["file"] == key
+        assert match["in_reply_to"] == "<回复@example.org>"
+    assert find_drafts(drafts, message_ids=["其他@example.org"]) == []
+
+
 def test_subject_ignores_reply_prefixes_and_case(tmp_path):
     drafts = tmp_path / "Drafts"
     _draft(drafts, subject="RE: Re: Path traversal in upload")

@@ -5,7 +5,7 @@
 
 The drafted subject + body go to the ATR platform, which *sends* the `[VOTE]` to `<vote_list>` and *tabulates* replies.
 The skill still sends nothing: the Step 2 render's `atr_vote_command` is a paste-ready `atr vote start` command for the RM to run under their own ATR credentials
-(`-m <vote_list>`, `--duration <vote_window_hours>`, the final subject, `--body-file <atr_body_file>`, `--revision <rev>`, and `--no-auto-publish`, which is REQUIRED for the hybrid: ATR must NOT publish, SVN owns promotion).
+(`-m <vote_list>`, `--duration <vote_window_hours>`, the final subject, `--body-file <atr_body_file>`, `--revision <rev>`, and `--no-auto-publish`, which is REQUIRED: ATR must not publish when the vote passes, because promotion is a separate step (ATR Finish under `release_dist_backend = atr`, the dist backend under the hybrid)).
 `<atr-project>` is `atr_project`, or the `<project>` slug when unset.
 Verb and flag names may shift between ATR releases; tell the RM to confirm them with `atr vote start --help`,
 and to acknowledge any concern-group keys `atr check concerns <atr-project> <version>` lists with `--concerns-noted`.

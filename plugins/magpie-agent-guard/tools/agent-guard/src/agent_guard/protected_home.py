@@ -35,10 +35,14 @@ PROTECTED_HOME_DIRS = (
     ".azure",
     # gpg's secret keys; signing goes through gpg-agent, which reads them itself.
     ".gnupg/private-keys-v1.d",
+    # The revocation certificates gpg writes next to each new key.
+    ".gnupg/openpgp-revocs.d",
     # uv's credentials store (`uv auth login`), plain text by default.
     ".local/share/uv/credentials",
     # The PonyMail MCP server's session cookie.
     ".ponymail-mcp",
+    # Subversion's saved passwords, plain text on some systems.
+    ".subversion/auth",
 )
 
 #: Single files.
@@ -51,6 +55,21 @@ PROTECTED_HOME_FILES = (
     # The Hugging Face client's saved tokens.
     ".cache/huggingface/token",
     ".cache/huggingface/stored_tokens",
+    # npm's registry tokens.
+    ".npmrc",
+    # PyPI upload tokens.
+    ".pypirc",
+    # Codex's sign-in.
+    ".codex/auth.json",
+    # Claude Code's sign-in.
+    ".claude/.credentials.json",
+    # Goose's provider keys.
+    ".config/goose/secrets.yaml",
+    # Antigravity's sign-in on Linux without a keyring.
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified-session",
     # The host-only uv config, which moves uv's cache outside the sandbox.
     ".config/uv/uv.toml",
+    # The secret keyring of gpg before 2.1, which newer versions leave in place.
+    ".gnupg/secring.gpg",
 )

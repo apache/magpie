@@ -48,9 +48,14 @@ def _env(home: Path, root: Path) -> dict[str, str]:
     uv, python_dir = _uv_and_python_dir()
     bin_dir = home / ".local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    for name, source in (("uv", uv), ("magpie-python", LAUNCHER)):
-        if not (bin_dir / name).exists():
-            (bin_dir / name).symlink_to(source)
+    # The launcher refuses a uv linked into a temporary directory, so it gets the real one's.
+    launcher = bin_dir / "magpie-python"
+    if not launcher.exists():
+        launcher.write_text(
+            f'#!/bin/sh\nPATH="$PATH:{Path(uv).resolve().parent}" exec /bin/sh "{LAUNCHER}" "$@"\n',
+            encoding="utf-8",
+        )
+        launcher.chmod(0o755)
     return {
         **os.environ,
         "HOME": str(home),
@@ -311,3 +316,71 @@ def test_programs_on_the_session_path_are_never_run(tmp_path: Path) -> None:
     assert not marker.exists(), marker.read_text()
     base = home / ".cache" / "apache-magpie" / "vetted-ops"
     assert os.readlink(base / "current") == str(base / "2.0")
+
+
+def _hook_where_mkdir_shares_locks(tmp_path: Path) -> Path:
+    """A copy of the hook whose `mkdir` succeeds on a lock that is there, as two racing calls can on Ubuntu 26.04."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "mkdir").write_text(
+        '#!/bin/sh\nfor d in "$@"; do :; done\n'
+        'case "${d##*/}" in .lock.* | *.lock) [ -d "$d" ] && exit 0 ;; esac\n'
+        'exec /bin/mkdir "$@"\n'
+    )
+    (bin_dir / "sleep").write_text("#!/bin/sh\n")  # the wait for a held lock, without the waiting
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    hook = tmp_path / "copy" / "tools" / "vetted-ops" / "hooks" / HOOK.name
+    hook.parent.mkdir(parents=True)
+    text = HOOK.read_text()
+    assert text.count("\nPATH=/usr/bin:") == 1
+    hook.write_text(text.replace("\nPATH=/usr/bin:", f"\nPATH={bin_dir}:/usr/bin:"))
+    shutil.copyfile(HOOK.parents[2] / "plugin-links.sh", tmp_path / "copy" / "tools" / "plugin-links.sh")
+    return hook
+
+
+def test_a_copy_lock_another_session_holds_is_kept(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    base = home / ".cache" / "apache-magpie" / "vetted-ops"
+    lock = base / ".lock.1.0"
+    lock.mkdir(parents=True)
+    (lock / "pid").write_text(f"{os.getpid()}\n")
+    hook = _hook_where_mkdir_shares_locks(tmp_path)
+    env = _env(home, _plugin(tmp_path, "1.0"))
+    done = subprocess.run(
+        [BASH, "-p", str(hook)], env=env, input="", capture_output=True, check=True, text=True
+    )
+    assert (lock / "pid").read_text() == f"{os.getpid()}\n"
+    assert not (base / "1.0").exists()
+    assert ".lock.1.0 is held" in done.stderr
+
+
+@pytest.mark.parametrize("kind", ["file", "directory"])
+def test_a_link_lock_another_session_holds_is_kept(tmp_path: Path, kind: str) -> None:
+    """A directory is the lock of an older plugin version."""
+    home = tmp_path / "home"
+    lock = home / ".claude" / "magpie" / "vetted-ops.lock"
+    lock.parent.mkdir(parents=True)
+    lock.touch() if kind == "file" else lock.mkdir()
+    hook = _hook_where_mkdir_shares_locks(tmp_path)
+    env = _env(home, _plugin(tmp_path, "1.0"))
+    done = subprocess.run(
+        [BASH, "-p", str(hook)], env=env, input="", capture_output=True, check=True, text=True
+    )
+    assert lock.exists()
+    assert not (lock.parent / "vetted-ops").is_symlink()
+    assert "vetted-ops.lock is held" in done.stderr
+
+
+@pytest.mark.parametrize("kind", ["file", "directory"])
+def test_a_link_lock_left_by_a_killed_session_is_reclaimed(tmp_path: Path, kind: str) -> None:
+    home = tmp_path / "home"
+    lock = home / ".claude" / "magpie" / "vetted-ops.lock"
+    lock.parent.mkdir(parents=True)
+    lock.touch() if kind == "file" else lock.mkdir()
+    old = lock.stat().st_mtime - 120
+    os.utime(lock, (old, old))
+    root = _plugin(tmp_path, "1.0")
+    _run(home, root)
+    assert (lock.parent / "vetted-ops").readlink() == root / "tools" / "vetted-ops"
+    assert not lock.exists()

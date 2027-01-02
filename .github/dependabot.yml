@@ -43,6 +43,9 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      github-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
       github-actions:
         patterns:
           - "*"
@@ -54,6 +57,9 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      pre-commit-security:
+        applies-to: security-updates
+        patterns: ["*"]
       pre-commit-hooks:
         patterns:
           - "*"
@@ -72,6 +78,9 @@ updates:
       semver-minor-days: 7
       semver-patch-days: 7
     groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
       pi-package:
         patterns:
           - "*"
@@ -101,6 +110,9 @@ updates:
       semver-minor-days: 7
       semver-patch-days: 7
     groups:
+      uv-security:
+        applies-to: security-updates
+        patterns: ["*"]
       # `tiktoken` is separated from the batch deliberately. A bump can change
       # every calculated skill count, so the generated table needs review.
       # Grouped under `*` it arrives buried among unrelated bumps and the
@@ -136,6 +148,9 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
     groups:
+      github-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
       github-actions:
         patterns:
           - "*"
@@ -153,6 +168,9 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
     groups:
+      pre-commit-security:
+        applies-to: security-updates
+        patterns: ["*"]
       pre-commit-hooks:
         patterns:
           - "*"
@@ -173,6 +191,9 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
     groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
       pi-package:
         patterns:
           - "*"
@@ -202,6 +223,9 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
     groups:
+      uv-security:
+        applies-to: security-updates
+        patterns: ["*"]
       tiktoken:
         patterns:
           - "tiktoken"

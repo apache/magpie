@@ -354,8 +354,8 @@ def test_a_stale_plan_is_removed_even_when_planning_fails(tmp_path):
     assert not plan.exists()
 
 
-def test_the_written_plan_is_one_batch_accepts(tmp_path):
-    cloud_batch = pytest.importorskip("vetted_ops.cloud_batch")
+def test_the_written_plan_is_one_batch_accepts(tmp_path, vetted_ops):
+    cloud_batch = vetted_ops("cloud_batch")
     _, code, plan = _plan(tmp_path, _config(tmp_path, aws=_aws(ACCOUNT)))
     assert code == 10
     loaded = cloud_batch.load_plan(plan)

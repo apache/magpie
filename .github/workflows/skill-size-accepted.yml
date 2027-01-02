@@ -1,0 +1,99 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Re-runs a failed `skill-size` check on the pull requests a maintainer gave
+# the `skill-size-accepted` label, so the override takes effect without the
+# label itself starting a workflow (see the header of skill-size.yml for why
+# it does not).
+#
+# Hourly, and runnable from the Actions tab (*Run workflow*) for a maintainer
+# who does not want to wait for the next pass. It ran every 10 minutes, but
+# its runs waited longer than that for a runner, so half of them were
+# replaced by the next before they started. Each
+# run lists the open pull requests with the label, finds the latest
+# `skill-size` run on each one's head commit, and re-runs its failed job when
+# that run failed. The re-run reads the labels again and passes. A run still
+# queued or in progress, or one that passed, is left alone. It finds runs by
+# head commit rather than by the run's `pull_requests` field, which GitHub
+# leaves empty for a pull request from a fork.
+#
+# It never checks out or runs anything from a pull request: it only reads
+# pull request numbers, head commits and run ids through the API, and asks
+# GitHub to re-run a run that already exists.
+#
+# A run it cannot re-run is reported and skipped; the job fails only when the
+# listing calls fail.
+---
+name: skill-size accepted
+
+on:  # yamllint disable-line rule:truthy
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Re-run skill-size on accepted pull requests
+    # Scheduled workflows do not run on forks by default; this keeps it so.
+    if: github.repository == 'apache/magpie'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      # Listing and re-running workflow runs.
+      actions: write
+      # Listing labelled pull requests.
+      pull-requests: read
+    steps:
+      - name: Re-run failed skill-size checks on accepted pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          heads=$(gh pr list --repo "$REPO" --state open --label skill-size-accepted --limit 100 \
+            --json number,headRefOid \
+            --jq '.[] | "\(.number) \(.headRefOid)"')
+          if [ -z "$heads" ]; then
+            echo "No open pull request has the skill-size-accepted label."
+            exit 0
+          fi
+          rerun=0
+          while read -r number sha; do
+            latest=$(gh api "repos/$REPO/actions/workflows/skill-size.yml/runs?head_sha=${sha}&event=pull_request&per_page=1" \
+              --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion)"' </dev/null)
+            if [ -z "$latest" ]; then
+              echo "PR #${number}: no skill-size run on ${sha}; skipped"
+              continue
+            fi
+            read -r id status conclusion <<< "$latest"
+            if [ "$status" != "completed" ] || [ "$conclusion" != "failure" ]; then
+              continue
+            fi
+            if gh api -X POST "repos/$REPO/actions/runs/${id}/rerun-failed-jobs" </dev/null >/dev/null 2>&1; then
+              echo "PR #${number}: re-ran skill-size run ${id}"
+              rerun=$((rerun + 1))
+            else
+              echo "PR #${number}: could not re-run skill-size run ${id}; skipped"
+            fi
+          done <<< "$heads"
+          echo "Re-ran ${rerun} run(s)."

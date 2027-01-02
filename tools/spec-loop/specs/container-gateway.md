@@ -77,6 +77,11 @@ acceptance:
     their sources resolve then, and to the containers started with it. A
     copy into a container that has a write-protected path or a checkout
     root mounted is refused with HTTP 403, read-only mounts included.
+  - A restart policy, Podman's health check action that restarts the
+    container, or its startup health check with retries, is refused with HTTP 403 for a container with a host-path
+    bind, on create, on update and through the pod it joins, because the
+    daemon's own restarts mount the bind again without a check. Named
+    volumes keep their restart policy.
   - The body of an image build, an image load or an archive upload is
     forwarded as `application/x-tar`, form data there is refused, and a
     body on any other route the policy does not read is dropped.
@@ -424,7 +429,9 @@ tree) and:
   carrying the label, because the daemons ignore the label filter on
   `system df` (df entries need not carry labels, and libpod's never do,
   so they are matched against a label-filtered container and volume
-  list); a list response
+  list); a `system df` answer keeps only known fields, and its newer
+  container and volume usage objects carry this project's items and
+  count; a list response
   that cannot be parsed is a `502`, never the unfiltered body;
 - for every by-name or by-id call, inspects the resource first through
   the backend, checks the label, and re-issues the call by ID, so a name

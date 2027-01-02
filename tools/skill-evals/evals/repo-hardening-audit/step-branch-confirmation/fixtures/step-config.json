@@ -1,0 +1,10 @@
+{
+  "skill_md": "skills/repo-hardening-audit/SKILL.md",
+  "step_heading": "## Step 3b — Confirm the release branches",
+  "also_include_headings": [
+    "## Golden rules"
+  ],
+  "also_include": [
+    "plugins/magpie-repo-health/skills/hardening-audit/release-branches.md"
+  ]
+}

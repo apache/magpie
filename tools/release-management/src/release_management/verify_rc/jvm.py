@@ -20,9 +20,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+from release_management.own_terminal import tool_command
 from release_management.verify_rc.common import VerifyError, VerifyRc, dq
 
-MAVEN_VERIFY = "uv run --project <framework>/tools/maven-artifact-verify"
+MAVEN_VERIFY = tool_command("maven-artifact-verify", "\\\n  maven-artifact-verify")
 PODLING_MARKERS = ("DISCLAIMER", "DISCLAIMER-WIP")
 _POM_CHECKS = ("check1", "check2")
 _TOOL_STATUSES = ("PASS", "WARN", "FAIL", "SKIP")
@@ -73,13 +74,12 @@ def digest_set(v: VerifyRc) -> list[str]:
 def recipe(v: VerifyRc, staged_dir: str, *, is_podling: bool, companions: list[str]) -> str:
     flags = f"--digests {','.join(digest_set(v))}" + (" --podling" if is_podling else "")
     lines = [
-        f"{MAVEN_VERIFY} \\",
-        f"  maven-artifact-verify {dq(staged_dir)} {flags}",
-        "# without uv:",
-        "# python3 <framework>/tools/maven-artifact-verify/src/maven_artifact_verify/__init__.py ...",
+        f"{MAVEN_VERIFY} {dq(staged_dir)} {flags}",
+        "# without uv, with the same arguments, from your own checkout of the framework:",
+        "# python3 tools/maven-artifact-verify/src/maven_artifact_verify/__init__.py ...",
     ]
     if companions:
-        lines += ["", "# Companion signatures (same KEYS flow as Step 2):"]
+        lines += ["", "# Companion signatures, same KEYS flow as Step 2:"]
         lines += [f"gpg --verify {dq(c + '.asc')} {dq(c)}" for c in companions]
     return "\n".join(lines)
 

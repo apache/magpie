@@ -898,3 +898,45 @@ def test_recorded_review_policy_wins_over_an_answer(tmp_path, project):
         ]
     )
     assert (summary["review_policy"], summary["review_policy_answered"]) == ("rtc", False)
+
+
+def test_summary_and_state_carry_the_confirmed_release_branches(tmp_path, project):
+    argv = _inputs(tmp_path)
+    selection = {
+        **_selection("self-admin"),
+        "release_branches": ["v2-1-test", "release/1.x"],
+        "release_branches_confirmed": True,
+    }
+    argv[argv.index("--selection") + 1] = str(_write(tmp_path / "selection.json", selection))
+    out = tmp_path / "summary.json"
+    assert main([*argv, "--project-root", str(project), "--out", str(out)]) == 0
+    summary = json.loads(out.read_text(encoding="utf-8"))
+    assert summary["release_branches"] == ["v2-1-test", "release/1.x"]
+    state = state_module(preflight_dir()).load(project)
+    assert results_module.recorded_release_branches(state) == ["v2-1-test", "release/1.x"]
+    assert "hardening_branches" not in state["hardening"]
+
+
+def test_summary_without_release_branches_is_an_empty_list(tmp_path, project):
+    out = tmp_path / "summary.json"
+    assert main([*_inputs(tmp_path), "--project-root", str(project), "--out", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["release_branches"] == []
+
+
+def test_unconfirmed_run_keeps_the_recorded_release_branches(tmp_path, project):
+    rhs = state_module(preflight_dir())
+    rhs.save(project, {**rhs.empty_state(), results_module.BRANCHES_KEY: {"release_branches": ["v2-1-test"]}})
+    assert main([*_inputs(tmp_path), "--project-root", str(project)]) == 0
+    assert results_module.recorded_release_branches(rhs.load(project)) == ["v2-1-test"]
+
+
+def test_confirmed_none_replaces_the_recorded_release_branches(tmp_path, project):
+    rhs = state_module(preflight_dir())
+    rhs.save(project, {**rhs.empty_state(), results_module.BRANCHES_KEY: {"release_branches": ["v2-1-test"]}})
+    argv = _inputs(tmp_path)
+    selection = {**_selection("self-admin"), "release_branches": [], "release_branches_confirmed": True}
+    argv[argv.index("--selection") + 1] = str(_write(tmp_path / "selection.json", selection))
+    assert main([*argv, "--project-root", str(project)]) == 0
+    state = rhs.load(project)
+    assert results_module.BRANCHES_KEY in state
+    assert results_module.recorded_release_branches(state) == []

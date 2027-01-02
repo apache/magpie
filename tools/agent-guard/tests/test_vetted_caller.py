@@ -181,6 +181,12 @@ def test_the_skills_own_caller_is_allowed(skills, tmp_path):
     assert check(t, "security-cve-allocate") is None
 
 
+def test_maintainer_publish_is_allowed_during_a_skill_run(skills, tmp_path):
+    t = write(tmp_path / "s.jsonl", skill_call("magpie-security:cve-allocate"))
+    assert check(t, "maintainer-publish") is None
+    assert check(t, "security-issue-sync")
+
+
 @pytest.mark.parametrize("name", ["issue-sync", "magpie-security:issue-sync"])
 def test_a_skill_is_known_bare_and_by_plugin(skills, tmp_path, name):
     t = write(tmp_path / "s.jsonl", skill_call(name))
@@ -288,7 +294,7 @@ def test_an_unknown_skill_in_the_turn_allows(skills, tmp_path):
 
 
 def test_a_skill_is_known_by_its_magpie_link_name(skills, tmp_path):
-    # Snapshot and self-adoption installs expose skills as .claude/skills/magpie-<link>.
+    # Snapshot and self-adoption installs expose skills as .agents/skills/magpie-<link>.
     t = write(tmp_path / "s.jsonl", skill_call("magpie-security-issue-sync"))
     assert check(t, "security-issue-sync") is None
     assert check(t, "security-cve-allocate")

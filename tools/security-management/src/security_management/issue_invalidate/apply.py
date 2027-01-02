@@ -31,6 +31,10 @@ on the board; `landed` (mode `close` on a tracker with `pr merged` and a
 recorded `fix_pr`), which adds the labels without `wontfix`, keeps
 `pr merged`, and closes as `completed`.
 
+A tracker whose CVE ID is kept for the next issue (`keep_cve`, the
+`shared.unused_cve` fields the hard stop decided on) gives the ID up first:
+its field, its `cve allocated` label, then the ledger record.
+
 The board read is written as a query file and run with `-F query=@<file>`;
 the archive is the vetted `board-archive-item` operation (never
 `deleteProjectV2Item`). The apply plan is the 6a-6f order for one tracker:
@@ -50,6 +54,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from security_management.issue_invalidate import reasons
+from security_management.shared import unused_cve
 from security_management.shell import dq, w
 
 KEEP = "security issue"
@@ -208,6 +213,29 @@ def board(data: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _keep_cve(data: Mapping[str, Any], number: int, workspace: str) -> dict[str, Any] | None:
+    """The writes that free this tracker's CVE ID, when the user chose to keep it; a refusal raises."""
+    given = data.get("keep_cve")
+    if not given:
+        return None
+    if not isinstance(given, Mapping):
+        raise ValueError("keep_cve is an object: cve_id, state, shared, ledger, unused_ids, date")
+    kept = unused_cve.keep_plan(
+        {
+            **given,
+            "tracker": data["tracker"],
+            "platform": data.get("platform"),
+            "number": number,
+            "labels": data.get("labels"),
+            "workspace": workspace,
+            "caller": CALLER,
+        }
+    )
+    if kept["ok"] is False:
+        raise ValueError(str(kept["refused"]))
+    return kept
+
+
 def plan(data: Mapping[str, Any]) -> dict[str, Any]:
     tracker = str(data["tracker"])
     number = int(data["number"])
@@ -226,6 +254,7 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
     label_plan = labels({**data, "tracker": tracker, "number": number})
     result = label_plan["outcome"]
     action = dq(reasons.action_label(label_plan["reason"], result))
+    kept = _keep_cve(data, number, workspace)
     steps: list[dict[str, Any]] = [
         {
             "step": "6a",
@@ -266,6 +295,16 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
             "command": f"delete {scratch}/invalidate-{number}-* and {workspace}/invalidate-{number}-*",
         },
     ]
+    if kept:
+        steps.insert(
+            0,
+            {
+                "step": "6-cve",
+                "files": kept["files"],
+                "commands": kept["commands"],
+                "on_failure": kept["on_failure"],
+            },
+        )
     skipped: list[dict[str, str]] = []
     if result == reasons.FIX:
         why = "fix mode: the tracker stays open, on the board, as no-CVE hardening work"
@@ -377,6 +416,9 @@ def batch_plan(data: Mapping[str, Any]) -> dict[str, Any]:
         rollup_file = f"{workspace}/invalidate-{number}-rollup.md"
         close_file = f"{workspace}/invalidate-{number}-close.md"
         rollup_ops.append({"op": "rollup-append", "params": [str(number), action, rollup_file]})
+        kept = _keep_cve(merged, number, workspace)
+        if kept:
+            write_ops += kept["ops"]
         write_ops.append({"op": "issue-comment", "params": [str(number), close_file]})
         for label in label_plan["labels_to_add"]:
             write_ops.append({"op": "issue-add-label", "params": [str(number), label]})
@@ -392,6 +434,8 @@ def batch_plan(data: Mapping[str, Any]) -> dict[str, Any]:
             "labels_to_add": list(label_plan["labels_to_add"]),
             "labels_to_remove": list(label_plan["labels_to_remove"]),
         }
+        if kept:
+            record["kept_cve"] = {"cve_id": kept["cve_id"], "files": kept["files"]}
         if "labels_kept" in label_plan:
             record["labels_kept"] = label_plan["labels_kept"]
         if "warnings" in label_plan:

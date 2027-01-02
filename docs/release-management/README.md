@@ -86,7 +86,7 @@ the files to configure before the first run, and the skills to try first.
 
 ## Status
 
-**Experimental — all 10 skills shipped.** The family is
+**Experimental.** The family is
 feature-complete; every skill landed as `experimental` with an
 eval suite:
 
@@ -102,6 +102,7 @@ eval suite:
 | [`release-announce-draft`](../../plugins/magpie-release-management/skills/announce-draft/SKILL.md) | #512 | 11 |
 | [`release-archive-sweep`](../../plugins/magpie-release-management/skills/archive-sweep/SKILL.md) | #551 | 12 |
 | [`release-audit-report`](../../plugins/magpie-release-management/skills/audit-report/SKILL.md) | #552 | 13 |
+| [`release-backport-sync`](../../plugins/magpie-release-management/skills/backport-sync/SKILL.md) | #3699 | before 1 |
 
 Every skill is flagged `experimental` and tracked in
 [`docs/modes.md`](../modes.md).
@@ -146,6 +147,7 @@ for the step it executes against.
 | [`release-announce-draft`](../../plugins/magpie-release-management/skills/announce-draft/SKILL.md) | Agentic Drafting | 11 | **experimental** | Draft the `[ANNOUNCE]` email body to `announce@apache.org` and the site-bump PR (download page, release notes, version banner). Agent never sends mail and never merges the site PR. |
 | [`release-archive-sweep`](../../plugins/magpie-release-management/skills/archive-sweep/SKILL.md) | Agentic Triage | 12 | **experimental** | Scan the distribution area, identify releases past retention, propose the backend-shaped archival step — the `svn mv` sequence under `svnpubsub`, or archiving in ATR (which removes the files from `dist/release` itself) under `atr`. Agent never archives. |
 | [`release-audit-report`](../../plugins/magpie-release-management/skills/audit-report/SKILL.md) | Agentic Triage (dashboard) | 13 | **experimental** | Read-only structured report per release, RM, voters with binding flags, artefacts with sigs and checksums, promotion revision, `[ANNOUNCE]` archive URL. Output appended to the project's audit log. |
+| [`release-backport-sync`](../../plugins/magpie-release-management/skills/backport-sync/SKILL.md) | Agentic Drafting | before 1 | **experimental** | Bring every merged PR of the line's next milestone to its `vX-Y-test` branch in one sync PR (one `git cherry-pick -x` commit per change), landed by a CI-gated fast-forward. The standard way to backport. |
 
 Two non-negotiable boundaries cross every Agentic Drafting skill above:
 
@@ -208,7 +210,7 @@ Release-management is a **family**, not a mode. The lifecycle
 spans the existing Agentic Triage and Agentic Drafting modes; no new mode is
 introduced. See [`docs/modes.md`](../modes.md) for the
 family-by-mode breakdown; `release-*` skills appear under the
-**Agentic Triage** and **Agentic Drafting** subsections (all ten skills are now
+**Agentic Triage** and **Agentic Drafting** subsections (every skill is
 `experimental`; the family is feature-complete).
 
 The family's read-only dashboard skill

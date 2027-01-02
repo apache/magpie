@@ -39,14 +39,17 @@ so **the operator runs it in their own terminal**, never the agent.
 From an installed plugin (the `SessionStart` hook links `~/.claude/magpie/security-tools` to it):
 
 ```bash
-uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check
 ```
 
-From a framework checkout:
+Without that plugin, from your own checkout of the framework:
 
 ```bash
-uv run --project <framework>/tools/comdev-mcp-check comdev-mcp-check
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uv run --project <checkout>/tools/comdev-mcp-check comdev-mcp-check
 ```
+
+`<checkout>` is a clone of the framework that no agent session can write, never `<framework>`:
+sandboxed commands can write that copy, and this command runs outside the sandbox.
 
 Without arguments it only reports: one line per registered server,
 how many commits its checkout is behind `apache/comdev` `main`,
@@ -54,7 +57,7 @@ the commit on `main` it compared with, and a compare link.
 Read the changes, then run it again with that commit:
 
 ```bash
-uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check --refresh <the commit after 'main at'>
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check --refresh <the commit after 'main at'>
 ```
 
 That run fetches again but fast-forwards to the commit reviewed, never past it,

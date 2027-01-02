@@ -88,6 +88,7 @@ uv run --project tools/sandbox-lint sandbox-lint --codex .codex
 **Antigravity profile.** `--antigravity <profile>` checks a user-scope Antigravity profile: the terminal sandbox, the approval mode, workspace-only file access, wildcard allow grants, and a single guard registration on `run_command` running the command in [`hooks.json`](../agent-isolation/antigravity/hooks.json), with only its engine path changed.
 Antigravity ignores a hook's non-zero exit, so any other command, which could skip the guard, switch it off or exit non-zero, is reported; an entry that runs `agent_guard` another way is named.
 The required ask and deny rules are derived from the Claude Code baseline in [`expected.json`](expected.json), so the two profiles cannot drift apart.
+A `write_file` allow is reported when it covers a home-directory path that the baseline's `Edit` rules deny, unless a deny rule in the profile covers that path.
 Pass the shipped template directory, or the user's live `settings.json` together with the hooks file that registers the guard:
 
 ```bash
@@ -137,20 +138,28 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `sandbox.filesystem.denyRead` contains `~/`.
    - `sandbox.filesystem.allowRead` contains no credential or root
      paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.git-credentials`, `~/.docker`, `~/.kube`,
-     `~/.ponymail-mcp`, `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
-     (`~/.ssh/id_ed25519`). The Docker Desktop CLI sub-trees
-     (`~/.docker/bin`, `~/.docker/cli-plugins`) are the only exception,
-     because the baseline reads them on purpose.
+     `~/.ponymail-mcp`, `~/.subversion/auth`, `~/.azure`, `~/.config/gcloud`, `~/.config/apache-magpie`,
+     `~/.config/gh`, `~/.freehand`, `/`, `~/`), no ancestor of `~/` (such as `/home`
+     or `/Users`), and no path under a credential root (`~/.ssh/id_ed25519`).
+     The token files `~/.npmrc`, `~/.pypirc`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.config/goose/secrets.yaml`, `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` and `~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session` count as credential paths.
+     The Docker Desktop CLI sub-trees (`~/.docker/bin`, `~/.docker/cli-plugins`) are
+     the only exception, because the baseline reads them on purpose.
    - gpg's secret keys (`~/.gnupg/private-keys-v1.d`) stay unreadable
      although the baseline reads `~/.gnupg/`: no `allowRead` entry names
      them or a path inside them, and when an `allowRead` entry sits above
      them, `denyRead` names them, or a directory between the two.
-     The same holds for git's second credential file (`~/.config/git/credentials`),
-     uv's credentials store (`~/.local/share/uv/credentials`) and the Hugging Face
-     tokens (`~/.cache/huggingface/token` and `stored_tokens`).
+     The same holds for gpg's revocation certificates (`~/.gnupg/openpgp-revocs.d`), the secret keyring of gpg before 2.1 (`~/.gnupg/secring.gpg`), git's second credential file (`~/.config/git/credentials`),
+     the host-only uv config (`~/.config/uv/uv.toml`), uv's credentials store
+     (`~/.local/share/uv/credentials`), the Hugging Face tokens
+     (`~/.cache/huggingface/token` and `stored_tokens`), and every forbidden
+     credential path below a readable parent such as `~/.config` (`~/.config/gh`,
+     `~/.config/apache-magpie`, `~/.config/gcloud`).
    - `sandbox.filesystem.allowWrite` is a subset of `allowRead` and
-     contains no credential, config-root, or homedir-root path, or a path
-     under one, with no exception.
+     contains no credential, config-root, or homedir-root path, no ancestor
+     of `~/`, and no path under a forbidden root, with no exception.
+   - `permissions.additionalDirectories` contains no path at, inside, or above
+     a forbidden credential directory (the sandbox makes working directories
+     both readable and writable).
    - No `sandbox.filesystem.allowRead` or `allowWrite` entry has a `..`
      segment: `~/x/../.ssh` names `~/.ssh` but would match no forbidden
      path, so the segment is refused rather than resolved.

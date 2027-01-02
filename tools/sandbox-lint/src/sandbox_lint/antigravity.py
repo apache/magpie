@@ -13,6 +13,7 @@ running session.
 """
 
 import re
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -110,6 +111,57 @@ def required_rules(baseline: dict[str, Any]) -> tuple[list[str], list[str]]:
     return deny, ask
 
 
+def _write_path(rule: object) -> str | None:
+    """The path of a write_file rule, up to its first wildcard; None for any other rule."""
+    if not isinstance(rule, str) or not rule.startswith("write_file(") or not rule.endswith(")"):
+        return None
+    path = rule[len("write_file(") : -1]
+    if "*" in path:
+        path = path[: path.index("*")].rpartition("/")[0]
+    return path.rstrip("/") or "/"
+
+
+def _within(path: str, directory: str) -> bool:
+    return path == directory or path.startswith(directory.rstrip("/") + "/")
+
+
+def uncovered_edit_denies(
+    allow_rule: object, deny: list[Any], baseline: dict[str, Any], home: str
+) -> list[str]:
+    """The baseline's Edit denies under the home directory that a write allow opens.
+
+    A write_file rule covers everything below its path, so an allow opens a
+    denied path above, at or below its own unless a deny rule holds it closed.
+    """
+    allowed = _write_path(allow_rule)
+    if allowed is None:
+        return []
+    # An absolute allow may name the home directory or one above it.
+    allowed = "~" if allowed == home or _within(home, allowed) else allowed
+    closed = [_write_path(r) for r in deny if isinstance(r, str) and "*" not in r]
+    opened = []
+    for rule in baseline.get("permissions", {}).get("deny", []):
+        if not rule.startswith("Edit(~/"):
+            continue
+        whole = rule[len("Edit(") : -1].removesuffix("/**")
+        # For a wildcard such as ~/.cache/p10k-*, the directory that holds the matches.
+        fixed = whole[: whole.index("*")].rpartition("/")[0] if "*" in whole else whole
+        matches = _within(fixed, allowed) or (
+            _within(allowed, whole) if whole == fixed else _matches_below(allowed, whole)
+        )
+        if matches and not any(c is not None and (_within(fixed, c) or _within(allowed, c)) for c in closed):
+            opened.append(rule)
+    return opened
+
+
+def _matches_below(path: str, pattern: str) -> bool:
+    """Whether path is, or lies below, a match of a pattern whose wildcards stay in one segment."""
+    parts, wanted = path.split("/"), pattern.split("/")
+    return len(parts) >= len(wanted) and all(
+        fnmatchcase(part, want) for part, want in zip(parts, wanted, strict=False)
+    )
+
+
 def _covers_gh_auth_status(rule: object) -> bool:
     """True for a literal command rule whose prefix matches gh auth status with any arguments."""
     if not isinstance(rule, str) or not rule.startswith("command(") or not rule.endswith(")"):
@@ -178,6 +230,11 @@ def check_antigravity_settings(
             # a shorter prefix such as gh, also runs gh auth status --show-token, which prints
             # the credential, unless an ask or deny rule covers it (Deny > Ask > Allow).
             errors.append(f"settings.json: permissions.allow must not grant {rule}; gh auth commands ask")
+        else:
+            errors += [
+                f"settings.json: permissions.allow {rule} covers a path the baseline denies: {opened}"
+                for opened in uncovered_edit_denies(rule, deny, baseline, home)
+            ]
     required_deny, required_ask = required_rules(baseline)
     errors += [f"settings.json: permissions.deny is missing {r}" for r in required_deny if r not in deny]
     errors += [f"settings.json: permissions.ask is missing {r}" for r in required_ask if r not in ask]

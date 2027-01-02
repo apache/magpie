@@ -129,6 +129,16 @@ def test_a_worktree_is_named_by_its_repository(repo: Path, tmp_path: Path) -> No
             "Check upstream before creating a branch in magpie",
         ),
         (
+            "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller c "
+            "git-backport-pick /src/wt 0123abc 4567def",
+            "Sign the commits backport-pick writes in wt",
+        ),
+        (
+            "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller c "
+            "git-fast-forward-pr /src/magpie 3062 0123abc",
+            "Push pull request #3062 to its release test branch on upstream",
+        ),
+        (
             "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller c git-switch /src/magpie fix/a",
             "Check upstream before switching branch in magpie",
         ),

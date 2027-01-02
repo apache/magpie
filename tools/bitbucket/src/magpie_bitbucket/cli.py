@@ -101,6 +101,14 @@ def _nonnegative_int(value: str) -> int:
     return int(value)
 
 
+def _author(value: str) -> str:
+    """Reject an empty author filter before fetching the queue."""
+    value = value.strip()
+    if not value:
+        raise argparse.ArgumentTypeError("author must not be empty")
+    return value
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the magpie-bitbucket command line interface."""
     parser = _build_parser()
@@ -126,6 +134,11 @@ def _build_parser() -> argparse.ArgumentParser:
     repo_subparsers = repo_parser.add_subparsers(dest="repo_action", required=True)
     repo_subparsers.add_parser("get", help="Fetch repository metadata.")
     repo_subparsers.add_parser("restrictions", help="Fetch repository branch restrictions.")
+
+    pipeline_parser = subparsers.add_parser("pipeline", help="Read Bitbucket Cloud pipeline runs.")
+    pipeline_subparsers = pipeline_parser.add_subparsers(dest="pipeline_action", required=True)
+    pipeline_get = pipeline_subparsers.add_parser("get", help="Fetch a pipeline run by UUID.")
+    pipeline_get.add_argument("uuid", help="Pipeline UUID with or without braces.")
 
     issue_parser = subparsers.add_parser(
         "issue",
@@ -172,7 +185,16 @@ def _build_parser() -> argparse.ArgumentParser:
 
     pr_parser = subparsers.add_parser("pr", help="Interact with Bitbucket pull requests.")
     pr_subparsers = pr_parser.add_subparsers(dest="pr_action", required=True)
-    pr_subparsers.add_parser("list-open", help="List open pull requests.")
+    pr_list = pr_subparsers.add_parser(
+        "list-open", help="List open pull requests, most recently updated first."
+    )
+    pr_list.add_argument("--author", type=_author, help="Match the author's login or Cloud account ID.")
+    pr_list.add_argument(
+        "--age-days", type=_nonnegative_int, metavar="N", help="Created at least N days ago."
+    )
+    pr_list.add_argument(
+        "--stale-days", type=_nonnegative_int, metavar="N", help="Last updated at least N days ago."
+    )
 
     pr_create = pr_subparsers.add_parser(
         "create",
@@ -401,6 +423,10 @@ def _dispatch(args: argparse.Namespace, config: BitbucketConfig) -> dict[str, An
         raw = backend.get_repository_restrictions(config)
         return normalize.repository_restrictions(config.kind, raw)
 
+    if args.subcommand == "pipeline" and args.pipeline_action == "get":
+        raw = backend.get_pipeline(config, args.uuid)
+        return normalize.pipeline(raw)
+
     if args.subcommand == "issue" and args.issue_action == "list-open":
         raw = backend.list_open_issues(config)
         return normalize.issue_list(config.kind, raw)
@@ -427,7 +453,9 @@ def _dispatch(args: argparse.Namespace, config: BitbucketConfig) -> dict[str, An
 
     if args.subcommand == "pr" and args.pr_action == "list-open":
         raw = backend.list_open_pull_requests(config)
-        return normalize.pull_request_list(config.kind, raw)
+        return normalize.pull_request_list(
+            config.kind, raw, author=args.author, age_days=args.age_days, stale_days=args.stale_days
+        )
 
     if args.subcommand == "pr" and args.pr_action == "create":
         source, target, title = _validate_pull_request_create(

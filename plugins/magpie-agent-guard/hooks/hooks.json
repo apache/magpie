@@ -13,7 +13,7 @@
         ]
       },
       {
-        "matcher": "Monitor|PowerShell",
+        "matcher": "Monitor|PowerShell|monitor",
         "hooks": [
           {
             "type": "command",

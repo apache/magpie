@@ -226,7 +226,7 @@ def hero_script() -> list[tuple[str, str]]:
     them. A hero that tries to show everything shows nothing.
     """
     return [
-        (CMD, "> /plugin marketplace add apache/magpie"),
+        (CMD, "> /plugin marketplace add apache/magpie@stable"),
         (CMD, "> /plugin install magpie-setup@apache-magpie"),
         (CMD, "> /plugin install magpie-vetted-ops@apache-magpie"),
         (CMD, "> /plugin install magpie-agent-guard@apache-magpie"),
@@ -258,7 +258,7 @@ def demo_script() -> list[tuple[str, str]]:
     was run, and the one fact that proves something happened.
     """
     return [
-        (CMD, "> /plugin marketplace add apache/magpie"),
+        (CMD, "> /plugin marketplace add apache/magpie@stable"),
         (OK, "  ✓ apache-magpie added"),
         (FG, ""),
         (CMD, "> /magpie-setup:setup"),
@@ -297,7 +297,7 @@ def step_install_script() -> list[tuple[str, str]]:
     release would move, because nothing regenerates this from the tree.
     """
     return [
-        (CMD, "> /plugin marketplace add apache/magpie"),
+        (CMD, "> /plugin marketplace add apache/magpie@stable"),
         (FG, ""),
         (OK, "  ✓ apache-magpie added"),
         (FG, ""),
@@ -461,7 +461,7 @@ def step_adopt_script() -> list[tuple[str, str]]:
         (FG, "    .claude/settings.json     derived from it"),
         (FG, "    .apache-magpie-overrides/ the project's configuration"),
         (FG, ""),
-        (OK, "  ✓ a contributor who clones this arrives with the floor"),
+        (OK, "  ✓ everyone who clones this can install the same floor"),
         (OK, "  ✓ review it and commit it like any other change"),
         (FG, ""),
         (MUTED, "  It limits nobody: anyone may install more, run a newer"),

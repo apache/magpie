@@ -378,6 +378,7 @@ def test_repo_file_prints_a_file_and_refuses_a_directory_by_name(policy: config.
 # --- docs ------------------------------------------------------------------------
 
 
+@pytest.mark.repo_docs
 def test_the_markers_are_the_ones_the_triage_skill_documents() -> None:
     gather = Path(__file__).resolve().parents[3] / "plugins/magpie-security/skills/issue-triage/gather.md"
     text = gather.read_text(encoding="utf-8")

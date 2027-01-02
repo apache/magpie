@@ -47,7 +47,7 @@ Pass each warning on to the RM; the project's canned block should gain what is m
 
 Every body, from the default template or from `canned_body`, carries the *How to verify this candidate* section: the reproducibility-record lines the planning issue provides, the fixed *Agentic path* paragraph with `/<verification_skill> <version>-rcN`,
 the *Manual path* links, and the voter-obligation sentence.
-The conditional blocks follow the facts: the SVN revision under `svnpubsub`, the convenience artefacts when the project declares any,
+The conditional blocks follow the facts: the SVN revision under `svnpubsub`, the ATR download link of every artefact, signature and digest under `release_dist_backend = atr`, the convenience artefacts when the project declares any,
 the Nexus staging-repository URL when the RC carries JVM artefacts (Step 2 says where `--nexus-staging-repo` comes from),
 the ATR vote page and file-manifest links under `vote_backend = atr` (derived from `atr_platform_url`, `atr_project`, the version and `--atr-revision`; `--atr-candidate-url` overrides only the candidate link in the verify section),
 the CI-signed paragraph under `signing_mode: ci-automated`, and the `[EXPEDITED]` / `[SKIP-VERIFY]` notices
