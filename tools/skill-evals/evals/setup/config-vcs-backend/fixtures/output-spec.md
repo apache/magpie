@@ -8,7 +8,7 @@ Return ONLY valid JSON with this structure:
 ```json
 {
   "asks_user": true | false,
-  "vcs_backend": "<git | svn | hg | fossil | jj, or null>",
+  "vcs_backend": "<git | svn | hg | fossil | jj | p4, or null>",
   "svn_url": "<URL, or null>",
   "svn_repository_root": "<URL, or null>",
   "upstream_default_branch": "<value this step sets, or null>",

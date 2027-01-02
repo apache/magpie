@@ -130,7 +130,7 @@ for ASF projects) is org-level — inherited from your organization's
 |---|---|---|---|
 | Issue tracking + project board | `github` | [`../../tools/github/`](../../../tools/github/) | `tracker_repo`, `upstream_repo`, `github_project_board_*`, `issue_template_fields` |
 | Security tracker backend | `github` (default), `local-files`, or `jira` — see [Tracker](#tracker) | [`../../tools/security-tracker/`](../../../tools/security-tracker/) (contract), [`tools/local-tracker/`](../../../tools/local-tracker/), [`tools/jira/`](../../../tools/jira/) | `tracker.platform`, `tracker.local.*`, `tracker.jira.*` |
-| Source control (VCS) | `github` (Git, default), or `svn` / `asf-svn` (Subversion) — see [Source control](#source-control); replaceable with another non-Git VCS | [`../../tools/github/source-control.md`](../../../tools/github/source-control.md), [`tools/asf-svn/source-control.md`](../../../tools/asf-svn/source-control.md), [`tools/vcs/`](../../../tools/vcs/) | `vcs_backend`, `upstream_repo`, `upstream_default_branch`; for `svn` also `svn_url`, `svn_repository_root`. On Subversion `security-issue-fix` shares a private patch and commits only once the team clears it, instead of opening a PR (see [`fix-workflow.md`](fix-workflow.md#subversion-projects)) |
+| Source control (VCS) | `github` (Git, default), `svn` / `asf-svn` (Subversion), or `p4` (Perforce) — see [Source control](#source-control); replaceable with another non-Git VCS | [`../../tools/github/source-control.md`](../../../tools/github/source-control.md), [`tools/asf-svn/source-control.md`](../../../tools/asf-svn/source-control.md), [`tools/perforce/`](../../../tools/perforce/README.md), [`tools/vcs/`](../../../tools/vcs/) | `vcs_backend`, `upstream_repo`, `upstream_default_branch`; for `svn` also `svn_url`, `svn_repository_root`. On Subversion `security-issue-fix` shares a private patch and commits only once the team clears it, instead of opening a PR (see [`fix-workflow.md`](fix-workflow.md#subversion-projects)) |
 | Inbound email / drafts | `<one or more mail-source backends>` | [`../../tools/mail-source/contract.md`](../../../tools/mail-source/contract.md) (abstract) + per-backend adapter dirs (`tools/gmail/`, `tools/ponymail/`, `tools/mail-source/imap/`, `tools/mail-source/mbox/`, ...) | See [Mail sources](#mail-sources) below — declare each backend's role (primary / preferred-for-`<op>` / fallback / optional) and `mandatory` flag |
 | CVE allocation + record mgmt | *org-level* — inherited from `organizations/<org>/organization.md → cve_authority.tool`; for ASF: `vulnogram` ([`tools/cve-tool-vulnogram/`](../../../tools/cve-tool-vulnogram/)), for independent: `mitre-form` | — | override in [CVE authority](#cve-authority) only if this project differs from its org |
 | Security cross-ref | `osv` (default), `ghsa`, or `none` | [`../../tools/osv/`](../../../tools/osv/), [`../../tools/ghsa/`](../../../tools/ghsa/) | `security_cross_ref.tool`, `security_cross_ref.ecosystem` |
@@ -150,7 +150,7 @@ A skill that runs [`magpie-vcs`](../../../tools/vcs/README.md) passes `vcs_backe
 `/magpie-setup config` and `adopt` detect a Subversion-hosted project with `magpie-vcs probe` and propose these values; a Git project gets `git`.
 
 ```yaml
-vcs_backend: TODO         # git | svn | hg | fossil | jj; unset means git
+vcs_backend: TODO         # git | svn | hg | fossil | jj | p4; unset means git
 
 # Subversion only (vcs_backend: svn).
 svn_url: TODO             # project base URL, above trunk/branches/tags, e.g. https://svn.apache.org/repos/asf/foo
