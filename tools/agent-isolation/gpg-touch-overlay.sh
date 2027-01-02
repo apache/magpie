@@ -337,6 +337,8 @@ _swap_folder() {
 import ctypes, os, sys
 name, away = map(os.fsencode, sys.argv[1:])
 swap = ctypes.CDLL(None).renamex_np
+swap.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+swap.restype = ctypes.c_int
 RENAME_SWAP = 0x00000002
 os.mkdir(away, 0o700)
 if swap(name, away, RENAME_SWAP) != 0:
