@@ -152,6 +152,33 @@ test("provider host variables and config.yaml hosts reach the sandbox", () => {
 	assert.equal(settings.network.allowLocalBinding, true);
 });
 
+test("host variables for other services and providers are ignored", () => {
+	const access = providerAccess(
+		{
+			GOOSE_PROVIDER: "anthropic",
+			DB_HOST: "127.0.0.1",
+			REDIS_HOST: "127.0.0.1",
+			SMTP_HOST: "mail.example",
+			KUBERNETES_SERVICE_HOST: "127.0.0.1",
+			OPENAI_HOST: "http://127.0.0.1:18431",
+		},
+		absentConfig,
+	);
+	assert.deepEqual(access, { hosts: ["api.anthropic.com"], keys: ["ANTHROPIC_API_KEY"] });
+	const config = join(ws, "unrelated-hosts.yaml");
+	writeFileSync(config, "GOOSE_PROVIDER: anthropic\nDB_HOST: 127.0.0.1\nOPENAI_HOST: 127.0.0.1\n");
+	assert.deepEqual(providerAccess({}, config), { hosts: ["api.anthropic.com"], keys: ["ANTHROPIC_API_KEY"] });
+	const plugin = join(homedir(), ".agents", "plugins", "magpie");
+	const settings = gooseSandboxSettings(
+		policy,
+		ws,
+		plugin,
+		{ GOOSE_PROVIDER: "anthropic", DB_HOST: "127.0.0.1" },
+		absentConfig,
+	);
+	assert.equal(settings.network.allowLocalBinding, false);
+});
+
 test("the srt settings keep the baseline and add only what Goose needs", () => {
 	const plugin = join(homedir(), ".agents", "plugins", "magpie");
 	const settings = gooseSandboxSettings(policy, ws, plugin, { GOOSE_PROVIDER: "anthropic" }, absentConfig);

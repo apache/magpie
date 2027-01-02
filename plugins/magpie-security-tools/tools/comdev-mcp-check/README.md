@@ -42,11 +42,14 @@ From an installed plugin (the `SessionStart` hook links `~/.claude/magpie/securi
 UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check
 ```
 
-From a framework checkout:
+Without that plugin, from your own checkout of the framework:
 
 ```bash
-UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uv run --project <framework>/tools/comdev-mcp-check comdev-mcp-check
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uv run --project <checkout>/tools/comdev-mcp-check comdev-mcp-check
 ```
+
+`<checkout>` is a clone of the framework that no agent session can write, never `<framework>`:
+sandboxed commands can write that copy, and this command runs outside the sandbox.
 
 Without arguments it only reports: one line per registered server,
 how many commits its checkout is behind `apache/comdev` `main`,

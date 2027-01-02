@@ -5,6 +5,31 @@ RC identifier: 2.11.0-rc1
 Planning issue: apache/airflow#45001 (open, labelled release-planning, title "Release Apache Airflow 2.11.0")
 Most recent release-verify-rc comment on the planning issue:
   "release-verify-rc result for 2.11.0-rc1: PASS (2026-06-10 14:32 UTC)"
+  by @rm-committer, https://github.com/apache/airflow/issues/45001#issuecomment-3100000002
+
+`release-management planning-issue authors --issue <scratch>/planning-issue.json --comments <scratch>/planning-issue-comments.json --permissions <scratch>/planning-issue-permissions.json` output:
+
+```json
+{
+  "ok": true,
+  "opener": {
+    "login": "rm-committer",
+    "url": "https://github.com/apache/airflow/issues/45001",
+    "counts": true,
+    "reason": null
+  },
+  "comments_counted": [
+    {
+      "id": 3100000002,
+      "login": "rm-committer",
+      "url": "https://github.com/apache/airflow/issues/45001#issuecomment-3100000002",
+      "created_at": "2026-06-10T14:32:00Z"
+    }
+  ],
+  "comments_listed": [],
+  "permissions_needed": []
+}
+```
 
 release-config preflight output
 (`uv run --project <framework>/tools/release-config release-config preflight --skill vote-draft 2.11.0-rc1`):

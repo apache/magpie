@@ -92,6 +92,9 @@ RESTARTS = [
     {"restart_policy": "always"},
     {"restart_policy": "on-failure"},
     {"health_check_on_failure_action": 3},
+    {"startupHealthConfig": {"Test": ["CMD", "false"], "Retries": 1}},
+    {"startupHealthConfig": {"Test": ["CMD", "false"], "retries": 3}},
+    {"startupHealthConfig": [1]},
 ]
 
 
@@ -109,6 +112,9 @@ def test_libpod_create_restarts_only_without_a_bind(ctx: PolicyContext, restart:
         {"restart_policy": ""},
         {"restart_policy": "no"},
         *({"health_check_on_failure_action": n} for n in (0, 2, 4)),
+        {"startupHealthConfig": None},
+        {"startupHealthConfig": {}},
+        {"startupHealthConfig": {"Test": ["CMD", "true"], "Retries": 0, "Successes": 2}},
     ],
 )
 def test_libpod_create_with_a_bind_and_no_restart(ctx: PolicyContext, restart: dict[str, Any]) -> None:

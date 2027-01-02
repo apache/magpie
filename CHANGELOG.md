@@ -40,6 +40,10 @@ The line gets its fixes from its own release branch, while `main` moves on to th
   the [team adoption page](docs/setup/team-adoption.md#what-a-contributor-gets-on-clone) has the commands.
 - The secure setup needs Claude Code 2.1.349 or newer.
 - Skills reach the forge, the tracker and git through `vetted-ops`, whose policy each project approves.
+- The privacy check approves by default only an entry that names Claude Code and nothing else.
+  In 0.1.0 it approved any entry that contained "Claude Code".
+  If yours also names another provider, such as "Claude Code on Bedrock",
+  list it under *Approved third-party endpoints (opt-in)* in `privacy-llm.md`.
 - Every generated CVE record needs a package URL for each affected entry.
   Set `product.purl_type`, or set it to `none` to opt out.
 - Some skills have new names: `pr-management-mentor` is now `pr-management-thread-mentor`,

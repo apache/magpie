@@ -65,6 +65,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SUITES = (
@@ -262,18 +263,22 @@ def render_report(prose: str, verdict: str, marker: str = MARKER) -> str:
     return prose.rstrip("\n") + "\n" + marker + "\n```json\n" + verdict + "\n```\n"
 
 
+def render_case(state_file: Path, repo_root: Path) -> tuple[Path, str]:
+    """One case's report file, and its text as it should read now."""
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    report = state_file.parent / "report.md"
+    with tempfile.TemporaryDirectory() as tmp:
+        verdict = run_checker(state, repo_root, Path(tmp))
+    marker = WELCOME_MARKER if state.get("check") == WELCOME_DUE else MARKER
+    return report, render_report(report.read_text(encoding="utf-8"), verdict, marker)
+
+
 def render_suite(repo_root: Path) -> dict[Path, str]:
     """Every case's report as it should read now."""
-    out: dict[Path, str] = {}
-    for suite in SUITES:
-        for state_file in sorted((repo_root / suite).glob("case-*/state.json")):
-            state = json.loads(state_file.read_text(encoding="utf-8"))
-            report = state_file.parent / "report.md"
-            with tempfile.TemporaryDirectory() as tmp:
-                verdict = run_checker(state, repo_root, Path(tmp))
-            marker = WELCOME_MARKER if state.get("check") == WELCOME_DUE else MARKER
-            out[report] = render_report(report.read_text(encoding="utf-8"), verdict, marker)
-    return out
+    states = [p for suite in SUITES for p in sorted((repo_root / suite).glob("case-*/state.json"))]
+    # Each case mostly waits for the checker it starts in its own directory.
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        return dict(pool.map(lambda state_file: render_case(state_file, repo_root), states))
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -44,13 +44,29 @@ for _var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GI
     os.environ.pop(_var, None)
 
 git_required = pytest.mark.skipif(not GitBackend.is_available(), reason="git not installed")
-hg_required = pytest.mark.skipif(not MercurialBackend.is_available(), reason="hg not installed")
-fossil_required = pytest.mark.skipif(not FossilBackend.is_available(), reason="fossil not installed")
-jj_required = pytest.mark.skipif(not JujutsuBackend.is_available(), reason="jj not installed")
+# Looked up, not started: a program that is there but does not start fails its
+# tests instead of skipping them (see test_an_installed_program_starts).
+hg_required = pytest.mark.skipif(shutil.which("hg") is None, reason="hg not installed")
+fossil_required = pytest.mark.skipif(shutil.which("fossil") is None, reason="fossil not installed")
+jj_required = pytest.mark.skipif(shutil.which("jj") is None, reason="jj not installed")
 svn_required = pytest.mark.skipif(
     not SubversionBackend.is_available() or shutil.which("svnadmin") is None,
     reason="svn 1.9+ / svnadmin not installed",
 )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param(["hg", "--version"], marks=hg_required, id="hg"),
+        pytest.param(["fossil", "version"], marks=fossil_required, id="fossil"),
+        pytest.param(["jj", "--version"], marks=jj_required, id="jj"),
+    ],
+)
+def test_an_installed_program_starts(command: list[str]) -> None:
+    """Shows why a program does not start; the backends only report it as unavailable."""
+    done = subprocess.run(command, capture_output=True, check=False, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -766,6 +782,33 @@ def test_fossil_log_cli(
 ) -> None:
     assert main(["-C", str(fossil_checkout), "log", *args]) == 0
     assert [line.rsplit(" ", 1)[-1] for line in capsys.readouterr().out.splitlines()] == subjects
+
+
+@fossil_required
+def test_fossil_log_since_is_not_cut_at_the_default_limit(
+    fossil_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `fossil timeline` prints 20 lines unless told otherwise.
+    for minute in range(20):
+        date = f"2024-01-02T13:{minute:02d}:00Z"
+        subprocess.run(
+            [
+                "fossil",
+                "commit",
+                "--allow-empty",
+                "--no-warnings",
+                "--date-override",
+                date,
+                "-m",
+                f"extra-{minute}",
+            ],
+            cwd=fossil_checkout,
+            check=True,
+            capture_output=True,
+        )
+    assert main(["-C", str(fossil_checkout), "log", "--since", "2024-01-02T00:00:00Z"]) == 0
+    subjects = [line.rsplit(" ", 1)[-1] for line in capsys.readouterr().out.splitlines()]
+    assert subjects == [*(f"extra-{minute}" for minute in reversed(range(20))), "latest", "middle", "first"]
 
 
 def test_fossil_log_rejects_unsupported_filters(tmp_path: Path) -> None:

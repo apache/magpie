@@ -32,8 +32,8 @@
 # Only the Claude Code path additionally injects the in-process `--settings`
 # sandbox grant below; OpenCode, Copilot and the other harnesses get no
 # filesystem isolation from this wrapper (that requires a sandbox the
-# adopter runs around the whole agent), except Junie, whose CLI sandbox is
-# forced, and Goose, which runs inside the sandbox runtime.
+# adopter runs around the whole agent), except Junie and Grok, whose CLI
+# sandboxes are forced, and Goose, which runs inside the sandbox runtime.
 #
 # Filesystem-level isolation (the bigger lift) is enforced by
 # Claude Code's `sandbox` feature — see the `.claude/settings.json`
@@ -119,15 +119,21 @@ _agent_iso_asf_hosts() {
 }
 
 # The resolved path of an existing directory `$1`, or `$1` itself when it does
-# not exist; zsh resolves with :A, since it runs chpwd hooks even on
-# `builtin cd`.
+# not exist, either way with a run of leading slashes folded into one;
+# zsh resolves with :A, since it runs chpwd hooks even on `builtin cd`.
 _agent_iso_realdir() {
+  local dir
   if [[ -n "${ZSH_VERSION-}" ]]; then
     # shellcheck disable=SC2296
-    printf '%s' "${1:A}"
+    dir="${1:A}"
   else
-    (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s' "$1"
+    dir="$( (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s' "$1" )"
   fi
+  # bash keeps exactly two leading slashes, which a text comparison misses.
+  if [[ "$dir" == //* ]]; then
+    dir="/${dir#"${dir%%[!/]*}"}"
+  fi
+  printf '%s' "$dir"
 }
 
 # The resolved path of the file `$1`, every symlink followed. bash has no
@@ -252,14 +258,12 @@ _agent_iso_trusted_path() {
 # apart from home itself, its parents, and system install locations.
 _agent_iso_writable_dirs() {
   local dir here home up
-  if [[ -n "${ZSH_VERSION-}" ]]; then
-    here="${PWD:A}"
-  else
-    here="$(builtin pwd -P)"
-  fi
+  here="$(_agent_iso_realdir .)"
+  # A deleted directory resolves to `.`, which the loop below would never leave.
+  [[ "$here" == /* ]] || here="$(_agent_iso_realdir "$PWD")"
   home="$(_agent_iso_realdir "${HOME%/}")"
   up="$here"
-  while [[ -n "$up" && "$up" != "/" ]]; do
+  while [[ "$up" == /* && "$up" != "/" ]]; do
     case "$up" in
       "$home"|/usr|/usr/local|/opt|/opt/homebrew|/opt/local|/nix|/nix/store|/bin|/sbin|/Library|/System|/Applications) ;;
       *) [[ "$home" == "$up"/* ]] || printf '%s\n' "$up" ;;
@@ -292,7 +296,7 @@ _agent_iso_under_any() {
 _agent_iso_holds_home() {
   local up
   up="$(_agent_iso_realdir "${HOME%/}")"
-  while [[ -n "$up" ]]; do
+  while [[ "$up" == /* ]]; do
     [[ "$1" -ef "$up" ]] && return 0
     up="${up%/*}"
   done
@@ -722,6 +726,8 @@ required_reads = [
         ".config/gcloud",
         ".azure",
         ".gnupg/private-keys-v1.d",
+        ".gnupg/openpgp-revocs.d",
+        ".gnupg/secring.gpg",
         ".local/share/uv/credentials",
         ".ponymail-mcp",
         ".subversion/auth",
@@ -735,6 +741,8 @@ required_reads = [
         ".codex/auth.json",
         ".claude/.credentials.json",
         ".config/goose/secrets.yaml",
+        ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+        ".gemini/antigravity-cli/antigravity-oauth-token-unified-session",
         ".config/uv/uv.toml",
         ".junie",
     )
@@ -775,6 +783,124 @@ PY
     if [[ "${1:-}" != "--sandbox" ]]; then
       set -- --sandbox "$@"
     fi
+  fi
+
+  # Grok Build's kernel sandbox is off by default. Refuse the secure launcher
+  # unless the user has configured the Magpie profile, then lock the session
+  # to it.
+  if [[ "$agent" == "grok" ]]; then
+    case "$(command -p uname -s 2>/dev/null)" in
+      Darwin|Linux) ;;
+      *) echo "grok-iso: Grok sandbox mode is supported only on macOS and Linux; not starting Grok." >&2; return 2 ;;
+    esac
+    local grok_policy="${HOME:-}/.grok/sandbox.toml"
+    local python_bin
+    python_bin="$(_agent_iso_trusted_bin python3 "$PWD" 2>/dev/null || true)"
+    if [[ -z "$python_bin" ]] || ! "$python_bin" -I -S -c 'import tomllib' 2>/dev/null; then
+      python_bin="$(_agent_iso_trusted_bin magpie-python "$PWD" 2>/dev/null || true)"
+    fi
+    if [[ -z "${HOME:-}" || -z "$python_bin" || -L "${HOME%/}/.grok" || -L "$grok_policy" || ! -f "$grok_policy" ]] || ! "$python_bin" -I -S - "$grok_policy" 2>/dev/null <<'PY'
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+with open(sys.argv[1], "rb") as policy_file:
+    policy = tomllib.load(policy_file)
+profiles = policy.get("profiles")
+if not isinstance(profiles, dict):
+    sys.exit(1)
+profile = profiles.get("magpie")
+if not isinstance(profile, dict):
+    sys.exit(1)
+if profile.get("extends") not in ("workspace", "strict"):
+    sys.exit(1)
+if profile.get("restrict_network") is not True:
+    sys.exit(1)
+deny_entries = profile.get("deny")
+if not isinstance(deny_entries, list) or not all(isinstance(entry, str) and entry.strip() for entry in deny_entries):
+    sys.exit(1)
+required_deny = [
+    ".aws",
+    ".ssh",
+    ".docker",
+    ".kube",
+    ".config/gh",
+    ".config/apache-magpie",
+    ".config/gcloud",
+    ".azure",
+    ".gnupg/private-keys-v1.d",
+    ".gnupg/secring.gpg",
+    ".gnupg/openpgp-revocs.d",
+    ".local/share/uv/credentials",
+    ".ponymail-mcp",
+    ".subversion/auth",
+    ".netrc",
+    ".git-credentials",
+    ".config/git/credentials",
+    ".cache/huggingface/token",
+    ".cache/huggingface/stored_tokens",
+    ".npmrc",
+    ".pypirc",
+    ".codex/auth.json",
+    ".claude/.credentials.json",
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified-session",
+    ".config/goose/secrets.yaml",
+    ".config/uv/uv.toml",
+]
+if not all(glob in deny_entries for glob in ("**/.env", "**/.env.local", "**/.env.*.local")):
+    sys.exit(1)
+
+home = Path.home().resolve(strict=False)
+
+def normalized(entries, allow_globs=False):
+    if not isinstance(entries, list):
+        return None
+    paths = []
+    for entry in entries:
+        if not isinstance(entry, str) or not entry.strip():
+            return None
+        if any(char in entry for char in "*?["):
+            if allow_globs:
+                continue
+            return None
+        paths.append(Path(os.path.expanduser(entry)).resolve(strict=False))
+    return paths
+
+def covered(path, roots):
+    return any(path == root or path.is_relative_to(root) for root in roots)
+
+deny = normalized(deny_entries, allow_globs=True)
+read_write = normalized(profile.get("read_write"))
+if deny is None or read_write is None:
+    sys.exit(1)
+if not all(covered((home / path).resolve(strict=False), deny) for path in required_deny):
+    sys.exit(1)
+for root in (*deny, *read_write):
+    if root == Path(root.anchor) or root == home or home.is_relative_to(root):
+        sys.exit(1)
+staged_guard = (home / ".local/share/apache-magpie").resolve(strict=False)
+for root in read_write:
+    if root == staged_guard or staged_guard.is_relative_to(root) or root.is_relative_to(staged_guard):
+        sys.exit(1)
+if not covered((home / ".cache").resolve(strict=False), read_write):
+    sys.exit(1)
+PY
+    then
+      echo "grok-iso: configure a [profiles.magpie] profile in ~/.grok/sandbox.toml before launching Grok: extends workspace or strict, restrict_network = true, read_write covering ~/.cache, and deny covering the credential paths and .env globs in docs/adapters/harnesses/grok.md." >&2
+      return 2
+    fi
+    local grok_arg
+    for grok_arg in "$@"; do
+      case "$grok_arg" in
+        --sandbox|--sandbox=*)
+          echo "grok-iso: do not override the required --sandbox setting." >&2
+          return 2
+          ;;
+      esac
+    done
+    set -- --sandbox magpie "$@"
   fi
 
   # The minimal env every interactive shell needs. We deliberately

@@ -208,7 +208,14 @@ trustworthy as it grows.
   `agnostic` cannot be mixed with named vendors, and an empty entry is
   rejected (#1575). A contract interface backed by a JSON adapter
   registry declares `**Registry:** <file>`, and each key under its
-  `adapters` object counts as a backend vendor. Capability: `substrate:framework-dev +
+  `adapters` object counts as a backend vendor. Every adapter entry must
+  be an object, adapter names must be unique case-insensitively
+  (after trimming whitespace), and a name containing a control character
+  or `|` is rejected (it would break the generated score table);
+  otherwise the registry is rejected instead of counting a malformed or
+  duplicated vendor (#3628). A lone name with surrounding whitespace is
+  accepted and trimmed.
+  Capability: `substrate:framework-dev +
   substrate:analytics`.
 - `tools/preflight-audit/` — dry-runs the bulk-mode pre-flight classifier
   in live mode (via `gh api graphql`) or replay mode (offline, from a
@@ -670,6 +677,9 @@ trustworthy as it grows.
   On a multi-core runner every picked member runs in one job (`--single-job`);
   on `ubuntu-slim` up to six picked members get one job each, named after the
   member, and more are split into at most eight jobs balanced by test size.
+  A job installs the programs its members' tests drive and the runner image
+  lacks (Subversion, Fossil, Mercurial, zsh, and pinned builds of Jujutsu and
+  Codex), since those tests skip where the program is missing.
   Before each member's tests the job syncs the environment exactly to that
   member's packages and the root dev group (`uv sync --package`), removing
   the other members', so an undeclared sibling import fails even when many
@@ -677,15 +687,14 @@ trustworthy as it grows.
   the job (`PYTEST_XDIST_AUTO_NUM_WORKERS`, capped at
   the cgroup CPU quota).
 - **A pull request label picks the prek and pytest runner.**
-  `ubuntu-24.04` by default (`ubuntu-latest` is Ubuntu 26.04, whose fossil the
-  `vcs` tests do not pass yet); a `ci-runner:<label>` label naming one of the
+  `ubuntu-26.04` by default; a `ci-runner:<label>` label naming one of the
   GitHub-hosted runners listed in `ci.yml` (`ubuntu-slim`, `ubuntu-latest`,
   the pinned Ubuntu versions and their `-arm` twins) runs both on that runner instead, from the
   next push. The `runs-on` expression yields only those literals, the first
   listed label wins, `ci-runner:no-slim` overrides `ci-runner:ubuntu-slim` and
   moves every other job of the run that defaults to `ubuntu-slim` off it
-  (`ci-ok` and the packaged-tools check to `ubuntu-24.04`, the CodeQL Actions
-  analysis to `ubuntu-latest`); the first job, `changes` ("Determine build
+  (the packaged-tools check and the CodeQL Actions analysis, to
+  `ubuntu-26.04`); `ci-ok` always runs on `ubuntu-26.04`; the first job, `changes` ("Determine build
   params"), runs on the picked runner too, and the downloads pinned by SHA-256 (Jujutsu, lychee)
   carry a digest per architecture.
   `--changed-file` reads the changed paths from a file or `-` for stdin, with
@@ -763,9 +772,13 @@ trustworthy as it grows.
   `ci.yml`, `rat.yml` and `zizmor.yml` run on `main` four times a day and when started by hand, not on each push to it;
   release branches still run on every push.
   `canary-report.yml` opens an issue, or comments on the one still open, when a scheduled run of them fails.
-  The release branches `v*-test` and `v*-stable` require the same checks as `main`, through rulesets of their own;
+  The release branches `v*-test` and `v*-stable` require the same checks as `main`, and the `fast-forward-only` status, through rulesets of their own;
   both keep a linear history, and `v*-test` takes changes through a pull request (#3220),
   which a committer completes by fast-forwarding the branch to its head (`git-fast-forward-pr`, which holds the required checks itself).
+  `fast-forward-only.yml` posts a `fast-forward-only` commit status on every open PR to a release branch:
+  `pending`, with the reason, on a `backport-sync-*` PR and on any PR to `v*-stable`, and `success` on the others.
+  It runs from the default branch on `labeler-signal.yml`'s completion and hourly, and takes only the head SHA from the event;
+  `dispatch-pr-ci.yml` posts it on the PRs a workflow opens.
   `codeql.yml` keeps its own weekly schedule, which analyses both languages.
 - **The static checks run as two parallel jobs.**
   `pre-commit.yml` runs the hooks in one job, and the workspace type check,
@@ -789,7 +802,7 @@ trustworthy as it grows.
   only when a `.py` file changed, `actions` only when something under
   `.github/` did, both when the workflow itself changed or on the canary of
   `main` or the weekly schedule (#1718); the Python analysis runs on
-  `ubuntu-latest` with a 30-minute ceiling (#1719).
+  `ubuntu-26.04` with a 30-minute ceiling (#1719).
 - **Every required check runs on stacked PRs.** The `zizmor` workflow's
   `pull_request` trigger carries no `branches:` filter, because that filter
   matches the PR's base branch and a stacked PR based on another PR's branch
@@ -808,7 +821,8 @@ trustworthy as it grows.
   label, and `workflow_dispatch` labels one PR or runs that safety net.
   Runs queue per head SHA, so a signal from one PR never replaces another PR's pending run.
   `cancel-merged-pr-runs.yml` cancels a merged PR's still-active runs on the push that merges it, with an hourly pass as a safety net;
-  it never cancels push runs or the labeler's own runs.
+  it never cancels push runs, the labeler's own runs,
+  or runs on a commit that is also an open PR's head.
   A label a maintainer removes comes back only when the PR is pushed again and
   still matches the rule.
   The changed-files label limit is 20; a pull request over it gets
@@ -903,7 +917,10 @@ trustworthy as it grows.
 14. `vendor-neutrality-score` counts each `+`-joined `**Vendor:**` entry
     as a separate backend vendor, counts every adapter in a tool's
     `**Registry:**` JSON `adapters` object as a backend vendor, and
-    rejects `agnostic` mixed with named vendors or an empty entry (#1575).
+    rejects `agnostic` mixed with named vendors, an empty entry (#1575),
+    a registry adapter entry that is not an object, adapter names
+    that collide after trimming whitespace and ignoring case, and adapter
+    names containing a control character or `|` (#3628).
 15. A pull request's `tests` run picks only the workspace members its
     changes affect, and the required `ci-ok` gate fails when member
     discovery fails, the matrix fails or is skipped on anything but an exactly empty selection,

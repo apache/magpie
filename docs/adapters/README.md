@@ -38,7 +38,9 @@ One page per supported agentic harness, each declaring
 - [**Codex**](harnesses/codex.md) — first-class harness.
 - [**Copilot CLI**](harnesses/copilot.md) — standalone CLI and Coding Agent.
 - [**Cursor**](harnesses/cursor.md) — Composer and the Agent CLI.
-- [**Grok Build**](harnesses/grok.md) — `PreToolUse` action-guard integration.
+- [**Grok Build**](harnesses/grok.md) — `PreToolUse` action-guard integration;
+  `agent-iso grok` requires the documented `magpie` sandbox profile and forces it.
+  Experimental.
 - [**JetBrains Junie**](harnesses/junie.md) — native `.agents/skills/` and `AGENTS.md`, plus an Early Access `PreToolUse` action guard.
 - [**Goose**](harnesses/goose.md) — per-user plugin with a `PreToolUse` guard hook;
   `agent-iso goose` runs the whole process in sandbox-runtime, in approve mode. Experimental.
@@ -46,13 +48,15 @@ One page per supported agentic harness, each declaring
   `preToolUse`.
 - [**Local LLM**](harnesses/local-llm.md) — Ollama, llama.cpp, vLLM.
 - [**OpenCode**](harnesses/opencode.md) — guard plugin on `tool.execute.before`.
+- [**OpenHands**](harnesses/openhands.md) — guide only: skills load through the family plugins;
+  no action guard or isolation profile yet.
 - [**Pi**](harnesses/pi.md) — one per-user package install: skills, action guard,
   permission rules and an OS sandbox for bash. Experimental.
 
 ### What isolation each harness actually gets
 
 Not the same thing, and the differences matter more than the similarities.
-Every harness gets the clean-environment layer;
+Every harness gets the clean-environment layer, though it is untested with OpenHands;
 the table below shows which ones the action guard reaches.
 
 | Harness | Clean environment | Filesystem sandbox | Action guard |
@@ -62,18 +66,19 @@ the table below shows which ones the action guard reaches.
 | **OpenCode** | `opencode-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `tool.execute.before` |
 | **Pi** | `agent-iso pi` | sandbox-runtime (Seatbelt / bubblewrap) for bash, from the Claude baseline | ✅ `tool_call` extension |
 | **Kiro CLI** | `kiro-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `PreToolUse` (`.kiro/hooks/`) |
-| **Grok Build** | `grok-iso` | ❌ **none** | ✅ `PreToolUse` |
+| **Grok Build** | `grok-iso` | Grok sandbox with the required `magpie` profile (Seatbelt / Landlock and bubblewrap) | ✅ `PreToolUse` |
 | **JetBrains Junie** | `junie --sandbox` (srt; MCP and hooks unsandboxed) | `/brave` levels and `~/.junie/allowlist.json` | ✅ `PreToolUse` (Early Access) |
 | **OpenAI Codex CLI** | `agent-iso codex` | Codex's own sandbox and exec policy, statically validated by [sandbox-lint](../../tools/sandbox-lint/README.md) | ✅ `PreToolUse` (`--codex`) plus exec-policy rules |
 | **Cursor** | `agent-iso cursor-agent` | Cursor's own policy | ❌ **none** |
 | **Goose** | `agent-iso goose` | sandbox-runtime around the whole Goose process, from the Claude baseline; approve mode | ✅ `PreToolUse` plugin hook |
 | **Aider** | `agent-iso aider` | Aider's own policy / git repository map | ❌ **none** |
+| **OpenHands** | `agent-iso` untested | ❌ **none** from Magpie (use one of OpenHands' container setups) | ❌ **none** |
 | **Copilot CLI** | `agent-iso copilot` | Copilot's own approval prompts | ✅ `preToolUse` |
 
 **What the last column costs.** The action guard is what deterministically
 refuses a command that would break a hard framework rule — pinging maintainers,
 a `Co-Authored-By` trailer, `--no-verify`, marking a PR ready prematurely,
-emptying a PR by force-push. On Cursor and Aider those rules are instructions
+emptying a PR by force-push. On Cursor, Aider and OpenHands those rules are instructions
 the model is asked to follow, not a gate that stops it. These harnesses have
 their own approval prompts, and none of them know Magpie's rules out of the box.
 

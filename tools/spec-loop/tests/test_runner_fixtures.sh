@@ -4,10 +4,13 @@
 
 set -euo pipefail
 
-# Run from a git hook (prek's spec-validate during a commit), git exports
+# Run from a git hook (prek's spec-loop-runner-fixtures during a commit), git exports
 # GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE; a `git init` in a scratch repo
 # would then re-initialise the real repository instead. Drop them.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_PREFIX
+
+# The fake agents read stdin to the end: an inherited open one never ends.
+exec </dev/null
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 # shellcheck source=tools/spec-loop/lib.sh
@@ -75,19 +78,27 @@ test_prompt_assembly_update() {
     assert_not_contains "$TMPDIR_TEST/update.out" "OPEN PR CONTEXT"
 }
 
+# Every fake agent is a link to one script, which finds its log by the name it
+# was started as: macOS takes about 0.25 s to start a new executable file the
+# first time, and one file pays that once.
 make_fake_agent() {
-    local path=$1 log=$2
-    cat > "$path" <<EOF
+    local path=$1 log=$2 script="$TMPDIR_TEST/fake-agent"
+    if [ ! -e "$script" ]; then
+        cat > "$script" <<'EOF'
 #!/usr/bin/env bash
+IFS= read -r log < "$0.log-path"
 {
   printf 'argv:'
-  printf ' <%s>' "\$@"
-  printf '\\nstdin:'
+  printf ' <%s>' "$@"
+  printf '\nstdin:'
   cat
-  printf '\\n'
+  printf '\n'
 } > "$log"
 EOF
-    chmod +x "$path"
+        chmod +x "$script"
+    fi
+    printf '%s\n' "$log" > "$path.log-path"
+    ln -s "$script" "$path"
 }
 
 test_harness_command_construction() {
@@ -397,6 +408,7 @@ test_update_pathspec_covers_every_family() {
         covered "$docs/README.md" || fail "pathspec misses $docs/"
     done
     covered "tools/skill-evals/evals/x/README.md" || fail "pathspec misses the eval suites"
+    covered ".agents/skills/magpie-issue-triage" || fail "pathspec misses canonical skill links"
     covered "tools/spec-loop/specs/x.md" || fail "pathspec misses the specs"
 
     # Dry run of the update selection: changed family paths go through the same

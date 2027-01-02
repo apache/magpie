@@ -14,6 +14,7 @@
     - [Pinned snapshot](#pinned-snapshot)
   - [Trust and security boundary](#trust-and-security-boundary)
   - [Guard behavior](#guard-behavior)
+  - [Isolation](#isolation)
   - [Upgrade Magpie](#upgrade-magpie)
   - [Verify](#verify)
   - [Update and uninstall](#update-and-uninstall)
@@ -30,7 +31,7 @@
 
 Grok Build is supported for the deterministic Magpie action guard and the
 spec-loop headless runner.
-This does not add a dedicated Grok sandbox profile.
+The secure setup also requires a `magpie` profile in the user-scope `~/.grok/sandbox.toml` and forces it through `agent-iso grok`; see [Isolation](#isolation).
 Authenticated forge, tracker, workflow, and publication actions use the
 [vetted-operations contract](vetted-operations.md) by default; the action
 guard is an additional boundary, not a replacement for the dispatcher.
@@ -44,6 +45,7 @@ guard is an additional boundary, not a replacement for the dispatcher.
 | Captured shell tools | `run_terminal_command`, `monitor` | reads `toolInput.command` |
 | Workspace path | `GROK_WORKSPACE_ROOT` | snapshot project hook |
 | Plugin path | `GROK_PLUGIN_ROOT` | marketplace/plugin hook |
+| Sandbox | `grok --sandbox magpie` (Seatbelt on macOS, Landlock and bubblewrap on Linux) | `agent-iso grok` requires the `magpie` profile and forces `--sandbox magpie` |
 | Deny | JSON decision with reason | shared `evaluate()` result |
 | Allow | exit 0 | shared `evaluate()` result |
 
@@ -149,6 +151,73 @@ that exits 2 blocks the tool call even without deny JSON. A missing Python hook
 target likewise produced exit 2 and blocked the shell call. Installation
 verification should still exercise a known allow and a known denial rather than
 treating configuration presence as sufficient.
+
+## Isolation
+
+Grok Build's sandbox is off by default.
+When a profile is requested, Grok applies it to the whole process, including native file tools, hooks and child commands, through Seatbelt on macOS and Landlock with bubblewrap on Linux.
+Before using the secure launcher, define a `magpie` profile in the user-scope `~/.grok/sandbox.toml`:
+
+```toml
+[profiles.magpie]
+extends = "workspace"
+restrict_network = true
+read_write = ["~/.cache"]
+deny = [
+  "~/.aws",
+  "~/.ssh",
+  "~/.docker",
+  "~/.kube",
+  "~/.config/gh",
+  "~/.config/apache-magpie",
+  "~/.config/gcloud",
+  "~/.azure",
+  "~/.gnupg/private-keys-v1.d",
+  "~/.gnupg/secring.gpg",
+  "~/.gnupg/openpgp-revocs.d",
+  "~/.local/share/uv/credentials",
+  "~/.ponymail-mcp",
+  "~/.subversion/auth",
+  "~/.netrc",
+  "~/.git-credentials",
+  "~/.config/git/credentials",
+  "~/.cache/huggingface/token",
+  "~/.cache/huggingface/stored_tokens",
+  "~/.npmrc",
+  "~/.pypirc",
+  "~/.codex/auth.json",
+  "~/.claude/.credentials.json",
+  "~/.gemini/antigravity-cli/antigravity-oauth-token-unified",
+  "~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session",
+  "~/.config/goose/secrets.yaml",
+  "~/.config/uv/uv.toml",
+  "**/.env",
+  "**/.env.local",
+  "**/.env.*.local",
+]
+```
+
+Include `~/.aws`, `~/.ssh`, `~/.docker`, `~/.kube`, `~/.config/gh`, `~/.config/apache-magpie`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg/private-keys-v1.d`, `~/.gnupg/secring.gpg`, `~/.gnupg/openpgp-revocs.d`, `~/.local/share/uv/credentials`, `~/.ponymail-mcp`, `~/.subversion/auth`, `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.cache/huggingface/token`, `~/.cache/huggingface/stored_tokens`, `~/.npmrc`, `~/.pypirc`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`, `~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session`, `~/.config/goose/secrets.yaml`, and `~/.config/uv/uv.toml` in `deny`.
+Also deny `**/.env`, `**/.env.local`, and `**/.env.*.local`, which Grok anchors at the workspace.
+A parent directory in `deny` covers the credential paths beneath it, and entries are kernel-enforced for reading and for writing or renaming.
+Keep `extends` at `workspace`, or use the stricter `strict`, and keep `restrict_network = true`.
+Keep a literal `read_write` entry that covers `~/.cache`, so the guard hook can run `magpie-python` and uv inside the sandbox; without it the hook fails closed and blocks every command.
+The profile must not grant writes to the home directory, `/`, or an ancestor of the home directory.
+
+`restrict_network = true` blocks network access in child processes on Linux only and is a no-op on macOS; Grok has no domain allowlist.
+In-process web tools and model API calls stay reachable.
+On Linux, commands such as `gh` or package downloads cannot reach the network inside the sandbox, and `~/.config/gh` is unreadable on both platforms, so use Magpie's vetted operations for forge access where they are available.
+Grok requires bubblewrap for a non-empty `deny` list on Linux, and a glob there covers only files that exist at launch.
+
+Install the reviewed `agent-iso.sh` outside the checkout and source it from the user's shell configuration with approval.
+Launch Grok with `grok-iso` or `agent-iso grok`; both strip inherited credential-shaped variables, refuse to start unless the `magpie` profile passes these checks, prepend `--sandbox magpie`, and refuse any `--sandbox` argument of their own.
+If the provider needs an environment credential, opt in only that variable after review with `AGENT_ISO_ALLOW`.
+`GROK_SANDBOX` is not passed through.
+
+Grok write-denies `~/.grok/hooks/`, `~/.grok/config.toml`, `~/.grok/sandbox.toml`, trusted folders and managed settings under the `workspace` and `strict` profiles.
+`~/.grok/marketplace-cache`, from which Grok reinstalls installed plugins at session start, stays writable under `workspace`, so a sandboxed command can change cached plugin code, including the marketplace Magpie guard.
+The source or snapshot project hook loads its engine from `~/.local/share/apache-magpie/grok/agent-guard/`, which the launcher refuses to grant through `read_write`.
+Grok keeps its own sign-in in `~/.grok/auth.json`; the profile does not deny that file because Grok itself reads it, so treat the session's Grok sign-in as reachable from the sandbox.
 
 ## Upgrade Magpie
 

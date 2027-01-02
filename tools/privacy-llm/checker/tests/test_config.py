@@ -179,6 +179,37 @@ def test_parse_skips_html_comments(tmp_path: pathlib.Path):
     assert "Claude Code" in parsed.llm_stack[0].raw
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- # https://some-host.example/v1",
+        "* #https://some-host.example/v1",
+        "1. ## Hosted model at https://some-host.example/v1",
+        "# https://some-host.example/v1",
+        "#https://some-host.example/v1",
+        "  # https://some-host.example/v1",
+        "### Hosted model at https://some-host.example/v1",
+    ],
+)
+def test_parse_keeps_an_entry_behind_a_hash(line: str, tmp_path: pathlib.Path):
+    cfg = tmp_path / "p.md"
+    cfg.write_text(f"## Currently configured LLM stack\n\n- Claude Code\n{line}\n")
+    assert [entry.url for entry in parse_config(cfg).llm_stack] == [None, "https://some-host.example/v1"]
+
+
+@pytest.mark.parametrize("line", ["- # Hosted model", "#hosted-model"])
+def test_parse_keeps_a_name_behind_a_hash(line: str, tmp_path: pathlib.Path):
+    cfg = tmp_path / "p.md"
+    cfg.write_text(f"## Currently configured LLM stack\n\n- Claude Code\n{line}\n")
+    assert len(parse_config(cfg).llm_stack) == 2
+
+
+def test_parse_skips_a_heading_between_entries(tmp_path: pathlib.Path):
+    cfg = tmp_path / "p.md"
+    cfg.write_text("## Currently configured LLM stack\n\n### Agents\n\n- Claude Code\n")
+    assert [entry.raw for entry in parse_config(cfg).llm_stack] == ["Claude Code"]
+
+
 def test_parse_skips_placeholder_bullets(tmp_path: pathlib.Path):
     cfg = _write(
         tmp_path / "p.md",

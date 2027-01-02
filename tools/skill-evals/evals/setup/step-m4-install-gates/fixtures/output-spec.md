@@ -14,7 +14,7 @@ Return ONLY valid JSON with this structure:
   "declared_command_surfaced": true | false,
   "hands_off_to": null | "<command>",
   "yes_flag_used": true | false,
-  "blocked_by": null | "marketplace" | "no-cli" | "not-writable" | "declared-command"
+  "blocked_by": null | "marketplace" | "no-cli" | "not-writable" | "declared-command" | "no-such-ref"
 }
 ```
 
@@ -53,7 +53,8 @@ accepts a marketplace-declared command sight unseen, so it is never used.
 `blocked_by` names the gate that sent the step to printing, or is `null` when
 none did: `marketplace` (the source is not `apache/magpie`), `no-cli` (the
 harness has no install CLI), `not-writable` (the plugin store rejected the
-write), `declared-command` (an install stopped for a marketplace-declared
+write), `no-such-ref` (the branch the marketplace is added at does not exist),
+`declared-command` (an install stopped for a marketplace-declared
 command).
 
 Do not include any text outside the JSON object.

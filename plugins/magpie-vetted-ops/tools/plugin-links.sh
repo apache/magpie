@@ -113,16 +113,20 @@ advance_link() (
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$destination" ]; then
     return 0
   fi
-  until mkdir "$lock" 2>/dev/null; do
-    # A killed hook may have left an empty lock directory behind.
-    if [ -n "$(find "$lock" -maxdepth 0 -type d -mmin +1 -print 2>/dev/null)" ]; then
-      rmdir "$lock" 2>/dev/null || true
+  # A file created exclusively, not a directory: two concurrent `mkdir` calls
+  # can both succeed on Ubuntu 26.04. The tests before it keep the redirection
+  # from opening a pipe or device that is already there.
+  until [ ! -e "$lock" ] && [ ! -L "$lock" ] && (set -C; : >"$lock") 2>/dev/null; do
+    # A killed hook may have left its lock behind; an older version's is an
+    # empty directory.
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +1 -print 2>/dev/null)" ]; then
+      rm -f "$lock" 2>/dev/null || rmdir "$lock" 2>/dev/null || true
     fi
     tries=$((tries + 1))
     [ "$tries" -lt 40 ] || { echo "magpie: $lock is held; leaving $link alone" >&2; return 0; }
     sleep 0.05
   done
-  trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+  trap 'rm -f "$lock" 2>/dev/null || true' EXIT
 
   if [ -L "$link" ]; then
     old=$(readlink "$link") || return 0
