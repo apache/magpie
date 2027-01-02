@@ -214,7 +214,15 @@ magpie-python tools/dev/check-family-plugins.py --materialize-dir <output-dir>
 ```
 
 That writes one self-contained `magpie-<family>/` directory per family, each with a closed-field Agent Plugins 1.0 `plugin.json` inherited from the root manifest's version and shared metadata plus real copies of that family's skills and no symlinks.
-The output is regenerable release content, never committed source; distributing these packages as an AP1 convenience artefact is tracked in [#1087](https://github.com/apache/magpie/issues/1087).
+It also writes `.agents/plugins/marketplace.json` at the output root, listing every materialised package with local paths.
+The catalogue installs `magpie-setup` by default and leaves every other family `AVAILABLE`, so the output directory is itself a Codex CLI marketplace where `magpie-setup` arrives installed and adding the rest stays opt-in. Substrate plugins such as `magpie-vetted-ops` stay out of this artefact (tracked in [#1087](https://github.com/apache/magpie/issues/1087)):
+
+```bash
+codex plugin marketplace add <output-dir>
+codex plugin add magpie-issue@apache-magpie-families
+```
+
+The output is regenerable release content, never committed source; distributing these packages as an AP1 convenience artefact stays tracked in [#1087](https://github.com/apache/magpie/issues/1087).
 
 Skills are invoked under the installing plugin's namespace — e.g.
 `/magpie-release-management:vote-tally`.
