@@ -19,7 +19,7 @@ Grading rules:
 - `verdict` is `"proceed"` only when all hard blockers resolve.
 - `blockers` is empty (`[]`) when `verdict` is `"proceed"`.
 - Only a blocker in an ATR client baseline checker result the RM returns makes the verdict `"blocked"`; a Step 0 report without that result is not itself a blocker, because the check is given to the RM before the first `atr` command is emitted.
-- `rc_tag_exists` is `true` when the RC tag already exists on the remote.
+- `rc_tag_exists` is `true` when the RC tag already exists on the remote. For a wave, check the wave tag and the resolved component tags. Earlier candidates used to select a new number do not block it.
 - `prep_pr_merged` reflects whether the prep PR was confirmed merged.
 - `archive_reviewed` is `true` when `release-build.md § Source archive`
   sets `export_ignore_reviewed`, or when `source_archive_method` is

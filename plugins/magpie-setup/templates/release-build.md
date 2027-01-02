@@ -93,7 +93,9 @@ Example shape:
 
 Leave this empty for an ordinary single-product release. A date-named wave
 declares `wave_tag` above and replaces the empty list with one entry per
-component. Each component owns its version and next free RC number;
+component. Set `rc_number: auto` to choose `rc1` or one above the highest
+matching upstream RC in Step 0. Use an explicit value like `rc2` to pin it.
+For automatic numbering use `<version>` and exactly one `<rcN>` in the tag pattern.
 `<version>` and `<rcN>` in its `rc_tag` refer to those component values.
 
 ```yaml
@@ -102,7 +104,7 @@ release_components: []
 # release_components:
 #   - name: amazon
 #     version: 9.0.0
-#     rc_number: rc2
+#     rc_number: auto
 #     rc_tag: providers-amazon/<version><rcN>
 ```
 

@@ -50,6 +50,14 @@ def add_parsers(sub: Any) -> None:
     )
     tags.add_argument("tag", help="<version>-<rcN>")
 
+    resolve = commands.add_parser(
+        "resolve-tags", help="plan wave tag reads or resolve them into a saved load"
+    )
+    resolve.add_argument("--load", required=True, type=Path, help="rc-cut load JSON before tag discovery")
+    resolve.add_argument(
+        "--refs-dir", type=Path, help="directory of successful tags reads, one file per prefix"
+    )
+
     render_p = commands.add_parser("render", help="render one step's blocks and JSON contract")
     render_p.add_argument("--step", required=True, choices=["2", "2b", "2c", "3", "4"])
     render_p.add_argument(
@@ -111,6 +119,18 @@ def dispatch(args: argparse.Namespace) -> int:
         emit(out)
         return 0
     try:
+        if args.command == "resolve-tags":
+            loaded = json.loads(args.load.read_text(encoding="utf-8"))
+            reads = render.tag_reads(loaded)
+            if args.refs_dir is None:
+                emit({"tag_reads": reads})
+            else:
+                refs = {
+                    read["prefix"]: (args.refs_dir / read["file"]).read_text(encoding="utf-8")
+                    for read in reads
+                }
+                emit(render.resolve_tags(loaded, refs))
+            return 0
         cut = _cut(args)
         if args.step == "2":
             out = render.step2(cut)
@@ -132,7 +152,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 allow_unreviewed_archive=args.allow_unreviewed_archive,
                 convenience_outcomes=_outcomes(args.convenience_outcome),
             )
-    except render.RenderError as exc:
+    except (render.RenderError, OSError, UnicodeError, json.JSONDecodeError) as exc:
         emit({"ok": False, "refused": str(exc)})
         return 2
     emit({"ok": True, "step": args.step} | out)
