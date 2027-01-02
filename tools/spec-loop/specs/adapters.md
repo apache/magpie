@@ -446,6 +446,9 @@ by swapping the adapter, not the skill.
   REST recipes against `$FORGEJO_HOST/api/v1/` with
   `Authorization: token $TEA_TOKEN`, and the `change-request` `land` verb
   resolves to `tea pr merge`.
+  `pr-discussion.md` implements `get_discussion(id)` for pull request comments, reviews and inline replies.
+  With no inline comments, `unresolved_count` is zero.
+  Otherwise it is `null` when the instance's schema lacks `in_reply_to_id` or thread resolution data is incomplete.
   The project board is documented as unsupported / no-op, since
   Forgejo/Gitea expose no REST card/column management.
   There is no local package and no test suite.
