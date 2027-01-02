@@ -107,6 +107,7 @@ per runtime — see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a
 ## Prerequisites
 
 - **Runtime:** Bash + coreutils — this directory is plain shell scripts plus a TOML manifest, not a Python project (the `pyproject.toml` ships only the test harness, which runs under Python 3.11+ via `uv`). The Junie launcher requires `python3` to validate `~/.junie/sandbox.json`; `claude-term-bg.sh` uses Python for one heuristic and falls back to calm when absent.
+  On macOS, the touch overlay uses `/usr/bin/python3` with `ctypes` to swap out a state directory when its permissions prevent a normal rename.
 - **CLIs:** `jq` (required by `check-tool-updates.sh` and the status-line scripts), `curl` (the update check), `git` (status line / git hooks), and `gh` (optional — status-line PR title). The secure setup itself installs the pinned `bubblewrap` and `socat` (via `apt-get`) and `@anthropic-ai/claude-code@latest` (via `npm` — the agent harness is intentionally unpinned; see [`pinned-versions.toml`](pinned-versions.toml)).
 - **Optional:** Node.js 22.18+ to run the Pi extension's and Goose hook's tests (`pi/policy.test.ts`, `goose/goose.test.ts`); without it `tests/test_pi_policy.py` skips. Goose users need it anyway: the hook and the launcher are TypeScript run by Node. The extension itself runs inside Pi, which installs its `@anthropic-ai/sandbox-runtime` dependency.
 - **Credentials / auth:** None for these helpers; the wrapped runtime authenticates separately. For authentication requiring environment variables, use the explicit opt-in below.
