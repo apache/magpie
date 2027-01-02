@@ -22,7 +22,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 from .activity import first_reply, list_commented, list_created, list_filed, list_triaged
-from .client import get_project, load_config, require_confirmation
+from .client import GitLabError, get_project, load_config, require_confirmation
 from .discussions import normalize_mr_discussions
 from .issues import (
     close_issue,
@@ -33,8 +33,33 @@ from .issues import (
     label_issue,
     list_issues,
 )
-from .merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, get_mr_status, list_mrs
+from .merge_requests import (
+    VALID_LAND_STRATEGIES,
+    VALID_REVIEW_VERDICTS,
+    get_mr,
+    get_mr_commits,
+    get_mr_diff,
+    get_mr_discussions,
+    get_mr_status,
+    land_mr,
+    list_mrs,
+    post_review,
+    reject_mr,
+)
 from .pipelines import get_pipeline_status, list_mr_pipelines
+
+
+def _read_text_file(path: pathlib.Path, label: str) -> str:
+    """Read a non-empty UTF-8 payload file for confirmed mutating commands."""
+    try:
+        content = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise GitLabError(f"{label} file not found: {path}") from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise GitLabError(f"Failed to read {label} file {path}: {exc}") from exc
+    if not content.strip():
+        raise GitLabError(f"{label} file must not be empty")
+    return content
 
 
 def positive_int(value: str) -> int:
@@ -163,6 +188,24 @@ def main() -> int:
     mr_discussions.add_argument("--limit", type=positive_int, default=None)
     mr_discussions.add_argument("--normalized", action="store_true", help="Return the get_discussion shape")
     mr_subs.add_parser("normalize-discussions", help="Read one MR's GitLab discussions JSON from stdin")
+    mr_review = mr_subs.add_parser("review")
+    mr_review.add_argument("project")
+    mr_review.add_argument("mr_iid", type=int)
+    mr_review.add_argument("--verdict", required=True, choices=VALID_REVIEW_VERDICTS)
+    mr_review.add_argument("--body-file", type=pathlib.Path, required=True)
+    mr_review.add_argument("--expected-sha", default=None)
+    mr_review.add_argument("--yes", action="store_true")
+    mr_land = mr_subs.add_parser("land")
+    mr_land.add_argument("project")
+    mr_land.add_argument("mr_iid", type=int)
+    mr_land.add_argument("--strategy", choices=VALID_LAND_STRATEGIES, default="merge")
+    mr_land.add_argument("--expected-sha", required=True)
+    mr_land.add_argument("--yes", action="store_true")
+    mr_reject = mr_subs.add_parser("reject")
+    mr_reject.add_argument("project")
+    mr_reject.add_argument("mr_iid", type=int)
+    mr_reject.add_argument("--reason-file", type=pathlib.Path, required=True)
+    mr_reject.add_argument("--yes", action="store_true")
 
     # pipeline
     pipe_p = subparsers.add_parser("pipeline")
@@ -277,6 +320,32 @@ def main() -> int:
                 res = get_mr_discussions(args.project, args.mr_iid, config, limit=args.limit)
                 if args.normalized:
                     res = normalize_mr_discussions(res)
+            elif args.action == "review":
+                require_confirmation(
+                    args.yes, f"post {args.verdict} review on MR !{args.mr_iid} in {args.project}"
+                )
+                body = _read_text_file(args.body_file, "Review body")
+                res = post_review(
+                    args.project,
+                    args.mr_iid,
+                    args.verdict,
+                    body,
+                    config,
+                    expected_sha=args.expected_sha,
+                )
+            elif args.action == "land":
+                require_confirmation(args.yes, f"land MR !{args.mr_iid} in {args.project} ({args.strategy})")
+                res = land_mr(
+                    args.project,
+                    args.mr_iid,
+                    config,
+                    strategy=args.strategy,
+                    expected_sha=args.expected_sha,
+                )
+            elif args.action == "reject":
+                require_confirmation(args.yes, f"reject MR !{args.mr_iid} in {args.project}")
+                reason = _read_text_file(args.reason_file, "Rejection reason")
+                res = reject_mr(args.project, args.mr_iid, reason, config)
         elif args.command == "pipeline" and args.action == "status":
             res = get_pipeline_status(args.project, args.pipeline_id, config)
         elif args.command == "activity":

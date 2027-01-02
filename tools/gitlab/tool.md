@@ -46,6 +46,9 @@ Standalone comments (`individual_note: true`) are excluded from that count.
 | List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |
 | Read `get_discussion(id)` | `magpie-gitlab mr discussions <project> <mr_iid> --normalized` |
 | Normalize saved MR discussions offline | `magpie-gitlab mr normalize-discussions < discussions.json` |
+| Post MR review (`post_review`) | `magpie-gitlab mr review <project> <mr_iid> --verdict <comment\|approve\|request-changes> --body-file <path> [--expected-sha <sha>] --yes` |
+| Land MR (`land`) | `magpie-gitlab mr land <project> <mr_iid> [--strategy <merge\|squash\|rebase>] --expected-sha <sha> --yes` |
+| Reject MR (`reject`) | `magpie-gitlab mr reject <project> <mr_iid> --reason-file <path> --yes` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
 | Activity: list filed issues | `magpie-gitlab activity list-filed <project> <person> --since <ISO> --end <ISO>` |
 | Activity: list triaged issues | `magpie-gitlab activity list-triaged <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
@@ -78,8 +81,15 @@ For `activity list-triaged`, GitLab counts the person's comments (not system not
 - `--state <choice>`: Filter items by state:
   - For `issue list`: `opened` (default), `closed`, `all`.
   - For `mr list`: `opened` (default), `closed`, `locked`, `merged`, `all`.
-- `--body-file <path>`: Read issue description or comment text from a UTF-8 file.
-- `--yes`: Required explicit confirmation flag for mutating commands (`issue create`, `issue edit`, `issue label`, `issue comment`, `issue close`).
+- `--yes`: Required explicit confirmation flag for mutating commands (`issue create`, `issue edit`, `issue label`, `issue comment`, `issue close`, `mr review`, `mr land`, `mr reject`); commands fail closed without sending any request when omitted.
+- `--body-file <path>` / `--reason-file <path>`: Read UTF-8 issue, comment, review, or rejection bodies from disk so untrusted text is never passed via shell arguments.
+- `--verdict <choice>`: Review verdict for `mr review` (`comment`, `approve`, or `request-changes`).
+  GitLab REST API v4 has no native `request-changes` verdict, so `request-changes` opens a resolvable discussion thread prefixed with `Changes requested:`.
+  `approve` posts the review note before calling `/approve` and reports a partial-outcome error if `/approve` fails.
+- `--strategy <choice>`: Merge strategy for `mr land` (`merge` default, `squash`, or `rebase`).
+  Because GitLab's `/merge` endpoint does not perform an inline rebase, `rebase` falls back to `merge` and reports both `strategy_requested` and `strategy_used`.
+  `land` also returns `landed_ref` from the merge response (`merge_commit_sha`, `squash_commit_sha`, or `sha`) and derives `strategy_used` from the response when GitLab reports it.
+- `--expected-sha <sha>`: Head commit SHA to guard against stale-head races. Required for `mr land`, optional for `mr review --verdict approve`.
 
 Use these `mr list` options to narrow the review queue for [`list_open(filter)`](../change-request/README.md#list_openfilter-to-proposal_summary).
 GitLab applies the filters together and orders matches by last update, newest first, before the bridge applies `--limit`.

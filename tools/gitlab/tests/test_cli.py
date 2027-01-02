@@ -230,6 +230,179 @@ def test_cli_no_args_fails(monkeypatch):
     assert exc_info.value.code != 0
 
 
+def test_cli_mr_review_requires_yes(mock_urlopen, mock_env, monkeypatch, capsys, tmp_path):
+    body_file = tmp_path / "review.md"
+    body_file.write_text("Looks good", encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "mr",
+            "review",
+            "group/project",
+            "4",
+            "--verdict",
+            "comment",
+            "--body-file",
+            str(body_file),
+        ],
+    )
+    assert main() == 1
+    assert "without explicit confirmation" in capsys.readouterr().err
+    mock_urlopen.assert_not_called()
+
+
+def test_cli_mr_review_with_yes(mock_urlopen, mock_env, monkeypatch, capsys, tmp_path):
+    body_file = tmp_path / "review.md"
+    body_file.write_text("LGTM", encoding="utf-8")
+    mock_urlopen.side_effect = [
+        build_mock_response({"id": 1}),
+        build_mock_response({"approved": True}),
+    ]
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "mr",
+            "review",
+            "group/project",
+            "4",
+            "--verdict",
+            "approve",
+            "--body-file",
+            str(body_file),
+            "--expected-sha",
+            "abc123",
+            "--yes",
+        ],
+    )
+    assert main() == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["verdict"] == "approve"
+    assert res["approval"]["approved"] is True
+
+
+def test_cli_mr_review_missing_and_empty_body_file(mock_urlopen, mock_env, monkeypatch, capsys, tmp_path):
+    missing = tmp_path / "missing.md"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "mr",
+            "review",
+            "group/project",
+            "4",
+            "--verdict",
+            "comment",
+            "--body-file",
+            str(missing),
+            "--yes",
+        ],
+    )
+    assert main() == 1
+    assert "not found" in capsys.readouterr().err
+
+    empty = tmp_path / "empty.md"
+    empty.write_text("  \n", encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "mr",
+            "review",
+            "group/project",
+            "4",
+            "--verdict",
+            "comment",
+            "--body-file",
+            str(empty),
+            "--yes",
+        ],
+    )
+    assert main() == 1
+    assert "must not be empty" in capsys.readouterr().err
+    mock_urlopen.assert_not_called()
+
+
+def test_cli_mr_land_requires_expected_sha(mock_urlopen, mock_env, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "sys.argv", ["magpie-gitlab", "mr", "land", "group/project", "7", "--strategy", "squash", "--yes"]
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+    assert exc_info.value.code != 0
+    assert "--expected-sha" in capsys.readouterr().err
+    mock_urlopen.assert_not_called()
+
+
+def test_cli_mr_land_requires_yes_and_runs(mock_urlopen, mock_env, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "mr",
+            "land",
+            "group/project",
+            "7",
+            "--strategy",
+            "squash",
+            "--expected-sha",
+            "abc",
+        ],
+    )
+    assert main() == 1
+    assert "without explicit confirmation" in capsys.readouterr().err
+    mock_urlopen.assert_not_called()
+
+    mock_urlopen.return_value = build_mock_response(
+        {"state": "merged", "squash": True, "squash_commit_sha": "def"}
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "mr",
+            "land",
+            "group/project",
+            "7",
+            "--strategy",
+            "squash",
+            "--expected-sha",
+            "abc",
+            "--yes",
+        ],
+    )
+    assert main() == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["strategy_used"] == "squash"
+    assert res["landed_ref"] == "def"
+    assert res["merge"]["state"] == "merged"
+
+
+def test_cli_mr_reject_requires_yes_and_runs(mock_urlopen, mock_env, monkeypatch, capsys, tmp_path):
+    reason_file = tmp_path / "reason.md"
+    reason_file.write_text("Superseded by !10", encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv",
+        ["magpie-gitlab", "mr", "reject", "group/project", "9", "--reason-file", str(reason_file)],
+    )
+    assert main() == 1
+    assert "without explicit confirmation" in capsys.readouterr().err
+    mock_urlopen.assert_not_called()
+
+    mock_urlopen.side_effect = [
+        build_mock_response({"id": 5}),
+        build_mock_response({"state": "closed"}),
+    ]
+    monkeypatch.setattr(
+        "sys.argv",
+        ["magpie-gitlab", "mr", "reject", "group/project", "9", "--reason-file", str(reason_file), "--yes"],
+    )
+    assert main() == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["merge_request"]["state"] == "closed"
+
+
 def test_cli_issue_create_requires_yes(mock_urlopen, mock_env, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["magpie-gitlab", "issue", "create", "group/project", "--title", "Bug"])
     assert main() == 1
