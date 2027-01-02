@@ -7,9 +7,16 @@
 # security-tracker skills need tracker files (scope labels, canned responses,
 # title normalization, intake, milestones, stats config), and the framework
 # repository is not a security tracker.
+# The contributor-growth skills and `thread-mentor` need nomination, readiness,
+# onboarding, sentiment and mentoring config files this repository has not
+# written; remove a name here once its files exist.
 #
 # One skill `name:` per line; `#` starts a comment. A name that no longer
 # exists fails the restamp, so a rename updates this file in the same PR.
+calibrate
+candidate-screen
+committer-onboarding
+contributor-to-committer
 cve-allocate
 issue-deduplicate
 issue-import
@@ -18,4 +25,7 @@ issue-import-from-pr
 issue-invalidate
 issue-sync
 issue-triage
+nomination
+sentiment
+thread-mentor
 tracker-stats-dashboard
