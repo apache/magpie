@@ -208,12 +208,12 @@ select. The end state and verification commands are documented in the
 ```
 
 The skills are at
-[`.claude/skills/magpie-setup/verify.md`](../../plugins/magpie-setup/skills/setup/verify.md),
-[`.claude/skills/setup-isolated-setup-install/`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md),
-[`.claude/skills/setup-isolated-setup-verify/`](../../plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md),
-[`.claude/skills/magpie-setup/update.md`](../../plugins/magpie-setup/skills/setup/update.md),
-[`.claude/skills/setup-isolated-setup-update/`](../../plugins/magpie-setup/skills/isolated-setup-update/SKILL.md),
-[`.claude/skills/setup-shared-config-sync/`](../../plugins/magpie-setup/skills/shared-config-sync/SKILL.md).
+[`setup/verify.md`](../../plugins/magpie-setup/skills/setup/verify.md),
+[`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md),
+[`setup-isolated-setup-verify`](../../plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md),
+[`setup/update.md`](../../plugins/magpie-setup/skills/setup/update.md),
+[`setup-isolated-setup-update`](../../plugins/magpie-setup/skills/isolated-setup-update/SKILL.md),
+[`setup-shared-config-sync`](../../plugins/magpie-setup/skills/shared-config-sync/SKILL.md).
 Each skill references back into the canonical sections of this
 document rather than duplicating them, so anything the skill walks
 you through has a longer-form section here you can read for

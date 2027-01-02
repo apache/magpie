@@ -49,7 +49,7 @@ the agent to derive the mapping itself.
 Path patterns are extracted from each spec's `## Where it lives` section:
 backtick-quoted path tokens (containing `/`) are treated as prefix
 patterns, and `Skill: \`<name>\`` bullets produce a `skills/<name>`
-pattern. `.claude/skills/magpie-<name>` symlink entries are expanded to
+pattern. `.agents/skills/magpie-<name>` symlink entries are expanded to
 `skills/<name>` aliases so that skill-name patterns resolve correctly.
 
 ## Prerequisites
@@ -71,11 +71,11 @@ uv run --project tools/spec-inventory spec-inventory --json
 
 # Scope mapper — pipe changed paths from git diff, get relevant specs back
 # (the update beat uses the pathspec in tools/spec-loop/lib.sh, SPEC_LOOP_UPDATE_PATHSPEC)
-git diff --name-only HEAD~1..HEAD -- plugins skills .claude/skills tools docs | \
+git diff --name-only HEAD~1..HEAD -- plugins skills .agents/skills tools docs | \
     uv run --project tools/spec-inventory spec-scope
 
 # Or pass paths as positional arguments
-uv run --project tools/spec-inventory spec-scope tools/gmail/tool.md .claude/skills/magpie-pr-management-triage
+uv run --project tools/spec-inventory spec-scope tools/gmail/tool.md plugins/magpie-pr-management/skills/pr-triage/SKILL.md
 ```
 
 ## Run tests

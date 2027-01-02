@@ -81,7 +81,7 @@ __pycache__/
 # reporter content (issue bodies + comments). They are local-only and
 # must never be committed — even when a contributor runs a pilot
 # adjacent to this repo. Mirrors projects/_template/.gitignore. See
-# .claude/skills/issue-reproducer/verdict-composition.md
+# plugins/magpie-issue/skills/reproducer/verdict-composition.md
 # → "Evidence packages are local-only — never committed".
 *-reassess/
 campaign/

@@ -20,7 +20,7 @@
     - [A GitHub issue](#a-github-issue)
     - [A pull request](#a-pull-request)
     - [A new tool under `tools/`](#a-new-tool-under-tools)
-    - [A new skill under `.claude/skills/`](#a-new-skill-under-claudeskills)
+    - [A new skill under `plugins/`](#a-new-skill-under-plugins)
     - [A new doc under `docs/`](#a-new-doc-under-docs)
     - [Organization membership](#organization-membership)
     - [An adopter's tracker](#an-adopters-tracker)
@@ -231,9 +231,8 @@ etc.).
 
 ## Capability to skill map
 
-Capabilities for every skill currently in
-[`.claude/skills/`](../skills/). Skills with two values
-(separated by `+`) carry both labels.
+Capabilities for every skill in the [family plugins](../plugins/).
+Skills with two values (separated by `+`) carry both labels.
 
 | Skill | Capability / capabilities |
 |---|---|
@@ -538,7 +537,7 @@ than one, list them (`contract:a + substrate:b`). Pick the
 `contract:<name>` that matches the capability contract the tool
 implements, or the `substrate:<name>` kind that fits.
 
-### A new skill under `.claude/skills/`
+### A new skill under `plugins/`
 
 Declare the capability in the skill's frontmatter:
 
