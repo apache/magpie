@@ -58,7 +58,7 @@ Magpie**. The [pinned snapshot install](../quick-start/other-install-methods.md)
 for the cases it does not cover.
 
 > [!IMPORTANT]
-> A marketplace install drops the 93 skills into your agent and is complete
+> A marketplace install makes the selected skills available to your agent and is complete
 > for day-to-day use. What it does **not** set up on its own is the
 > repo-side machinery — the committed pin, the gitignored snapshot, drift
 > detection, agentic overrides — or the secure-agent setup, which you run
@@ -186,7 +186,7 @@ can say so, because it is the floor everything else is managed from.
 | Family plugin | Skills | ~Always-on tokens |
 |---|---|---|
 | `magpie-security` | 16 | ~2.1k |
-| `magpie-setup` | 12 | ~1.6k |
+| `magpie-setup` | 13 | ~1.7k |
 | `magpie-release-management` | 11 | ~1.6k |
 | `magpie-pr-management` | 10 | ~1.7k |
 | `magpie-issue` | 9 | ~1.5k |
