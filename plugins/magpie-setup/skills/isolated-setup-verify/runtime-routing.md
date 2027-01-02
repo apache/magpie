@@ -54,3 +54,9 @@ When the selected runtime is Freehand, follow [docs/adapters/harnesses/freehand.
 Magpie provides no OS-level sandbox or `freehand-iso` wrapper for Freehand, so report external container or VM isolation as a **manual check (not run)** (for example, confirming a denied read of `~/.freehand/auth.json` inside the adopter's container or VM) so a green report never implies untested isolation.
 Report static and live checks separately, including any checks not run and the documented limit: Freehand has no built-in sandbox or approval prompt, so running it outside an adopter-supplied container or VM is unsupported.
 Do not require Claude configuration; then stop before the Claude-specific checks below.
+
+When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md): ask the adopter to list the skills in a new conversation, and check that the expected Magpie skills appear under their short names, such as `triage`.
+Report the action guard as **missing**, even when the `magpie-agent-guard` plugin is installed, because its hook never fires in OpenHands; do not run the guard denial probe.
+Magpie provides no OS-level sandbox for OpenHands, and `agent-iso` is untested with it, so report container isolation and the confirm-every-action policy as **manual checks (not run)** so a green report never implies untested isolation.
+Report static and live checks separately, including any checks not run and the documented limit: a local OpenHands backend is not a sandbox.
+Do not require Claude configuration; then stop before the Claude-specific checks below.

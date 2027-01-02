@@ -18,6 +18,15 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 
 ## Operations catalogue
 
+`mr discussions --normalized` and `mr normalize-discussions` return `comments` in input order with `author` (username), `date` (`created_at`), `body` and `kind`.
+Missing values become `null`.
+User notes have kind `comment`.
+The system notes `approved this merge request` and `requested changes` map to `approval` and `change-request` respectively.
+Other system notes are skipped.
+`participants` lists distinct usernames in sorted order.
+`unresolved_count` counts each thread once if any user note has `resolvable: true` and `resolved: false`.
+Standalone comments (`individual_note: true`) are excluded from that count.
+
 | Operation | GitLab command |
 | --- | --- |
 | Read repository metadata | `magpie-gitlab repo get <project>` |
@@ -30,10 +39,13 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | Close issue | `magpie-gitlab issue close <project> <issue_iid> --yes` |
 | List MRs | `magpie-gitlab mr list <project>` |
 | Read MR | `magpie-gitlab mr get <project> <mr_iid>` |
+| Read MR status (`status(id)`) | `magpie-gitlab mr status <project> <mr_iid>` |
 | MR Diff | `magpie-gitlab mr diff <project> <mr_iid>` |
 | MR Commits | `magpie-gitlab mr commits <project> <mr_iid>` |
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |
+| Read `get_discussion(id)` | `magpie-gitlab mr discussions <project> <mr_iid> --normalized` |
+| Normalize saved MR discussions offline | `magpie-gitlab mr normalize-discussions < discussions.json` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
 | Activity: list filed issues | `magpie-gitlab activity list-filed <project> <person> --since <ISO> --end <ISO>` |
 | Activity: list triaged issues | `magpie-gitlab activity list-triaged <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
@@ -43,6 +55,21 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 
 For `activity list-triaged`, GitLab counts the person's comments (not system notes) on other people's issues; label and state changes are exposed as GitLab resource events and are not included.
 `activity first-reply` requires at least one `--maintainer` username and always skips the issue's author.
+
+`mr status` reads the same MR as `mr get` and returns only the [change-request status fields](../change-request/README.md#statusid-to-state-checks-mergeable).
+
+- `state` gives `changes-requested` precedence on an open MR.
+  Otherwise, `approved` requires both `approved: true` and a nonempty `approved_by` from `/approvals`.
+  Without confirmed approval, including when that endpoint returns 401, 403 or 404, comments or unresolved discussions yield `under-review`.
+  Other open MRs yield `open`.
+  Merged and closed MRs map to `landed` and `rejected` respectively.
+  Locked or unrecognized states map to `unknown`.
+- `checks` uses `head_pipeline.status`, falling back to `pipeline` when the response omits `head_pipeline`.
+  Success maps to `passing`, failure or cancellation to `failing`, and active or waiting pipelines to `pending`.
+  Skipped, unavailable or unrecognized results map to `none`.
+- `mergeable` is `conflicting` for an explicit conflict on an open MR and `clean` when GitLab confirms it can merge.
+  [GitLab checks mergeability asynchronously](https://docs.gitlab.com/api/merge_requests/#merge-status).
+  Pending checks, other blockers and non-open MRs yield `unknown`.
 
 ## Options and flags
 

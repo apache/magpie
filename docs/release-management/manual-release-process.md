@@ -246,14 +246,14 @@ read-only — a fine thing to run in your own dev loop before you vote.
 The by-hand steps below are the **fallback**: use them when you have no
 agent set up, want an independent second read, or need to see exactly what
 a failing check is complaining about. Everything is checked against the
-**SVN `dist/dev`** copy (the canonical download in hybrid mode) and the
-project `KEYS`, not against anything the RM asserts.
+copy staged in ATR and the project `KEYS`, not against anything the RM asserts.
+(`0.1.0` was staged in SVN `dist/dev`.)
 
 ### 1. Fetch the artefacts and `KEYS`
 
 ```bash
-export VERSION=0.1.0 RC=rc2
-export BASE="https://dist.apache.org/repos/dist/dev/magpie/${VERSION}-${RC}"
+export VERSION=0.9.0 RC=rc1   # the candidate under vote
+export BASE="https://releases.apache.org/download/path/magpie/${VERSION}"   # no login needed
 export ARTIFACT="apache-magpie-${VERSION}-source.zip"
 
 curl -fLO "${BASE}/${ARTIFACT}"

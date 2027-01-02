@@ -29,7 +29,7 @@ Client for the GitLab REST API v4.
 This bridge implements a `partial` foundation for repository metadata context
 under `contract:source-control`, issue listing, fetching and writes (`create`,
 `edit`, `label`, `comment`, `close`) under `contract:tracker`, and merge
-request discovery, diffs, commits, discussions, and CI pipeline status under
+request discovery, status, diffs, commits, discussions, and CI pipeline status under
 `contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
@@ -97,6 +97,22 @@ See [tool.md](tool.md) for the full operations catalogue and contract mapping.
 
 ## Usage
 
+Read the [change-request status](../change-request/README.md#statusid-to-state-checks-mergeable) of a merge request.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr status <project> <mr_iid>
+```
+
+For open MRs the command consults [GitLab approvals](https://docs.gitlab.com/api/merge_request_approvals/).
+It reports `approved` when approval requirements are met and at least one reviewer has approved.
+A request for changes takes precedence.
+
+This example shows an open MR with a running pipeline while GitLab checks for conflicts.
+
+```json
+{"state": "open", "checks": "pending", "mergeable": "unknown"}
+```
+
 List open issues for a project:
 
 ```bash
@@ -125,4 +141,20 @@ List merge request discussions:
 
 ```bash
 uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid>
+```
+
+Add `--normalized` for the [`get_discussion(id)` result](../change-request/README.md#get_discussionid-to-discussion).
+It includes comments, approval and change-request events, participants and the number of unresolved threads.
+Counts cover only the discussions fetched, so `--limit` and the page cap can give partial results.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid> --normalized
+```
+
+For the same result offline without credentials, combine one merge request's
+[GitLab discussion pages](https://docs.gitlab.com/api/discussions/#list-all-merge-request-discussion-items)
+into one JSON array and pass it on standard input.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr normalize-discussions < discussions.json
 ```

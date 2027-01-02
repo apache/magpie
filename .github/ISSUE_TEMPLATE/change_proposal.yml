@@ -38,7 +38,7 @@ body:
       label: Which layer
       description: Best guess — a maintainer or the agent can re-route during triage.
       options:
-        - Skill (`.claude/skills/<name>/`)
+        - Skill (`plugins/magpie-<family>/skills/<alias>/`)
         - Tool / bridge (`tools/<system>/`)
         - Python package (`tools/*/` with `pyproject.toml`)
         - Cross-cutting (RFC, AGENTS.md, sandbox, privacy-LLM)

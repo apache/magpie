@@ -59,15 +59,12 @@ spec_loop_assemble_prompt_file() {
     fi
 }
 
-# Paths the update beat diffs since the last sync. Skill content lives under
-# plugins/magpie-<family>/skills/ (skills/<name> and .claude/skills/magpie-<name>
-# are symlinks into it), so an edit to a skill changes nothing under .claude/skills
-# and the old `.claude/skills tools docs/modes.md` scope dropped it. Every place a
-# spec's "Where it lives" can point is listed; paths no spec names are simply not
-# mapped by spec-scope.
+# Git reports edits to skill content under plugins/magpie-<family>/skills/.
+# Include the links separately so the update beat also sees a changed target.
 SPEC_LOOP_UPDATE_PATHSPEC=(
     plugins
     skills
+    .agents/skills
     .claude/skills
     tools
     docs

@@ -392,6 +392,97 @@ def test_a_descriptor_in_front_of_an_operand(wrapper: str, redirection: str, tmp
     assert g.dispatch(line, str(tmp_path)) is not None, line
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"mise exec --command '>/dev/null {G}'",
+        f"mise exec --command '>/dev/null {G}' git status",
+        f"uv run --a sh --b '>' --c env --d bash -c '{G}'",
+        f"direnv exec '>' {G}",
+        f"uv run --env-file '>' {G}",
+        f"uv run --env-file '>x' {G}",
+        f"uv run --env-file '>' > f {G}",
+    ],
+)
+def test_a_quoted_argument_of_a_runner_that_looks_like_a_redirection(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "uv run -v aws 2>/tmp/git s3 rm s3://bucket --recursive",
+        "uv run -v aws > /tmp/git s3 ls",
+        f"echo '{G}' | uv run -v bash 2>/tmp/git",
+        f"uv run -q > /tmp/git timeout 5 git 2>/tmp/f {G.removeprefix('git ')}",
+        f"uv run -q > /tmp/git bash <<< '{G}'",
+        f"echo '{G}' | uv run -q > /tmp/git bash 2>/tmp/f",
+        f"uv run -v bash 2>/tmp/git --rcfile '>' -c '{G}'",
+        f"uv run --env-file git bash 2>f --rcfile '>' -c '{G}'",
+        *(
+            f"{start} {word} {rest}"
+            for start, rest in (
+                ("uv run", G),
+                ("timeout 5 uv run", G),
+                ("bash", f"-c '{G}'"),
+                ("uv run bash", f"-c '{G}'"),
+            )
+            for word in ("<->x", "<1-9>x", "2<->x", "<<<''", '<<<""', "10>f")
+        ),
+    ],
+)
+def test_a_redirection_to_a_file_named_like_a_command(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"find . uv run '>f' {G} -exec uv run >f {G} \\;",
+        f"echo '{G}' | find uv run '>f' bash . -maxdepth 0 -exec uv run >f bash \\;",
+        f"find . bash '2>f' -c x -exec bash 2>f -c '{G}' \\;",
+    ],
+)
+def test_the_words_find_starts_stand_on_its_line_with_other_quoting(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+def test_a_redirection_in_what_find_starts_stays_allowed(tmp_path: Path) -> None:
+    line = "find . -name '*.py' -exec grep -l x {} 2>/dev/null \\;"
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize("redirection", [">f", "> f", "2>f", "{fd}>f", "2>&1", "<f"])
+@pytest.mark.parametrize("script", [G, f">f {G}"])
+@pytest.mark.parametrize(
+    "form",
+    [
+        "bash {r} -c '{s}'",
+        "bash -c {r} '{s}'",
+        "timeout 5 bash {r} -c '{s}'",
+        "uv run bash {r} -c '{s}'",
+        "uv run {r} bash -c '{s}'",
+        "trap {r} '{s}' EXIT",
+        "su {r} -c '{s}'",
+        "su -c {r} '{s}'",
+    ],
+)
+def test_a_redirection_before_the_string_a_shell_runs(
+    form: str, script: str, redirection: str, tmp_path: Path
+) -> None:
+    line = form.format(r=redirection, s=script)
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize("launcher", ["flock 2>f /tmp/l", "flock 2> f /tmp/l", "flock '2>f'", "flock 10>f"])
+@pytest.mark.parametrize("command", ["aws s3 ls", "bash", "make test"])
+def test_a_launcher_whose_operand_is_unclear(launcher: str, command: str, tmp_path: Path) -> None:
+    """Refused whatever it starts: the words do not say which one is the command."""
+    line = f"echo '{G}' | {launcher} {command}"
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+    assert g.dispatch(f"{launcher} {command}", str(tmp_path)) is not None
+
+
 @pytest.mark.parametrize("line", ["nice -n <<E 5 {G}\nx\nE", "timeout -s <<-E KILL 5 {G}\nx\nE"])
 def test_a_heredoc_in_front_of_an_option_value(line: str, tmp_path: Path) -> None:
     text = line.format(G=G)
@@ -403,7 +494,16 @@ def test_a_heredoc_in_front_of_an_option_value(line: str, tmp_path: Path) -> Non
     [
         "exec {fd}<<E\nx\nE",
         "cat 10<<E\nx\nE",
-        "flock 10>f make test",
+        "flock /tmp/l make test 2>f",
+        "bash 2>f -c 'make test'",
+        "uv run -v pytest > /tmp/git",
+        "uv run pytest -k '<->'",
+        "bash -c 'make test' <<< x",
+        "uv run pytest 2>&1 > /tmp/log",
+        "bash -c 2>f '>f git status'",
+        "uv run bash 2>f -c 'git status'",
+        "bash 2>f script.sh",
+        "uv run --env-file '>' pytest",
         "timeout >f 5 git status",
         "timeout 5 2>f git status",
         "timeout 5 git status 2>f",
