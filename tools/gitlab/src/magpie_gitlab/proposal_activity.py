@@ -15,11 +15,12 @@
 # specific language governing permissions and limitations
 # under the License.
 
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, time
 from typing import Any
 from urllib.parse import urlencode
 
-from .client import DEFAULT_MAX_PAGES, GitLabConfig, GitLabError, iter_json_pages, quote_path
+from .client import GitLabConfig, GitLabError, fetch_paged_json, quote_path
 
 
 def _instant(value: str, *, end_of_day: bool = False) -> datetime:
@@ -87,10 +88,7 @@ def list_authored(
         params["author_username"] = person
     url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/merge_requests?{urlencode(params)}"
 
-    items = []
-    total = 0
-    capped = False
-    for page, (data, has_more) in enumerate(iter_json_pages(url, config), start=1):
+    def matching_mrs(data: Any) -> Iterator[dict[str, Any] | None]:
         if not isinstance(data, list):
             raise GitLabError("Expected a list of merge requests")
         for mr in data:
@@ -102,19 +100,14 @@ def list_authored(
                     continue
             # Older instances may ignore the merge date filters.
             timestamp = mr.get(f"{event}_at")
-            if not timestamp or not start <= _instant(timestamp) <= stop:
-                continue
-            if total == limit:
-                capped = True
-                break
-            total += 1
-            if not count_only:
-                items.append(_change_ref(mr, stop))
-        if total == limit or (limit is None and page >= DEFAULT_MAX_PAGES):
-            capped = capped or has_more
-            break
+            if timestamp and start <= _instant(timestamp) <= stop:
+                # Count matches without retaining full MR payloads across pages.
+                yield None if count_only else mr
 
-    result: dict[str, Any] = {"total": total, "capped": capped}
+    matches, capped = fetch_paged_json(
+        url, config, limit=limit, warn_on_truncate=False, filter_page=matching_mrs
+    )
+    result: dict[str, Any] = {"total": len(matches), "capped": capped}
     if not count_only:
-        result["items"] = items
+        result["items"] = [_change_ref(mr, stop) for mr in matches]
     return result

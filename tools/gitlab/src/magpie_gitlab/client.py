@@ -21,7 +21,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, override
 
@@ -278,37 +278,6 @@ def put_json(url: str, config: GitLabConfig, payload: dict[str, Any]) -> Any:
     return _write_json("PUT", url, config, payload)
 
 
-def iter_json_pages(url: str, config: GitLabConfig) -> Iterator[tuple[Any, bool]]:
-    """Yield each response and whether GitLab advertises another page."""
-    validate_instance_url(url)
-    headers = _auth_headers(config)
-    separator = "&" if "?" in url else "?"
-    current_url = f"{url}{separator}per_page=100" if "per_page=" not in url else url
-
-    opener = _build_opener()
-    while True:
-        request = urllib.request.Request(current_url, headers=headers, method="GET")
-        try:
-            with opener.open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
-                data = json.loads(response.read().decode("utf-8"))
-                next_page = response.headers.get("X-Next-Page", "").strip()
-        except urllib.error.HTTPError as exc:
-            raise GitLabError(f"HTTP {exc.code}: {exc.reason}") from exc
-        except GitLabError:
-            raise
-        except Exception as exc:
-            raise GitLabError(f"Request failed: {exc}") from exc
-
-        yield data, bool(next_page)
-        if not next_page:
-            return
-        parsed = urllib.parse.urlparse(current_url)
-        query = urllib.parse.parse_qs(parsed.query)
-        query["page"] = [next_page]
-        new_query = urllib.parse.urlencode(query, doseq=True)
-        current_url = urllib.parse.urlunparse(parsed._replace(query=new_query))
-
-
 def fetch_paged_json(
     url: str,
     config: GitLabConfig,
@@ -316,8 +285,13 @@ def fetch_paged_json(
     max_pages: int | None = DEFAULT_MAX_PAGES,
     *,
     warn_on_truncate: bool = True,
+    filter_page: Callable[[Any], Iterable[Any]] | None = None,
 ) -> tuple[list[Any], bool]:
-    """Fetch a paginated JSON collection and report whether more pages remained at the cap."""
+    """Fetch a paginated JSON collection and report whether more pages remained at the cap.
+
+    When filtering, the limit counts matches and a further match on the last
+    fetched page also counts as truncation.
+    """
     validate_instance_url(url)
     headers = _auth_headers(config)
     items: list[Any] = []
@@ -332,7 +306,12 @@ def fetch_paged_json(
         try:
             with opener.open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
                 data = json.loads(response.read().decode("utf-8"))
-                if isinstance(data, list):
+                if filter_page is not None:
+                    for item in filter_page(data):
+                        if len(items) == limit:
+                            return items, True
+                        items.append(item)
+                elif isinstance(data, list):
                     items.extend(data)
                 else:
                     if not items:
@@ -358,7 +337,7 @@ def fetch_paged_json(
                             )
                     break
 
-                if not data:
+                if not data and filter_page is None:
                     break
 
                 if has_more and isinstance(next_page, str):
