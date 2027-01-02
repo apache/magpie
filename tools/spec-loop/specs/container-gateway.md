@@ -77,8 +77,8 @@ acceptance:
     their sources resolve then, and to the containers started with it. A
     copy into a container that has a write-protected path or a checkout
     root mounted is refused with HTTP 403, read-only mounts included.
-  - A restart policy, or Podman's health check action that restarts the
-    container, is refused with HTTP 403 for a container with a host-path
+  - A restart policy, Podman's health check action that restarts the
+    container, or its startup health check with retries, is refused with HTTP 403 for a container with a host-path
     bind, on create, on update and through the pod it joins, because the
     daemon's own restarts mount the bind again without a check. Named
     volumes keep their restart policy.

@@ -16,6 +16,11 @@
 # under the License.
 """Shared fixtures."""
 
+import importlib
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
 import pytest
 
 from security_management.shared import cve_tool
@@ -32,3 +37,14 @@ def _no_project_config(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest
     """Run each test from an empty directory, so `title_product_prefix`, when no
     input names it, never resolves through the project the suite is run from."""
     monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
+
+
+@pytest.fixture
+def vetted_ops(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], ModuleType]:
+    """Import a module of `tools/vetted-ops` from the source tree.
+
+    This member does not depend on that package, and CI installs only what a
+    member declares. `reads` in `pyproject.toml` lists the files used.
+    """
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "vetted-ops" / "src"))
+    return lambda name: importlib.import_module(f"vetted_ops.{name}")

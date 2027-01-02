@@ -88,8 +88,8 @@ ATR_COMMAND = """\
 # ATR sends the VOTE mail and tabulates replies.
 # Before running this, write the rendered body to the file --body-file names: the vote page
 # and manifest links are already filled in, and the To: and Subject: headers stay out.
-# --no-auto-publish is REQUIRED for the hybrid: ATR must NOT publish,
-# SVN owns promotion. Confirm current flags with atr vote start --help.
+{publish_note}
+# Confirm current flags with atr vote start --help.
 atr vote start -m {vote_list} \\
   --duration {hours} \\
   --subject {subject} \\
@@ -212,6 +212,7 @@ class VoteDraft:
     meta: dict[str, Any]
     config: dict[str, Any] = field(default_factory=dict)
     electorate: str | None = None
+    build: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_load(
@@ -231,7 +232,15 @@ class VoteDraft:
             raise RenderError(str(exc)) from exc
         if electorate:
             meta = meta | {"vote_list": recipient}
-        return cls(str(version), str(rc), product_name, meta, loaded.get("config") or {}, electorate)
+        return cls(
+            str(version),
+            str(rc),
+            product_name,
+            meta,
+            loaded.get("config") or {},
+            electorate,
+            loaded.get("build") or {},
+        )
 
     @property
     def tag(self) -> str:
@@ -269,6 +278,16 @@ class VoteDraft:
             .replace("<version>", self.version)
             .replace("<rcN>", self.rc)
         )
+
+    def staged_files(self) -> list[str]:
+        """Every file under vote: each expected artefact, its signature and its digests."""
+        names = [
+            self.render(str(entry["name"]))
+            for entry in self.build.get("expected_artefacts") or []
+            if isinstance(entry, dict) and entry.get("name")
+        ]
+        suffixes = ["", ".asc", *(f".{digest}" for digest in self.build.get("digest_set") or [])]
+        return [name + suffix for name in names for suffix in suffixes]
 
     @property
     def subject(self) -> str:
@@ -450,6 +469,7 @@ def _atr_context(
         "vote_url": vote_url,
         "manifest_url": manifest_url,
         "candidate_url": atr_candidate_url or vote_url,
+        "download_url": f"{base}/download/path/{quote(atr_project, safe='')}/{quote(draft.version, safe='')}",
         "instructions": ATR_VOTE_INSTRUCTIONS[atr_vote_mode],
     }
 
@@ -623,6 +643,10 @@ def step2(
         staged = f"  {staging_url}" + (
             f"\n  (SVN revision: r{svn_revision})" if draft.dist_backend == "svnpubsub" else ""
         )
+        files = draft.staged_files() if atr_info and draft.dist_backend == "atr" else []
+        if atr_info and files:
+            # ATR is the only staging location: link each file, which opens without an ASF login.
+            staged = "\n".join(f"  {atr_info['download_url']}/{quote(name, safe='')}" for name in files)
         blocks = [
             f"To: {draft.vote_list}\nSubject: {subject}",
             "Hi all,",
@@ -638,7 +662,7 @@ def step2(
             f"Keys to verify artifact signatures:\n  {draft.meta.get('keys_url')}",
             *(
                 [
-                    f"The ATR vote page (candidate downloads and checks):\n  {atr_info['vote_url']}",
+                    f"The ATR vote page:\n  {atr_info['vote_url']}",
                     f"The file manifest for ATR revision {atr_info['revision']}:\n  {atr_info['manifest_url']}",
                 ]
                 if atr_info
@@ -685,6 +709,11 @@ def step2(
             hours=w(hours),
             subject=dq(subject),
             body_file=command_path,
+            publish_note=comment(
+                "--no-auto-publish is REQUIRED: publishing is the separate Finish step in ATR, after the vote."
+                if draft.dist_backend == "atr"
+                else "--no-auto-publish is REQUIRED: ATR must not publish, the dist backend owns promotion."
+            ),
             revision=f"--revision {w(atr_info['revision'])} \\\n  ",
             project=w(atr_info["project"]),
             version=w(draft.version),

@@ -42,8 +42,12 @@
 # For `pytest`, any further arguments are the changed files (the
 # `workspace-pytest` hook passes them): only the members those files
 # touch run, picked by `tools/dev/ci-pytest-batches.py`, the same
-# selection a pull request's `tests` workflow makes. With no files
-# every applicable member runs.
+# selection a pull request's `tests` workflow makes. A changed root
+# `pyproject.toml` or `uv.lock` is read by content against a base: the
+# range prek exports for a `--from-ref` / `--to-ref` run
+# (`PRE_COMMIT_FROM_REF` / `PRE_COMMIT_TO_REF`), else `HEAD`, which on
+# commit holds everything but the staged change. With no files every
+# applicable member runs.
 #
 # Per-member opt-out: a workspace member can skip one or more
 # checks by adding a `[tool.magpie.checks]` block:
@@ -57,10 +61,17 @@
 #   tools/dev/run-workspace-check.sh ty          "ty check"
 #   tools/dev/run-workspace-check.sh pytest      "pytest --color=yes -n auto"
 #
+# `WORKSPACE_CHECK_DRY_RUN=1` lists the members the check would run and
+# runs none, e.g. to see what the pre-PR gate would test:
+#   WORKSPACE_CHECK_DRY_RUN=1 PRE_COMMIT_FROM_REF=origin/main PRE_COMMIT_TO_REF=HEAD \
+#     tools/dev/run-workspace-check.sh pytest pytest $(git diff --name-only origin/main...HEAD)
+#
 # Exit code: 0 iff the check succeeded on every applicable
 # member; 1 otherwise. The script does NOT short-circuit on the
 # first failure — every member runs so the operator sees all
-# failures in one pass.
+# failures in one pass. ruff and ty first run a quick pass over all
+# members at once; only the members it reports are then run one by one,
+# which is where the output and the verdict come from.
 
 set -uo pipefail
 
@@ -170,7 +181,11 @@ fi
 if [ "$CHECK_KEY" = "pytest" ] && [ "$#" -gt 0 ]; then
   # The list goes through stdin, not a temp file: a sandboxed agent may
   # not be able to write the system temp directory.
-  applicable=$(printf '%s\n' "$@" | sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py --changed-file - --paths | tr -d '\r')
+  refs=(--base-ref "${PRE_COMMIT_FROM_REF:-HEAD}")
+  if [ -n "${PRE_COMMIT_TO_REF:-}" ]; then
+    refs+=(--head-ref "${PRE_COMMIT_TO_REF}")
+  fi
+  applicable=$(printf '%s\n' "$@" | sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py --changed-file - "${refs[@]}" --paths | tr -d '\r')
   status=$?
   if [ "$status" -ne 0 ]; then
     exit "$status"
@@ -225,6 +240,13 @@ PY
   done <<< "$flags"
 fi
 
+# `WORKSPACE_CHECK_DRY_RUN=1` prints the members the check would run, one
+# per line, and runs none: to see what a commit or push would test.
+if [ "${WORKSPACE_CHECK_DRY_RUN:-}" = "1" ]; then
+  printf '%s\n' "${applicable//$'\r'/}"
+  exit 0
+fi
+
 count=$(echo "$applicable" | wc -l | tr -d ' ')
 echo "→ workspace-check: ${CHECK_KEY} (${CHECK_CMD} $*) across ${count} members"
 
@@ -249,8 +271,52 @@ run_member() {
   fi
 }
 
-failed=()
 applicable=${applicable//$'\r'/}
+
+# How many members to check at once: the cores, at most 8.
+JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+case $JOBS in '' | *[!0-9]*) JOBS=2 ;; esac
+[ "$JOBS" -ge 1 ] || JOBS=1
+[ "$JOBS" -le 8 ] || JOBS=8
+
+# The quick pass: print the members that did not pass, one per line, and
+# nothing else. Most runs are clean, so most runs end here; the loop below
+# then checks the named members one at a time, with their full output.
+#
+#   ruff → one process over every member: ruff reads the closest config of each
+#          file, so the result is the same and the start-up is paid once. It
+#          cannot say which member failed, so a failure names them all.
+#   ty   → one process per member (each has its own environment), JOBS at once.
+#
+# pytest has no quick pass: a second run would hide a flaky test.
+quick_pass() {
+  local member pid pids i=0
+  local -a members=()
+  if [[ "$CHECK_KEY" != "ty" ]]; then
+    # shellcheck disable=SC2086 # CHECK_CMD may be multi-token; members have no spaces
+    uv run $CHECK_CMD "$@" $applicable >/dev/null 2>&1 || printf '%s\n' "$applicable"
+    return 0
+  fi
+  # shellcheck disable=SC2206 # split on purpose: one member per word
+  members=($applicable)
+  while [ "$i" -lt "${#members[@]}" ]; do
+    pids=""
+    for member in "${members[@]:$i:$JOBS}"; do
+      run_member "$member" "$@" >/dev/null 2>&1 &
+      pids="$pids $!"
+    done
+    for pid in $pids; do
+      wait "$pid" || printf '%s\n' "${members[$i]}"
+      i=$((i + 1))
+    done
+  done
+}
+
+if [[ "$CHECK_KEY" != "pytest" ]]; then
+  applicable=$(quick_pass "$@")
+fi
+
+failed=()
 for member in $applicable; do
   name=$(basename "$member")
   status=0

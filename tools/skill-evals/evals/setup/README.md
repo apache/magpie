@@ -5,7 +5,7 @@
 
 Behavioral evals for the `setup` skill.
 
-## Suites (214 cases total)
+## Suites (215 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -18,7 +18,7 @@ Behavioral evals for the `setup` skill.
 | step-overrides-surface | overrides.md § Step 0b | 5 | adopted no flag (offer choice), --local flag (personal), not adopted (personal only, in `.git/apache-magpie/`), both surfaces exist, a linked worktree of an adopted repo falling back to the main checkout's `.apache-magpie-local/` |
 | step-override-bypass | agentic-overrides.md § One-shot defaults run | 3 | `--no-overrides` flag + override exists, `--no-overrides` + no override, no flag + override exists |
 | step-m3-baseline-pick | install.md § Step M3 — Pick the families | 3 | the baseline (`magpie-setup`, `magpie-vetted-ops`, `magpie-agent-guard`, `magpie-utilities`) is pre-ticked beside the family the user's own words named; a user un-ticking the two recommended ones is obeyed; and an explicit `skill-families:` list is used verbatim, gaining only `magpie-setup` and `magpie-vetted-ops` — the skill doing the installing and the dispatcher the skills run on, the two plugins that are never dropped |
-| step-m4-install-gates | install.md § Step M4 — Install what the user picked | 7 | the CLI runs the picked installs (`--scope user`, no `-y`); the four gates that send the step to printing — a sandboxed plugin store rejecting the write, a `from:` naming someone else's marketplace, a harness with no install CLI, an install stopping for a marketplace-declared command; and the two scope requests — *this repo only* (`--scope local`) and *the whole project*, which is adoption and hands off rather than passing `--scope project` |
+| step-m4-install-gates | install.md § Step M4 — Install what the user picked | 8 | the CLI runs the picked installs (`--scope user`, no `-y`); the gates that send the step to printing — a sandboxed plugin store rejecting the write, a `from:` naming someone else's marketplace, a harness with no install CLI, an install stopping for a marketplace-declared command, a `stable` branch that does not exist yet; and the two scope requests — *this repo only* (`--scope local`) and *the whole project*, which is adoption and hands off rather than passing `--scope project` |
 | step-m5-no-repo-offer | install.md § Step M5 — Recap and what comes next | 4 | An install writes nothing repo-side on any harness and is complete as it stands: Claude Code fresh, Codex, Antigravity (no offer in any of them), plus the one case where adoption legitimately comes up — the user asked for the team to get it on clone |
 | step-m5-companion-offer | install.md § Step M5 — Recap and what comes next | 7 | item 3's companion offer: roborev offered on Claude Code beside the pr-management family, printed and never run, with its sandbox step named, and on Codex without it; nothing offered when it is already on `PATH`, when the harness (Kiro CLI) has no entry, or when no installed family pairs with a companion; for an ASF project, the Apache Incubator's marketplace offered beside the companions, and not for a non-ASF one |
 | step-upgrade-companion-offer | update.md § Step 0b — Marketplace method: the floor split | 3 | the companion pointer on upgrade: roborev offered and printed (never run) beside pr-management even when no plugin version moved, nothing offered once it is on `PATH`, and nothing offered when `companions-offered` already lists it |
@@ -166,6 +166,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-01 | `5da3738d` (docs/install-from-stable) | `opus[1m]` | 3 | pass |  |
 | 2026-12-30 | `66db33c3` (docs/project-plugins-need-install) | `opus[1m]` | 3 | pass |  |
 | 2026-12-30 | `a8b7031b` (fix/own-terminal-tool-cache) | `opus[1m]` | 1 | pass |  |
 | 2026-12-30 | `98974316` (fix/terminal-commands) | `opus[1m]` | 1 | pass |  |

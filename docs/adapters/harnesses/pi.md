@@ -56,11 +56,12 @@ Use Pi **1.4.0 or later**, Python 3.14 via `uv`, and the [`magpie-python`](../..
 On Linux the sandbox also needs `bubblewrap`, `socat` and `ripgrep`; use the framework's [sandbox primitive versions](../../../tools/agent-isolation/pinned-versions.toml).
 
 ```bash
-pi install git:github.com/apache/magpie
+pi install git:github.com/apache/magpie@stable
 uv python install 3.14
 install -m 0755 <Pi's clone of the framework>/plugins/magpie-setup/launcher/magpie-python ~/.local/bin/magpie-python
 ```
 
+`@stable` follows the latest release and starts with `0.9.0`; use `@main` for the development version and until that release is out ([all refs](../../setup/marketplace.md#stable-and-development-channels)).
 The first command installs the package for every repository: Pi clones the framework, installs the pinned sandbox dependency, and records the package in `~/.pi/agent/settings.json`.
 The other two install the guard's Python and launcher once per user ([installing `magpie-python`](../../../plugins/magpie-setup/skills/upgrade/launcher.md)); until they run, the extension blocks every bash call and prints them with the clone's path filled in.
 Pi runs `npm install --omit=dev --legacy-peer-deps` in its clone, which honours the committed [`package-lock.json`](../../../package-lock.json): every package in the sandbox runtime's tree is pinned to an exact version and integrity hash, and none has an install script.
