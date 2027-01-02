@@ -649,7 +649,7 @@ interviewed). A plain run mentions it in the recap instead.
 Run this only when the `magpie-contributor-growth` plugin is installed and every threshold row in `committer-readiness.md` and `contributor-nomination-config.md` is blank or still at its template default.
 It is never part of a pre-flight entry's batched question, and this step implements none of the calibration.
 
-Say that `contributor-calibrate` (`/magpie-contributor-growth:calibrate` on a marketplace install) derives the thresholds from the project's own past nomination decisions, reading the private list behind the privacy-LLM gate and writing numbers only.
+Say that `contributor-calibrate` derives the thresholds from the project's own past nomination decisions, reading the private list behind the privacy-LLM gate and writing numbers only.
 Hand off to it only on the user's explicit yes; never run it unattended.
 
 ## Step 3e — Mail backends
@@ -802,7 +802,7 @@ Tell the user, in this order:
    outside every repository.
    On a plain `config` run with the `magpie-adversarial-review` plugin
    installed and no `adversarial-review.md`, add one line that
-   `/magpie-setup:setup config adversarial-review` configures other models as
+   `setup config adversarial-review` configures other models as
    reviewers — state it, do not ask.
    When Step 3d's conditions hold and the user did not take the hand-off,
    add one line that `contributor-calibrate` can derive the contributor
@@ -833,7 +833,7 @@ Tell the user, in this order:
    should recommend.
 5. **One line about adoption, as information.** That the project can
    adopt Magpie so every contributor gets this on clone, and that
-   `/magpie-setup:setup adopt` is how. State it; do not ask, do not offer to
+   `setup adopt` is how. State it; do not ask, do not offer to
    run it, and do not raise it again on a later invocation. Adoption is
    a decision the maintainers take together, and a prompt at the end of
    a configure run is not where that happens.

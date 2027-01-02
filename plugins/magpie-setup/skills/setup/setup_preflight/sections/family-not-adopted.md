@@ -9,7 +9,7 @@ That can be deliberate (`magpie-contributor-growth` is meant to run per maintain
 
 1. **Tell the user in one line, then carry on with their request in the same turn:**
 
-   > `<facts.plugin>` is not adopted in this project; it loads here from your user settings. `/magpie-setup:upgrade` can keep it or hide it here.
+   > `<facts.plugin>` is not adopted in this project; it loads here from your user settings. `setup-upgrade` can keep it or hide it here.
 
 2. **Record that the hint was shown**, so it does not repeat:
 

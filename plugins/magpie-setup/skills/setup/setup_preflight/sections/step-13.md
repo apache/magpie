@@ -31,7 +31,7 @@ Recap at the end which steps came from the delegate and anything of it that was 
 
 **`delegate-refused` — a delegation was declared and refused.**
 `facts.reason` says why: a malformed block, an unknown key, a project skill not found, a Magpie skill named as the delegate, or a merge that would skip a baseline step.
-Run this skill's framework default, tell the user the reason in one line, and point at `/magpie-setup:setup delegate <skill>` to repair it.
+Run this skill's framework default, tell the user the reason in one line, and point at `setup delegate <skill>` to repair it.
 Never apply part of a refused block.
 
 **`handoff-delegates` — other skills this one may hand off to are delegated.**

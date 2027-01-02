@@ -22,7 +22,7 @@ Nothing here has to be configured:
 - 🛠️ **Authoring & help** — meta-skills work straight away in any directory or worktree
 - 📖 **Optional project settings** — reads `project.md` when present, otherwise uses built-in framework defaults
 
-Two ways to run Magpie when you are ready: personal install (`/magpie-setup:setup config`) or project adoption (`/magpie-setup:setup adopt`).
+Two ways to run Magpie when you are ready: personal install (`setup config`) or project adoption (`setup adopt`).
 
 ## 💬 Just ask
 

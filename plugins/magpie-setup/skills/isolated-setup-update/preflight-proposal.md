@@ -17,4 +17,4 @@ Every skill's pre-flight proposes this one when the isolated setup is used on th
 "Used on this machine" means this skill or `setup-isolated-setup-install` has recorded a run here, or the project's `.claude/settings*.json` enables the sandbox.
 To silence both reasons, set `"isolated_setup": {"enabled": false}` in the `reconciled.json` of the `stamp_dir` that `setup_preflight.layers` prints (in a linked worktree, its own; `"enabled": true` there undoes an opt-out it inherits from the main checkout).
 The proposal never runs this skill by itself.
-To run it on demand, invoke it directly: `/magpie-setup:isolated-setup-update` on a marketplace install, `/magpie-setup-isolated-setup-update` on a pinned snapshot.
+To run it on demand, invoke it directly: `/magpie-setup:isolated-setup-update` on a Claude Code marketplace install, `/magpie-setup-isolated-setup-update` on a pinned snapshot or self-adoption, and `$magpie-setup-isolated-setup-update` on Codex.

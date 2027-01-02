@@ -688,7 +688,7 @@ def render_markdown(d: dict) -> str:
         out.append(
             "`status` does not know what is installed on this machine — "
             "that needs `claude plugin list`, which this offline check "
-            "never runs. Run `/magpie-setup verify` for the "
+            "never runs. Run `setup verify` for the "
             "floor-vs-installed comparison."
         )
         out.append("")
