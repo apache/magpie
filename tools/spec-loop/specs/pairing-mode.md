@@ -59,6 +59,9 @@ protecting the ASF contribution path (contributor → committer → PMC).
   branch before the first PR: CONTRIBUTING conventions, SPDX headers on new
   files, commit-message shape including the `Generated-by:` trailer, and the
   placeholder convention.
+  An explicit `base:<ref>` selects the exact comparison ref.
+  Otherwise the checker uses the merge base of `HEAD` and the local default branch's upstream,
+  falling back to `origin/<default-branch>` when that upstream cannot be resolved.
   Read-only; no PR and no external writes.
   Ships `mode: Pairing` + `experimental`, but is packaged in the
   `magpie-pr-management` plugin (`family: pr-management`), not in

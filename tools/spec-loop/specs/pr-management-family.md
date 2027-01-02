@@ -165,7 +165,7 @@ same directory; the behaviour is unchanged.
   It also registers the stale-sweep curation pane from `hooks/pr-stale-sweep-pane.ts` (#2816):
   its mod command, named `magpie-pr-stale-sweep`, reads `.magpie-pr-stale-sweep-queue.json` (at most 100 PRs), lets the maintainer mark each PR `draft`, `close` or `skip`, and on Enter writes `.magpie-pr-stale-sweep-action.json` (`version: 1` plus the decisions);
   the pane takes no GitHub action itself.
-  The same module answers a zero-token mod command named `magpie-pre-first-pr-check` (`hooks/pre-first-pr-check-command.ts`, #2814): a Markdown checklist over `origin/main...HEAD` covering
+  The same module answers a zero-token mod command named `magpie-pre-first-pr-check` (`hooks/pre-first-pr-check-command.ts`, #2814): a Markdown checklist against the upstream of local `main` (fallback `origin/main`) covering
   added `.py/.ts/.js/.md/.sh/.yml/.yaml` files without an Apache-2.0 SPDX header,
   commits missing a `Generated-by:` trailer,
   an AI `Co-Authored-By:` trailer,
