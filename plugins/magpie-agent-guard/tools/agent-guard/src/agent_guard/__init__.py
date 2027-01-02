@@ -42,6 +42,8 @@ enforces one rule set:
   camelCase event and emits Grok's JSON allow/deny decision.
 * :func:`junie_main` — Junie CLI ``PreToolUse`` hook (``--junie``): reads the
   snake_case event and blocks with a ``decision`` JSON and exit 2.
+* :func:`openhands_main` — OpenHands ``PreToolUse`` adapter (``--openhands``).
+  Reads the snake_case event and emits a JSON deny decision.
 * :func:`check_main` — Harness-neutral check-only entry point (``--check``):
   takes the command as remaining CLI args, exits ``DENY_EXIT`` with the reason
   on stdout on a deny, ``ALLOW_EXIT`` silently on allow, ``USAGE_EXIT`` when no
@@ -8771,6 +8773,7 @@ from .harnesses.grok import grok_event, grok_main  # noqa: E402
 from .harnesses.junie import junie_main  # noqa: E402
 from .harnesses.kiro import kiro_main  # noqa: E402
 from .harnesses.opencode import opencode_main  # noqa: E402
+from .harnesses.openhands import openhands_main  # noqa: E402
 from .harnesses.shell import check_main, exec_main  # noqa: E402
 
 
@@ -8793,6 +8796,7 @@ def cli(argv: list[str] | None = None) -> int:
     ``--codex`` → the Codex native hook adapter (:func:`codex_main`).
     ``--grok`` → the Grok Build adapter (:func:`grok_main`).
     ``--junie`` → the Junie CLI adapter (:func:`junie_main`).
+    ``--openhands`` → the OpenHands adapter (:func:`openhands_main`).
     ``--check <cmd…>`` → harness-neutral check-only (:func:`check_main`).
     ``--exec <cmd…>`` → harness-neutral check-then-exec (:func:`exec_main`).
 
@@ -8817,6 +8821,8 @@ def cli(argv: list[str] | None = None) -> int:
         return grok_main()
     if args and args[0] == "--junie":
         return junie_main()
+    if args and args[0] == "--openhands":
+        return openhands_main()
     if not args:
         try:
             event = json.load(sys.stdin)

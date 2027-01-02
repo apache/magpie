@@ -347,8 +347,8 @@ multi-model routing, and local LLM support; see the
 GitHub Copilot operates across a standalone terminal agent (`copilot`) and server-side Coding Agents with
 Draft PR review gating; see the
 [GitHub Copilot harness guide](adapters/harnesses/copilot.md).
-OpenHands has a guide only: its skills load through the family plugins, and Magpie ships no
-action guard, isolation profile or runner for it yet ([#322](https://github.com/apache/magpie/issues/322)); see the
+OpenHands has an experimental integration: its skills and the action guard load through Magpie's plugins,
+and Magpie ships no isolation profile or runner for it yet ([#322](https://github.com/apache/magpie/issues/322)); see the
 [OpenHands harness guide](adapters/harnesses/openhands.md).
 The remaining extension point is
 already open, labelled `good first issue`:
@@ -631,7 +631,7 @@ Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 77.
 | Substrate tool | Substrate | Harness support | Verdict |
 |---|---|---|---|
 | `adversarial-review` | review | any | ✅ agnostic |
-| `agent-guard` | action-guard | Antigravity, Claude Code, Codex, Copilot, Freehand, Goose, Grok, Junie, Kiro, OpenCode, Pi | ✅ portable |
+| `agent-guard` | action-guard | Antigravity, Claude Code, Codex, Copilot, Freehand, Goose, Grok, Junie, Kiro, OpenCode, OpenHands, Pi | ✅ portable |
 | `agent-isolation` | sandbox | any | ✅ agnostic |
 | `board-sync` | analytics | any | ✅ agnostic |
 | `comdev-mcp-check` | setup | any | ✅ agnostic |
@@ -684,6 +684,7 @@ Harness → substrate tools it supports:
 - **Junie** (1): `agent-guard`
 - **Kiro** (3): `agent-guard`, `sandbox-lint`, `spec-loop`
 - **OpenCode** (3): `agent-guard`, `sandbox-lint`, `spec-loop`
+- **OpenHands** (1): `agent-guard`
 - **Pi** (2): `agent-guard`, `spec-loop`
 - **any harness** (37): `adversarial-review`, `agent-isolation`, `board-sync`, `comdev-mcp-check`, `container-gateway`, `contributor-metrics`, `dashboard-generator`, `dev`, `egress-gateway`, `maven-artifact-verify`, `permission-audit`, `pilot-report-validator`, `pr-management`, `preflight-audit`, `privacy-llm`, `probe-templates`, `release-config`, `release-management`, `release-verify`, `repo-hardening`, `repo-health-config`, `reproducible-archive`, `secret-prompt`, `security-management`, `security-tracker-stats-dashboard`, `setup-preflight`, `skill-and-tool-validator`, `skill-evals`, `skill-lock`, `skill-reconciler-diff`, `skill-token-count`, `spec-inventory`, `spec-status-index`, `spec-validator`, `symlink-lint`, `vendor-neutrality-score`, `vetted-ops`
 

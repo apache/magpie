@@ -55,7 +55,8 @@ Report static and live checks separately, including any checks not run and the d
 Do not require Claude configuration; then stop before the Claude-specific checks below.
 
 When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md): ask the adopter to list the skills in a new conversation, and check that the expected Magpie skills appear under their short names, such as `triage`.
-Report the action guard as **missing**, even when the `magpie-agent-guard` plugin is installed, because its hook never fires in OpenHands; do not run the guard denial probe.
+For the [action guard](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#action-guard), check that the `magpie-agent-guard` plugin is installed and its `hooks/hooks.json` has a `terminal` entry, and that `magpie-python` is installed wherever the agent runs; then probe one command Magpie permits, such as `git status`, and one known guard denial, such as `git commit --no-verify --dry-run`, through the active OpenHands session.
+Report the guard as working only after both probes ran there; an installed plugin alone is not proof.
 Magpie provides no OS-level sandbox for OpenHands, and `agent-iso` is untested with it, so report container isolation and the confirm-every-action policy as **manual checks (not run)** so a green report never implies untested isolation.
-Report static and live checks separately, including any checks not run and the documented limit: a local OpenHands backend is not a sandbox.
+Report static and live checks separately, including any checks not run and the documented limits: the guard checks `terminal` commands only, and a local OpenHands backend is not a sandbox.
 Do not require Claude configuration; then stop before the Claude-specific checks below.

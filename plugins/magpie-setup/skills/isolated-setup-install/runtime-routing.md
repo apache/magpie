@@ -71,9 +71,10 @@ Do not require or write Claude configuration.
 After completing the Freehand branch, stop before the Claude-specific procedure below.
 
 When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md).
-Magpie ships no action guard or isolation profile for OpenHands yet, and the generic `agent-iso` launch is untested with it, so there is nothing to install: say so, and do not report the setup as isolated.
+Magpie ships no isolation profile for OpenHands yet, and the generic `agent-iso` launch is untested with it: say so, and do not report the setup as isolated.
 A local OpenHands backend is not a sandbox: guide the adopter to one of the [container setups](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#trust-and-security-boundary), mounting only the project they are working on, and to the policy that confirms every action.
 Load the skills through the [family plugins](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#family-plugins-load), not `.agents/skills/`, where OpenHands skips every Magpie skill.
-Do not present the `magpie-agent-guard` plugin as protection: its hook never fires in OpenHands.
+Propose the `magpie-agent-guard` plugin for the [action guard](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#action-guard), and the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)) wherever the agent runs, without which the hook blocks every `terminal` command.
+The guard checks `terminal` commands only, so do not present it as a sandbox.
 Do not require or write Claude configuration.
 After completing the OpenHands branch, stop before the Claude-specific procedure below.

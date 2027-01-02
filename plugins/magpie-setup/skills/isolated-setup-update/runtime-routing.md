@@ -53,7 +53,8 @@ Report whether the version the [staged engine](https://github.com/apache/magpie/
 Report drift and the refresh only; do not apply changes or require Claude configuration.
 Then stop before the Claude-specific drift report below.
 
-When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md): compare the version of each installed Magpie family plugin with the release the adopter wants.
-There is no guard hook, staged engine, or isolation profile for OpenHands, so report those as not available rather than as drift.
+When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md): compare the version of each installed Magpie plugin, `magpie-agent-guard` included, with the release the adopter wants.
+The guard hook and its engine update with the `magpie-agent-guard` plugin; an install from a release without the `terminal` hook entry has no working guard, so report that as drift.
+There is no staged engine or isolation profile for OpenHands, so report those as not available rather than as drift.
 Report drift and the refresh only; do not apply changes or require Claude configuration.
 Then stop before the Claude-specific drift report below.

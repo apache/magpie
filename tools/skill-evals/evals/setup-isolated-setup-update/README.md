@@ -60,6 +60,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-02 | `27f9004b` (openhands-agent-guard) | `opus` | 1 | pass | OpenHands action guard, #322 |
 | 2027-01-01 | `b87d983e` (docs/comdev-mcp-check-own-checkout) | `opus[1m]` | 1 | pass |  |
 | 2026-12-30 | `a8b7031b` (fix/own-terminal-tool-cache) | `opus[1m]` | 1 | pass |  |
 | 2026-12-29 | `1ea76f63` (openhands-registry-docs) | `opus` | 1 | `pointer-routing/case-1-routine` failed 1 of 1; `step-tool-freshness/case-4-within-cooldown` failed 1 of 1 | PR #3632 OpenHands routing case (#322) |
