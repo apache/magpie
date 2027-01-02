@@ -60,6 +60,11 @@ against:
 
 `grok 1.0.50` (`c58f321264ba`)
 
+The marketplace install, the launcher, a permitted command, an `agent-guard[no-verify]` denial,
+the block without the launcher and the spec-loop deny rules were verified again on macOS, 2026-12-28, against:
+
+`grok 1.0.106` (`f5c6f2a85b5a`)
+
 The shared marketplace hook was also live-verified on Claude Code 2.1.287.
 With the rebuilt `magpie-agent-guard` plugin installed from this checkout,
 `git commit --no-verify --dry-run` was denied by
@@ -84,6 +89,11 @@ On 1.0.106 the guard denied `git commit --no-verify --dry-run` through both tool
 ### Marketplace plugin
 
 Grok reads Claude-compatible marketplaces, plugins, and hooks without extra compatibility setup.
+[Install the plugins](../../setup/marketplace-install.md#grok-build) from the shell;
+Grok names the marketplace after the repository, so they install as `<plugin>@magpie`, not `@apache-magpie`.
+The guard runs through the [`magpie-python`](../../../plugins/magpie-setup/launcher/magpie-python) launcher in `~/.local/bin`, installed once per user
+([installing `magpie-python`](../../../plugins/magpie-setup/skills/upgrade/launcher.md)), with Python 3.14 from `uv python install 3.14`.
+Until it is there, the hook blocks every shell call and prints the `install` command that copies it from the plugin.
 The `magpie-agent-guard` plugin registers its hook through `hooks/hooks.json`.
 Its command resolves the bundled guard through
 `${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`.
@@ -151,6 +161,11 @@ that exits 2 blocks the tool call even without deny JSON. A missing Python hook
 target likewise produced exit 2 and blocked the shell call. Installation
 verification should still exercise a known allow and a known denial rather than
 treating configuration presence as sufficient.
+
+A hook that runs past its `timeout` (30 seconds) does not block the call.
+On Grok 1.0.106 a timed-out hook let the command run, and blocked it only when the hook
+set `failClosed: true` (or Claude Code's spelling, `onFailure: "block"`).
+The engine refuses a command it has not decided on after 25 seconds, inside that timeout.
 
 ## Isolation
 
@@ -222,7 +237,8 @@ Grok keeps its own sign-in in `~/.grok/auth.json`; the profile does not deny tha
 ## Upgrade Magpie
 
 Ask *"upgrade magpie"* or run `/magpie-setup:upgrade` after the plugin update.
-Whether Grok runs the `magpie-setup` session-start upgrade notice is not verified, so run it after every update.
+Grok 1.0.106 does not run the `magpie-setup` session-start upgrade notice: its `SessionStart` source is `new`, and the hook matches `startup`.
+Skills do not read Grok's plugin listing either, so nothing prompts you; run it after every update.
 Every harness: [Upgrading Magpie](../../setup/marketplace.md#upgrading-magpie).
 
 ## Verify
@@ -280,6 +296,7 @@ external Magpie sandbox.
 The runner also supplies explicit `--deny` rules for `git push` and `gh`.
 On Grok Build 1.0.50 these exact rule shapes were live-verified to deny the
 matching shell calls before execution even with `--always-approve`.
+On 1.0.106 they also denied the same command run through Grok's `monitor` tool.
 
 A disposable repository probe confirmed that the same profile can create a
 local file headlessly while leaving unrelated tracked files unchanged.
@@ -290,6 +307,9 @@ Grok spec-loop support relies on the same external OS sandbox required by the
 other unattended harness profiles.
 The per-invocation deny rules are defense in depth rather than a replacement
 for that sandbox.
+Headless `grok -p` ends the turn with no output at the first tool call it cannot approve,
+in the default and the `dontAsk` permission modes (Grok 1.0.106), where Claude Code's `-p` refuses the call and lets the model answer.
+The spec-loop runner is not affected, since it passes `--always-approve`.
 
 Malformed or unrelated input handled inside the adapter is deliberately
 fail-open. Hook-process exit 2 is fail-closed on the Grok 1.0.50 runtime tested:
@@ -302,6 +322,7 @@ packaging, and runtime behavior are checked together.
 The captured payload contract comes from Grok Build 1.0.46.
 Marketplace loading, bundled-runtime execution, policy denial, and exit-2
 failure behavior were verified on Grok Build 1.0.50.
+[Verified runtime](#verified-runtime) lists what was checked again on 1.0.106.
 Future Grok hook-schema changes require a fresh runtime capture before changing
 the adapter contract.
 

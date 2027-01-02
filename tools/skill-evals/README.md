@@ -448,6 +448,24 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python 
 
 Checked on 2026-12-18 with Codex CLI 0.177.4 on `tools/skill-evals/evals/ci-runner-audit/`: 4 of 4 cases passed, the same result as `--cli "claude -p"`.
 
+#### Grok Build
+
+`grok -p` reads the prompt from stdin, so it needs no wrapper.
+Use an empty `--cli-cwd`, as for any agent CLI, and add `-m <model>` to choose the model:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
+    --cli "grok -p" --cli-cwd "$(mktemp -d)" \
+    --tag local-smoke \
+    tools/skill-evals/evals/
+```
+
+A case can error with empty output: headless Grok ends the whole turn at the first tool call it cannot approve, such as a command the step names, where Claude Code's `-p` refuses the call and answers
+([Known limitations](../../docs/adapters/harnesses/grok.md#known-limitations)).
+`--tools search_tool` leaves Grok only its two MCP tools (`--tools ""` keeps them all) and avoids those errors, but a step that asks which files to open is then answered without looking, so use it to compare answers rather than as the default.
+
+Checked on 2026-12-28 and 2026-12-29 with Grok Build 1.0.106 and Claude Haiku 5.5 on five suites (163 cases): `grok -p` passed 135, failed 17 and errored on 11; with `--tools search_tool` 129, 27 and 7; `claude -p` 143, 16 and 4.
+
 #### Kiro CLI
 
 `kiro-cli chat --no-interactive` reads the prompt from stdin, so it needs no wrapper, and it prints plain text that the runner's JSON extraction handles.

@@ -173,6 +173,20 @@ Do not create an `.apache-magpie/` snapshot or a second project hook merely to r
 Grok uses the plugin's `Bash` hook entry, and its second entry for Grok's `monitor` tool.
 The shared dispatcher selects the Grok adapter automatically from Grok's camelCase hook payload shape.
 
+```bash
+grok plugin marketplace add apache/magpie
+grok plugin install magpie-setup@magpie --trust
+grok plugin install magpie-vetted-ops@magpie --trust
+grok plugin install magpie-agent-guard@magpie --trust
+grok plugin install magpie-utilities@magpie --trust
+```
+
+Grok installs only the plugins you name, so `magpie-vetted-ops` is listed too.
+Add further families the same way.
+Grok names the marketplace `magpie`, after the repository.
+It asks for trust before it installs a plugin, since a plugin can run hooks, and from the shell `--trust` gives it; without that the install stops.
+The guard also needs the `magpie-python` launcher; see [the Grok adapter](../adapters/harnesses/grok.md#marketplace-plugin).
+
 Verify the loaded hook with:
 
 ```bash
