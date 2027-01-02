@@ -142,6 +142,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-02 | `27f9004b` (openhands-agent-guard) | `opus` | 1 | pass | OpenHands action guard, #322 |
 | 2026-12-29 | `1ea76f63` (openhands-registry-docs) | `opus` | 1 | `interpret-probes/case-19-working-dirs-magpie-writable` failed 1 of 1 | PR #3632 OpenHands routing case (#322) |
 | 2026-12-22 | `a0e9ba94` (fixup/pr-3095) | `opus[1m]` | 1 | pass |  |
 | 2026-12-21 | `1a7ff750` (fix/setup-kiro-opencode-routing) | `opus` | 1 | `interpret-probes/case-19-working-dirs-magpie-writable` failed 1 of 1 | PR #3095 review fixes |
