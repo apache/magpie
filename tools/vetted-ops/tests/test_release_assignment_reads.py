@@ -33,7 +33,7 @@ def policy(tmp_path: Path) -> config.Config:
         upstream_repo="acme/product",
         workspace=workspace,
         values={"pr_states": ["open", "closed", "merged", "all"]},
-        endpoints=frozenset(),
+        endpoints={},
         callers={},
         policy_path=tmp_path / "config.toml",
         base=tmp_path,
@@ -58,6 +58,7 @@ def test_repo_issue_list_unassigned_filters_no_milestone(policy: config.Config) 
     assert op.writes is False
     params, _ = cli._validate_params(op, [], policy)
     argv = cli.build_argv(op, params, policy)
+    assert isinstance(argv, list)
     assert argv[:7] == ["gh", "issue", "list", "--repo", "acme/product", "--state", "open"]
     assert argv[7:9] == ["--search", "no:milestone"]
     assert "--json" in argv
@@ -69,6 +70,7 @@ def test_repo_pr_list_unassigned_filters_no_milestone(policy: config.Config, sta
     assert op.writes is False
     params, _ = cli._validate_params(op, [state], policy)
     argv = cli.build_argv(op, params, policy)
+    assert isinstance(argv, list)
     assert argv[:7] == ["gh", "pr", "list", "--repo", "acme/product", "--state", state]
     assert argv[7:9] == ["--search", "no:milestone"]
     json_fields = argv[argv.index("--json") + 1]
