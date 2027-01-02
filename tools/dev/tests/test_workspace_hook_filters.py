@@ -145,3 +145,50 @@ def test_markdown_runs_a_members_doc_tests_and_not_its_whole_suite(hook, member)
     for path in ("README.md", "docs/modes.md", f"{member}/README.md", MARKDOWN_ONLY_PATH):
         assert not [r for r in reads if PurePosixPath(path).full_match(r)], path
     assert any(m.startswith("repo_docs:") for m in tool["pytest"]["ini_options"]["markers"])
+
+
+def hook_priorities() -> dict[str, int | None]:
+    """Each hook of the config with its `priority` (None: it runs alone, in file order)."""
+    text = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    priorities: dict[str, int | None] = {}
+    for hook_id in re.findall(r"^ +- id: (\S+)$", text, re.M):
+        found = re.search(r"^ +priority: (\d+)$", hook_block(hook_id), re.M)
+        priorities[hook_id] = int(found.group(1)) if found else None
+    return priorities
+
+
+# Hooks that write tracked files, by what their `entry` or upstream default does.
+WRITING_HOOKS = (
+    "doctoc",
+    "add-license-headers",
+    "end-of-file-fixer",
+    "mixed-line-ending",
+    "trailing-whitespace",
+    "vendor-neutrality-score",
+    "check-family-plugins",
+    "check-shared-blocks",
+    "skill-surface-hash",
+    "check-companion-skills",
+    "check-skill-config",
+    "render-wizard",
+    "render-preflight-fixtures",
+    "sync-hook-managers",
+    "generate-labeler-config",
+)
+
+
+def test_a_hook_that_writes_files_never_runs_beside_another():
+    priorities = hook_priorities()
+    for hook in WRITING_HOOKS:
+        assert priorities[hook] is None, f"{hook} writes files: it must run alone"
+    for hook, priority in priorities.items():
+        if priority is not None:
+            entry = re.search(r"entry: (.+)", hook_block(hook))
+            assert not entry or not re.search(r"--(fix|in-place|write)\b", entry.group(1)), hook
+
+
+def test_the_long_test_run_starts_after_the_quick_checks():
+    priorities = hook_priorities()
+    pytest_priority = priorities.pop("workspace-pytest")
+    assert pytest_priority is not None
+    assert all(p is None or p < pytest_priority for p in priorities.values())

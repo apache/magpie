@@ -39,16 +39,16 @@ _MSG_ID = re.compile(r"<[^<>\s]+>")
 _BARE_MSG_ID = re.compile(r"[^<>\s]+@[^<>\s]+")
 
 
-def normalise_message_id(value: str | None) -> str | None:
+def normalise_message_id(value: str | Header | None) -> str | None:
     """Return ``value`` as a single ``<id@host>`` token, or ``None``."""
     if not value:
         return None
-    match = _MSG_ID.search(value)
+    match = _MSG_ID.search(_raw_header_text(value))
     return match.group(0) if match else None
 
 
-def _raw_8bit_text(header: Header) -> str:
-    """The text of a header ``compat32`` could not keep as a string.
+def _raw_header_text(header: object) -> str:
+    """Read header text without interpreting encoded words as message IDs.
 
     Parsed from bytes, a header holding raw 8-bit bytes (RFC 6532 lets
     headers carry UTF-8 unencoded) comes back as an ``unknown-8bit``
@@ -56,6 +56,8 @@ def _raw_8bit_text(header: Header) -> str:
     bytes are decoded as UTF-8 instead; bytes that are not UTF-8 still
     become U+FFFD, as before.
     """
+    if not isinstance(header, Header):
+        return str(header) if header is not None else ""
     parts = []
     for part, charset in decode_header(header):
         if isinstance(part, str):
@@ -76,7 +78,7 @@ def decode_subject(value: object) -> str:
     words and the folding CRLF in the value. A folded subject would otherwise
     reach the draft's ``Subject`` header with a line break in it.
     """
-    text = _raw_8bit_text(value) if isinstance(value, Header) else str(value or "")
+    text = _raw_header_text(value)
     # Encoded words are ASCII by definition. A raw 8-bit subject is kept as it
     # is: ``decode_header`` would hand its unencoded runs back escaped.
     if "=?" in text and text.isascii():
@@ -124,7 +126,7 @@ def summarise(message: email.message.Message) -> ThreadPosition:
     raw_references = message.get_all("References", [])
     chain: list[str] = []
     for header_value in raw_references:
-        for token in _MSG_ID.findall(str(header_value)):
+        for token in _MSG_ID.findall(_raw_header_text(header_value)):
             if token not in chain:
                 chain.append(token)
     date_header = message.get("Date")

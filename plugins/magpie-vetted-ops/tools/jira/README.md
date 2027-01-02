@@ -261,6 +261,10 @@ The per-person streams are implemented by the `jira` backend of [`tools/contribu
 | tracker `first_reply(<KEY-N>)` | `GET /rest/api/2/issue/<KEY-N>/comment`, the first comment by a rostered maintainer (Jira has no author-association signal) |
 | people `get_profile(<user>)` | `GET /rest/api/2/user?username=<user>` → `displayName`; a 404 means the account does not exist. Organisation, website and linked accounts are not exposed: `null`. |
 | people `list_collaborators`, `add_team_member` | not provided — Jira has no repository collaborators or forge teams (`NotApplicable`) |
+| tracker `get_release(<KEY-N>)` | first `fixVersions` entry on `GET /rest/api/2/issue/<KEY-N>` → `{name, state}` or `null` (when an issue carries multiple `fixVersions`, callers that need all of them read `fix_versions` from `view`) |
+| tracker `list_releases()` | `GET /rest/api/2/project/<KEY>/versions` → `{name, state}` (`released` / `archived` → `closed`, else `open`) |
+| tracker `list_unassigned_issues()` | `GET /rest/api/2/search` with JQL `project = "<KEY>" AND resolution = Unresolved AND fixVersion is EMPTY` |
+| tracker `assign_release(<KEY-N>, <version>)` | `jira-bridge field <KEY-N> fixVersions --value-json '[{"name":"<version>"}]'` (refuse if already assigned or version missing/closed) |
 
 Jira has no pull requests: authored changes and reviews come from the project's code host through `contract:change-request`.
 Comment bodies are read inside the backend to find pushback candidates and never leave it.

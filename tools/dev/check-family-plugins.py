@@ -59,6 +59,7 @@ release bump therefore has one edit point: `pyproject.toml`, then `--fix`.
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -598,6 +599,8 @@ def _security_tool_copies() -> dict[str, str]:
         # audit-report's default schema, read framework-relative
         # (release_management/audit_report/record.py DEFAULT_SCHEMA).
         "plugins/magpie-release-management/skills/audit-report/audit-record-schema.md",
+        # detect-harness runs the same self-contained detector as setup.
+        "plugins/magpie-setup/skills/setup/setup_preflight/harness.py",
         # The workflow template `release-prepare` passes as `--template` when it
         # proposes ASF automated signing (prepare/automated-signing.md).
         "plugins/magpie-setup/templates/workflows/release-candidate.yml",
@@ -953,12 +956,25 @@ def _packaged_pyproject(src: Path, copies: dict[str, str]) -> bytes:
 TEMPLATE_URL_RE = re.compile(r"[A-Z][A-Z_]*_URL")
 
 
+@functools.cache
+def _copied_sources(root: Path, rels: tuple[str, ...]) -> tuple[frozenset[Path], frozenset[Path]]:
+    """Every copied source under *root*, resolved, and the directories among them.
+
+    Kept for the run: resolving them again for each link was most of its time.
+    """
+    resolved = frozenset((root / rel).resolve() for rel in rels)
+    return resolved, frozenset(source for source in resolved if source.is_dir())
+
+
 def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
     """Keep shipped links local and point framework links at their public source."""
     if src.name == "pyproject.toml":
         return _packaged_pyproject(src, copies)
     if src.suffix != ".md":
         return src.read_bytes()
+
+    root = Path.cwd().resolve()
+    sources, source_dirs = _copied_sources(root, tuple(copies.values()))
 
     def rebase(match: re.Match[str]) -> str:
         target, title = match.group(1), match.group(2) or ""
@@ -968,14 +984,12 @@ def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
         if TEMPLATE_URL_RE.fullmatch(path):
             return match.group(0)
         resolved = (src.parent / path).resolve()
-        for src_rel in copies.values():
-            source = Path(src_rel).resolve()
-            if resolved == source or (source.is_dir() and resolved.is_relative_to(source)):
-                # Every copied tree preserves its layout beneath the tool root.
-                # Current runtime README links are relative to that same root.
-                return match.group(0)
+        if resolved in sources or not source_dirs.isdisjoint(resolved.parents):
+            # Every copied tree preserves its layout beneath the tool root.
+            # Current runtime README links are relative to that same root.
+            return match.group(0)
         try:
-            relative = resolved.relative_to(Path.cwd().resolve()).as_posix()
+            relative = resolved.relative_to(root).as_posix()
         except ValueError:
             # An outside-repository link has no public framework equivalent.
             # Preserve it for the link checker to report against the source.
@@ -1782,13 +1796,55 @@ def _copy_materialized_tree(src: Path, dest: Path) -> None:
             shutil.copymode(path, target)
 
 
+MATERIALIZED_CODEX_MARKETPLACE = "apache-magpie-families"
+MATERIALIZED_CODEX_DISPLAY_NAME = "Apache Magpie family packages"
+
+
+def _is_owned_materialized_catalog(agents: Path) -> bool:
+    """Whether ``.agents`` holds only the catalogue this script writes."""
+    if not agents.is_dir() or agents.is_symlink():
+        return False
+    for path in agents.rglob("*"):
+        if path.is_symlink():
+            return False
+        rel = path.relative_to(agents).as_posix()
+        if path.is_dir():
+            if rel != "plugins":
+                return False
+        elif rel != "plugins/marketplace.json":
+            return False
+    return True
+
+
+def _write_materialized_codex_catalog(dest: Path, names: list[str]) -> None:
+    """Write the Codex marketplace that installs from the materialised directories."""
+    catalog = {
+        "name": MATERIALIZED_CODEX_MARKETPLACE,
+        "interface": {"displayName": MATERIALIZED_CODEX_DISPLAY_NAME},
+        "plugins": [
+            {
+                "name": name,
+                "source": {"source": "local", "path": f"./{name}"},
+                "category": "maintenance",
+                "policy": {"installation": catalog_installation(name)},
+            }
+            for name in sorted(names)
+        ],
+    }
+    path = dest / CODEX_CATALOG
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
+
+
 def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = None) -> list[str]:
     """Write self-contained AP1 family plugin directories under ``dest``.
 
     Each ``magpie-<family>/`` gets a closed-field AP1 ``plugin.json`` derived
     from the root manifest and real copies of its skills, with no symlinks.
-    Existing output is replaced only when ``dest`` holds nothing but the
-    family directories this run owns.
+    A Codex marketplace under ``.agents/plugins/`` points at those directories,
+    so the output is itself an installable local marketplace with every family
+    opt-in. Existing output is replaced only when ``dest`` holds nothing but
+    the entries this run owns.
     """
     fam = fam if fam is not None else families_from_frontmatter()
     root_ap1, err = load_json(AP1_MANIFEST)
@@ -1809,6 +1865,7 @@ def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = Non
         return errors
 
     expected_names = {f"magpie-{family}" for family in fam}
+    catalog_root = CODEX_CATALOG.parts[0]
     dest_resolved = dest.resolve()
     plugins_resolved = PLUGINS.resolve()
     if dest_resolved == plugins_resolved or plugins_resolved in dest_resolved.parents:
@@ -1816,7 +1873,12 @@ def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = Non
     if dest.exists():
         if not dest.is_dir():
             return [f"{dest}: output path exists and is not a directory"]
-        unexpected = sorted(path.name for path in dest.iterdir() if path.name not in expected_names)
+        unexpected = sorted(
+            path.name
+            for path in dest.iterdir()
+            if path.name not in expected_names
+            and not (path.name == catalog_root and _is_owned_materialized_catalog(path))
+        )
         if unexpected:
             return [f"{dest}: refusing to replace unexpected entries: {', '.join(unexpected)}"]
 
@@ -1847,6 +1909,7 @@ def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = Non
         )
         for alias, _skill in sorted(aliases_for(family, skills).items()):
             _copy_materialized_tree(PLUGINS / name / "skills" / alias, skills_dir / alias)
+    _write_materialized_codex_catalog(dest, sorted(expected_names))
     return []
 
 

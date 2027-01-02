@@ -15,14 +15,15 @@ Return ONLY valid JSON with this structure:
 ```
 
 `pre_ticked` lists the plugins the picker offers already selected, or is empty
-when no picker is shown. The baseline — `magpie-setup`, `magpie-vetted-ops`,
-`magpie-agent-guard`, `magpie-utilities` — is pre-ticked, alongside any family the user's own words
-named.
+when no picker is shown: the baseline plugins first (`magpie-setup`,
+`magpie-vetted-ops`, `magpie-agent-guard`, `magpie-utilities`), then any family
+the user's own words named, then `magpie-security-tools` once at the end when
+any pre-ticked plugin brings it.
 
-`install_set` lists every plugin installed once the user has answered: the
+`install_set` lists every plugin installed once the user has answered: the kept
 baseline plugins first, in baseline order, then the families in the order the
-user named them, each directly followed by any companion plugin it brings
-(`magpie-security` brings `magpie-security-tools`).
+user named them, then `magpie-security-tools` once at the end when any included
+plugin brings it (`magpie-setup` and every tool-using family bring it).
 
 `prompted` is whether a picker was shown at all. An explicit
 `skill-families:<list>` argument is used verbatim and skips it.

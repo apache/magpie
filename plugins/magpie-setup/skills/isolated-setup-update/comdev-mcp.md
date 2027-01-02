@@ -40,7 +40,8 @@ Only for a checkout that `differs`, or when an older vetted-ops refuses `host-pr
 UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check
 ```
 
-In a framework checkout, `UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uv run --project <framework>/tools/comdev-mcp-check comdev-mcp-check` with `<framework>` resolved to its absolute path runs the same tool.
+Without the `magpie-security-tools` plugin, the operator runs the same tool from their own checkout of the framework, which no agent session can write, never `<framework>`: sandboxed commands can write that copy, and this command runs outside the sandbox.
+The command is then `UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uv run --project <checkout>/tools/comdev-mcp-check comdev-mcp-check`; ask the operator for the absolute path of `<checkout>` before handing it over.
 It reads the registration from `~/.claude.json` only, user-scope and per-project registrations alike, and only an absolute `index.js` path in them: never a `.mcp.json`, which a cloned repository or a sandboxed agent can write.
 It makes the same checks as the steps above: an origin that is exactly `apache/comdev` on GitHub, as `git remote get-url` reports it after any `insteadOf` rewrite; the `main` branch; a fetch that succeeded.
 A checkout failing one of them is reported and skipped, never counted.

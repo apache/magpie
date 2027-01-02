@@ -190,6 +190,9 @@ and a `git -c alias.<name>=<value>` with such a redirection is refused (`agent-g
 The commands that `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c`, `emulate -c`, `npx -c`,
 `git rebase --exec`, `git submodule foreach` and `git bisect run` start are checked as well,
 and so is a `git` or `gh` behind a project runner (`uv run git …`, `poetry run gh …`, `pnpm git …`, `mise exec -c '…'`).
+The runner's options are not known,
+so the name of a command right after one is read both as the option's value and as the command
+(`uv run --directory jobs git …`).
 So are the commands `git` itself starts from its options, settings and variables
 (`git -c core.editor=…`, `git filter-branch --msg-filter`, `git difftool --extcmd`, `GIT_EDITOR=…`);
 a program named by one plain variable (`GIT_EDITOR="$EDITOR"`) is left alone.
@@ -258,6 +261,7 @@ The descriptor rule is bash's:
 zsh reads a descriptor of more than one digit (`10<`) or one a line
 continuation joins to its operator as an argument, and bash 3.2 has no `{fd}`,
 so on a `git` or `gh` command such a redirection is refused as unparsable.
+So is one in front of the operand of a wrapper (`timeout 10>f …`): zsh takes its `10` as the duration.
 After `>&` or `<&`, bash reads a `-` as the close it names, blanks between or
 not, and starts a new word after it: `>&--t` is `>&-` and the argument `-t`,
 where zsh reads one redirection to a file.
@@ -325,6 +329,12 @@ Where an option takes a value (`env -u`, `exec -a`, `time -o`), a word that
 looks like a redirection may be the value itself (`env -u '>x' git …`),
 and the tokens carry no quoting to tell, so such a wrapper is refused
 (`agent-guard[wrapper]`).
+A launcher with such a word before its command (`flock 2>f /tmp/l make`) is refused too, whatever it starts:
+write the redirection at the end of the command.
+On a project runner's line (`uv run >f git …`) and that of a shell given a string to run (`bash 2>f -c '…'`),
+the words as written tell a redirection from a quoted argument;
+where they are not known and the two readings differ, the line is refused.
+So is one with a word that shells read differently (`10>f`, `<<<''`, `<->x`), as on a `git` or `gh` command.
 A heredoc's body is data, not shell syntax: an apostrophe in it does not make
 the line unparsable. That holds for a body naming `git` or `gh` only when it is
 fed to a bare `cat`, `/bin/cat`, `/usr/bin/cat` or `tee` (plain file arguments

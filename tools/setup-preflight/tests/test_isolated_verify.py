@@ -380,6 +380,26 @@ def test_check_4_takes_a_read_denied_rc_file_from_host_probes(setup) -> None:
     assert "~/.zshrc: read through vetted-op-read host-probes" in result["evidence"]
 
 
+def test_check_4_takes_an_rc_file_bubblewrap_hides_from_host_probes(setup) -> None:
+    """Under bubblewrap a read-denied home file does not exist, so it looks absent."""
+    _, home, _ = setup
+    (home / ".bashrc").unlink()
+    probes = {
+        "rc": {
+            ".bashrc": {"state": "absent", "sources": [], "alias_claude_iso": False},
+            ".zshrc": {
+                "state": "read",
+                "sources": ["~/.config/apache-magpie/agent-iso.sh"],
+                "alias_claude_iso": False,
+            },
+        }
+    }
+    result = finding(verifier(setup, host_probes=probes), "4")
+    assert result["status"] == "pass"
+    assert "~/.zshrc: source ~/.config/apache-magpie/agent-iso.sh" in result["evidence"]
+    assert "~/.zshrc: read through vetted-op-read host-probes" in result["evidence"]
+
+
 def test_check_4_fails_when_host_probes_finds_no_source_line(setup) -> None:
     _, home, _ = setup
     write(home / ".bashrc", "export PATH=$PATH\n")
@@ -765,6 +785,23 @@ def test_check_19b_takes_an_unreadable_uv_config_from_host_probes(setup) -> None
     result = finding(verifier(setup, host_probes=probes), "19")
     assert "outside every sandbox-writable directory" in part(result, "19b")[0]
     assert "unreadable" not in result
+
+
+def test_check_19b_takes_a_uv_config_bubblewrap_hides_from_host_probes(setup) -> None:
+    _, home, _ = setup
+    (home / isolated_verify.UV_CONFIG).unlink()
+    probes = {"uv_config": {"state": "read", "cache_dir": f"{home}/.local/share/uv-host/cache"}}
+    result = finding(verifier(setup, host_probes=probes), "19")
+    assert "outside every sandbox-writable directory" in part(result, "19b")[0]
+
+
+def test_check_19b_a_uv_config_absent_on_the_host_too_is_missing(setup) -> None:
+    _, home, _ = setup
+    (home / isolated_verify.UV_CONFIG).unlink()
+    probes = {"uv_config": {"state": "absent", "cache_dir": None}}
+    result = finding(verifier(setup, host_probes=probes), "19")
+    assert result["status"] == "fail"
+    assert "missing" in part(result, "19b")[0]
 
 
 def test_check_19b_host_probes_reports_a_relative_cache_as_a_failure(setup) -> None:

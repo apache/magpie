@@ -43,7 +43,7 @@ Steps:
    branch. One branch per work item.
 4. Read only the relevant spec file(s) — from the control branch if a
    **Tooling source** block is appended, otherwise from the working tree —
-   plus the relevant `.claude/skills/` / `tools/` / `docs/` files from the
+   plus the relevant `plugins/magpie-<family>/skills/` / `tools/` / `docs/` files from the
    working tree. Confirm what already exists before writing — do not assume.
 5. Implement the work item **completely** — no placeholders, no stubs.
    Skills: follow the skill format (frontmatter `name` / `description` /

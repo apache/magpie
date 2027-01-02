@@ -55,7 +55,7 @@ _PAIR = re.compile(
     rf"({re.escape(_GUARD)})? && '([^']+)'"
 )
 #: `runs-on` of a job that runs on `ubuntu-slim` unless the pull request says no.
-_SLIM_UNLESS_NO = f"${{{{ contains(github.event.pull_request.labels.*.name, '{_NO_SLIM}') && 'ubuntu-latest' || 'ubuntu-slim' }}}}"
+_SLIM_UNLESS_NO = f"${{{{ contains(github.event.pull_request.labels.*.name, '{_NO_SLIM}') && 'ubuntu-26.04' || 'ubuntu-slim' }}}}"
 _PICK = "- id: pytest"
 _HELPER = 'sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py "${args[@]}"'
 
@@ -127,16 +127,16 @@ def test_only_github_hosted_runners_can_be_selected():
 @pytest.mark.parametrize(
     ("labels", "runner"),
     [
-        ([], "ubuntu-latest"),
-        (["family:ci", "capability:platform"], "ubuntu-latest"),
+        ([], "ubuntu-26.04"),
+        (["family:ci", "capability:platform"], "ubuntu-26.04"),
         (["ci-runner:ubuntu-latest"], "ubuntu-latest"),
         (["ci-runner:ubuntu-24.04"], "ubuntu-24.04"),
         (["ci-runner:ubuntu-slim"], "ubuntu-slim"),
         (["ci-runner:ubuntu-24.04-arm"], "ubuntu-24.04-arm"),
-        (["ci-runner:self-hosted"], "ubuntu-latest"),
+        (["ci-runner:self-hosted"], "ubuntu-26.04"),
         (["ci-runner:ubuntu-24.04-arm", "ci-runner:ubuntu-slim"], "ubuntu-slim"),
-        ([_NO_SLIM], "ubuntu-latest"),
-        ([_NO_SLIM, "ci-runner:ubuntu-slim"], "ubuntu-latest"),
+        ([_NO_SLIM], "ubuntu-26.04"),
+        ([_NO_SLIM, "ci-runner:ubuntu-slim"], "ubuntu-26.04"),
         ([_NO_SLIM, "ci-runner:ubuntu-slim", "ci-runner:ubuntu-24.04-arm"], "ubuntu-24.04-arm"),
     ],
 )
@@ -158,8 +158,8 @@ def test_only_the_slim_choice_yields_to_no_slim():
     assert guarded == ["ubuntu-slim"]
 
 
-def test_the_gate_runs_on_ubuntu_latest():
-    assert "    runs-on: ubuntu-latest\n" in _job(_CI, "ci-ok")
+def test_the_gate_runs_on_the_default_runner():
+    assert "    runs-on: ubuntu-26.04\n" in _job(_CI, "ci-ok")
 
 
 def test_no_slim_moves_every_slim_job():
@@ -168,7 +168,7 @@ def test_no_slim_moves_every_slim_job():
     assert f"    runs-on: {_SLIM_UNLESS_NO}\n" in _job(tests, "packaged-tools")
     assert (
         "    runs-on: ${{ (matrix.language == 'python' || contains(github.event.pull_request.labels.*.name, "
-        f"'{_NO_SLIM}')) && 'ubuntu-latest' || 'ubuntu-slim' }}}}\n"
+        f"'{_NO_SLIM}')) && 'ubuntu-26.04' || 'ubuntu-slim' }}}}\n"
     ) in _job(codeql, "analyze")
     # No other job of this run is left on a bare `ubuntu-slim`.
     for name, text in (("ci.yml", _CI), ("tests.yml", tests), ("codeql.yml", codeql)):
@@ -192,7 +192,7 @@ def _pick_script() -> str:
     [
         (
             "pull_request",
-            "ubuntu-latest",
+            "ubuntu-26.04",
             ["--changed-file", "CHANGED", "--base-ref", "BASE", "--single-job"],
         ),
         (
@@ -201,7 +201,7 @@ def _pick_script() -> str:
             ["--changed-file", "CHANGED", "--base-ref", "BASE", "--single-job"],
         ),
         ("pull_request", "ubuntu-slim", ["--changed-file", "CHANGED", "--base-ref", "BASE"]),
-        ("schedule", "ubuntu-latest", ["--single-job"]),
+        ("schedule", "ubuntu-26.04", ["--single-job"]),
         ("workflow_dispatch", "ubuntu-slim", []),
     ],
 )

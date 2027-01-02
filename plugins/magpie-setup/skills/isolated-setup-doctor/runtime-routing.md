@@ -34,9 +34,9 @@ Do not require Claude configuration or prescribe Claude settings changes; then s
 
 When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](https://magpie.apache.org/docs/adapters/harnesses/copilot/#doctor): verify the hook first, then diagnose the actual tool result in the live session.
 
-When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](https://magpie.apache.org/docs/adapters/harnesses/grok/#verify) for the static check first: `grok inspect --json` should show exactly one active Magpie action-guard hook. Then diagnose the actual tool result in the active Grok session.
-Distinguish guard denials (an `agent-guard[...]` reason), a hook process that failed closed (exit 2, as a missing Python hook target gives), Grok permission rules or prompts, a project hook Grok has not been trusted to run, and provider or login problems.
-Do not infer native-file, MCP or process isolation from the guard: it inspects shell commands only.
+When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](https://magpie.apache.org/docs/adapters/harnesses/grok/#verify) for the static checks first: `grok inspect --json` should show exactly one active Magpie action-guard hook, and `~/.grok/sandbox.toml` should hold the documented `magpie` profile that `agent-iso grok` accepts. Then diagnose the actual tool result in the active Grok session.
+Distinguish guard denials (an `agent-guard[...]` reason), a hook process that failed closed (exit 2, as a missing Python hook target gives), Grok permission rules or prompts, a project hook Grok has not been trusted to run, a refusal from `grok-iso` because the `magpie` profile is missing or invalid, sandbox filesystem or network denials, and provider or login problems.
+Do not infer whole-process isolation from the guard: it inspects shell commands only, and check the documented isolation limits before attributing a denial to the sandbox.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.
 
 When the selected runtime is Kiro CLI, follow [docs/adapters/harnesses/kiro.md](https://magpie.apache.org/docs/adapters/harnesses/kiro/#verify) for the static hook and wrapper checks first, then diagnose the actual tool result in the active Kiro session.
@@ -53,4 +53,10 @@ Do not require Claude configuration or prescribe Claude settings changes; then s
 When the selected runtime is Freehand, follow [docs/adapters/harnesses/freehand.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/freehand.md) for the static `pre_bash` hook, staged-engine, and `magpie-python` checks first, then diagnose the actual tool result in the active Freehand session.
 Distinguish guard denials (an `agent-guard[...]` reason), a hook that failed closed because `magpie-python` is missing or the engine is not [staged for Freehand](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot), denials from the adopter-supplied container or VM, and provider or credential (`~/.freehand/auth.json`) problems.
 Do not infer sandboxing from the `pre_bash` hook alone: Magpie adds no OS-level sandbox or `freehand-iso` wrapper for Freehand, and Freehand has no built-in sandbox or approval prompt, so external isolation is mandatory.
+Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.
+
+When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md), then diagnose the actual tool result in the active OpenHands session.
+Distinguish missing skills, denials from OpenHands' own confirmation policy, denials from the adopter-supplied container, and provider or credential problems.
+When skills are missing, check whether they were expected from `.agents/skills/`: OpenHands skips every Magpie skill there because the directory name differs from the skill's `name`, so the fix is to load the [family plugins](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#family-plugins-load).
+Do not attribute a denial to Magpie's action guard, which never fires in OpenHands, and do not infer sandboxing from a local backend, which has none.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.

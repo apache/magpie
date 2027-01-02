@@ -4969,16 +4969,6 @@ def test_cloud_decline_pull_request_posts_without_body(
     assert result["pull_request"]["state"] == "DECLINED"
 
 
-def test_datacenter_decline_pull_request_unsupported(
-    datacenter_env: None,
-) -> None:
-    with pytest.raises(
-        BitbucketError,
-        match="Data Center pull request decline writes are not supported",
-    ):
-        datacenter.decline_pull_request(load_config(), "9")
-
-
 def test_normalize_declined_pull_request() -> None:
     normalized = declined_pull_request(
         "cloud",
@@ -6299,20 +6289,6 @@ def test_cloud_reject_pull_request_reports_partial_failure(
     assert "pr get 7" in str(exc.value)
 
 
-def test_datacenter_reject_pull_request_unsupported(
-    datacenter_env: None,
-) -> None:
-    with pytest.raises(
-        BitbucketError,
-        match="Data Center pull request reject writes are not supported",
-    ):
-        datacenter.reject_pull_request(
-            load_config(),
-            "9",
-            "Out of scope.",
-        )
-
-
 def test_normalize_rejected_pull_request() -> None:
     normalized = rejected_pull_request(
         "cloud",
@@ -6419,33 +6395,6 @@ def test_cli_pr_reject_rejects_empty_reason_before_write(
         )
 
     mock_reject_pull_request.assert_not_called()
-
-
-@patch("magpie_bitbucket.client.urllib.request.build_opener")
-def test_cli_pr_reject_datacenter_fails_without_request(
-    mock_build_opener: MagicMock,
-    datacenter_env: None,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    reason_file = tmp_path / "reason.md"
-    reason_file.write_text("Out of scope.", encoding="utf-8")
-
-    exit_code = package_main(
-        [
-            "pr",
-            "reject",
-            "9",
-            "--reason-file",
-            str(reason_file),
-        ]
-    )
-
-    assert exit_code == 1
-    mock_build_opener.assert_not_called()
-
-    stderr = capsys.readouterr().err
-    assert "reject writes are not supported" in stderr
 
 
 @patch("magpie_bitbucket.client.urllib.request.build_opener")

@@ -48,6 +48,8 @@ TODO:
   new security fixes.
 - Policy for bumping a fix to the next **minor** release instead of
   the next patch (high-risk changes, bundles with other changes).
+- Release-assignment rules for unclassified items: see
+  [`release-trains.md`](release-trains.md#release-assignment-rules).
 
 ## What the milestone unlocks
 

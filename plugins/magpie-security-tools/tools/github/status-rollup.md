@@ -299,9 +299,9 @@ For each foldable legacy comment, in chronological order:
    comment only after the append succeeded. If the append fails, the
    content is still on the tracker via the legacy comment and the fold
    can be retried on the next pass.
-   `fold` refuses a comment with an unpaired `<details>` tag or a summary line
-   shaped like an entry's own (`YYYY-MM-DD · @user`), because its text would
-   read as further entries. Show such a comment to the user and leave it in place.
+   `fold` refuses a comment whose text would not stay one entry:
+   one with a `<details>` tag that is unpaired, in code or not at the start of its line,
+   a code fence or comment left open, or a summary line shaped like an entry's own (`YYYY-MM-DD · @user`). Show such a comment to the user and leave it in place.
    `append` and `amend-latest` refuse an entry body for the same reason;
    there, write the quoted tags as `&lt;details&gt;` and run it again.
 
@@ -362,8 +362,8 @@ audit the change.
 
 ## Referenced by
 
-- [`.claude/skills/security-issue-import/SKILL.md`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/issue-import/SKILL.md) — creates the rollup with the first entry.
-- [`.claude/skills/security-issue-sync/SKILL.md`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/issue-sync/SKILL.md) — appends per-sync entries and runs the fold-legacy sub-step.
-- [`.claude/skills/security-cve-allocate/SKILL.md`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/cve-allocate/SKILL.md) — appends the CVE-allocation entry.
-- [`.claude/skills/security-issue-deduplicate/SKILL.md`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/issue-deduplicate/SKILL.md) — appends the merge entry on both trackers.
-- [`.claude/skills/security-issue-fix/SKILL.md`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/issue-fix/SKILL.md) — appends the fix-PR entry.
+- [`security-issue-import`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/issue-import/SKILL.md) — creates the rollup with the first entry.
+- [`security-issue-sync`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/issue-sync/SKILL.md) — appends per-sync entries and runs the fold-legacy sub-step.
+- [`security-cve-allocate`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/cve-allocate/SKILL.md) — appends the CVE-allocation entry.
+- [`security-issue-deduplicate`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/issue-deduplicate/SKILL.md) — appends the merge entry on both trackers.
+- [`security-issue-fix`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/issue-fix/SKILL.md) — appends the fix-PR entry.

@@ -176,6 +176,9 @@ code lands.
   When either backend is ATR, a separate leading `atr_project_check` emits `atr release list <atr-project>` and tells the RM to stop before every staging list when it fails; the agent never runs the credentialed ATR command itself. A CI-automated flow puts the same check before its tag push.
   The ATR staging list then runs `atr release start`, `atr release commit`, one `atr upload` per file, `atr check wait` and `atr check status`, in that order:
   a commit creates the revision, so committing before the uploads lets the checks run once, on the uploaded revision.
+  `atr release commit` carries the commit the RC tag resolves to, which the client requires.
+  Under `release_dist_backend = atr` the derived `staging_url` is the candidate's ATR page, not a `dist/dev/` URL,
+  and the default `[VOTE]` body links each file's ATR download.
   The RM runs it in their own terminal, since an agent sandbox cannot read the client's configuration (#3205).
   A command a rendered block gives for the user's own terminal (`repro-archive`, `maven-artifact-verify`) runs outside the sandbox, so it starts the installed `magpie-security-tools` plugin's copy (`uvx --from ~/.claude/magpie/security-tools/<tool> …`) and never the working copy the skills run inside the sandbox (`<framework>`) (#3709).
   `rc-cut render --framework <path>` instead takes the RM's own checkout, and refuses the working copy, a path in `~/.cache` or `.apache-magpie`, or the unfilled `<framework>` placeholder.
@@ -202,7 +205,10 @@ code lands.
   canned body, refuses any leftover `<...>` placeholder or `{{...}}` ATR
   variable, and emits `atr vote start … --body-file <atr_body_file>` with
   the headerless `atr_vote_body` (#3172).
-  `release-vote-draft` takes the reproducibility record, and any other field that comes from a planning-issue comment, only from a comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`); without one, the draft leaves those lines out (#3313).
+  `release-vote-draft` takes the reproducibility record, and any other field that comes from a planning-issue comment, only from a comment by a committer; without one, the draft leaves those lines out (#3313).
+  Every release skill that reads a planning-issue comment, or finds the planning issue by its title, counts an author as a committer only with `write`, `maintain` or `admin` permission on `<upstream>`, decided by `release-management planning-issue authors` from saved reads.
+  The author association only skips the permission read of an author with no role: GitHub reports `COLLABORATOR` for triage and read roles too, and `MEMBER` for any organization member.
+  An unread or unknown permission, a deleted account, an app and malformed input never count, and a comment that does not count is listed by login and URL, never read.
   A source version is a dotted version of two or more numeric parts with
   no `.postN` (`2.11.0`) or, for a release wave named by date, a calendar
   date `YYYY-MM-DD` (`2026-10-06`, tagged `2026-10-06-rc1`); an impossible
