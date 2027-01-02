@@ -2026,7 +2026,8 @@ What makes running git unsandboxed acceptable here:
 - **No borrowed history or objects, no links in the git directory.** A
   repository with `.git/info/grafts` (it rewrites the history git reports)
   or `.git/objects/info/alternates` (git would read objects from another
-  store, and a push could send them) is refused, and so is a shallow clone
+  store, and a push could send them; an empty regular file, which the Linux
+  sandbox leaves behind, names no store and is accepted) is refused, and so is a shallow clone
   (`.git/shallow`: the checks could miss commits before its boundary; run
   `git fetch --unshallow` first), and one with a
   link git could write through: a symbolic or hard link at the top of its git

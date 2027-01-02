@@ -776,6 +776,7 @@ trust level, `user.signingKey`) pinned to the user's own values on every call
 (#2282), read for the validated repository from system and global scope only,
 so a signer set in a matching `includeIf` section is kept (#2716);
 refusal of a repository with `.git/info/grafts`, `.git/shallow`, `.git/objects/info/alternates`
+(an empty regular file excepted: it names no store)
 or a link git could write through in its git directory, the main one and a
 linked worktree's own (a symbolic or hard link at its top, a symbolic link
 under the directories git writes into, or a hard-linked reflog),
