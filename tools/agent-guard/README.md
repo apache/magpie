@@ -496,6 +496,8 @@ session's directory from `event.sessionID` and resolves the call's `workdir`
 against it when present.
 A session OpenCode cannot find falls back to the plugin's location,
 and a command that is not a string blocks the call.
+The shared guard helper starts the launcher in that resolved directory when it is a directory,
+so the OpenCode server process's own working directory does not affect the launcher's start-directory check.
 
 Symlink the plugin from the framework checkout into OpenCode's plugin directory
 (`.opencode/plugin/` in the project, or `~/.config/opencode/plugin/` globally):

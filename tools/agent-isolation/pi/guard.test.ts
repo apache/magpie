@@ -23,7 +23,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -60,7 +60,7 @@ function stub(body: string): { home: string; log: string } {
 	const log = join(home, "call.log");
 	writeFileSync(
 		join(dir, "magpie-python"),
-		`#!/bin/sh\nprintf '%s\\n' "$*" > '${log}'\nprintf '%s\\n' "$PYTHONPATH" >> '${log}'\n/bin/cat >> '${log}'\n${body}\n`,
+		`#!/bin/sh\nprintf '%s\\n' "$*" > '${log}'\nprintf '%s\\n' "$PYTHONPATH" >> '${log}'\npwd -P > '${log}.cwd'\n/bin/cat >> '${log}'\n${body}\n`,
 	);
 	chmodSync(join(dir, "magpie-python"), 0o755);
 	return { home, log };
@@ -157,6 +157,34 @@ test("the launcher gets -m agent_guard, the harness flag, PYTHONPATH and the com
 		assert.equal(pythonpath, GUARD_SRC);
 		assert.deepEqual(JSON.parse(stdin), { command: "git status", cwd: "/work" });
 	}
+});
+
+test("the launcher starts in the guard cwd when it is a directory", () => {
+	const cwd = tempDir("magpie-guard-cwd-");
+	const { home, log } = stub("exit 0");
+	process.env.HOME = home;
+	assert.equal(runGuard("opencode", "git status", cwd), null);
+	assert.equal(realpathSync(readFileSync(`${log}.cwd`, "utf8").trim()), realpathSync(cwd));
+});
+
+test("the launcher falls back to the process cwd when the guard cwd is not a directory", () => {
+	const dir = tempDir("magpie-guard-notdir-");
+	const file = join(dir, "workdir.txt");
+	writeFileSync(file, "");
+	const fileLink = join(dir, "workdir-link");
+	symlinkSync(file, fileLink);
+	const dirLink = join(dir, "workdir-dir-link");
+	symlinkSync(dir, dirLink);
+	for (const cwd of [file, fileLink, join(dir, "missing")]) {
+		const { home, log } = stub("exit 0");
+		process.env.HOME = home;
+		assert.equal(runGuard("opencode", "git status", cwd), null);
+		assert.equal(realpathSync(readFileSync(`${log}.cwd`, "utf8").trim()), realpathSync(process.cwd()));
+	}
+	const { home, log } = stub("exit 0");
+	process.env.HOME = home;
+	assert.equal(runGuard("opencode", "git status", dirLink), null);
+	assert.equal(realpathSync(readFileSync(`${log}.cwd`, "utf8").trim()), realpathSync(dir));
 });
 
 async function opencodeModule(url = pathToFileURL(OPENCODE_PLUGIN).href) {
@@ -353,6 +381,17 @@ test("the OpenCode V2 plugin sends the session directory or relative workdir as 
 		command: "git status",
 		cwd: "/session-location/subdir",
 	});
+});
+
+test("the OpenCode V2 plugin starts the launcher in the session workdir", async () => {
+	const sessionDirectory = tempDir("magpie-opencode-session-");
+	const workdir = join(sessionDirectory, "subdir");
+	mkdirSync(workdir);
+	const { home, log } = stub("exit 0");
+	process.env.HOME = home;
+	const hook = await opencodeV2Plugin("/plugin-location", pathToFileURL(OPENCODE_PLUGIN).href, sessionDirectory);
+	await hook({ tool: "shell", input: { command: "git status", workdir: "subdir" } });
+	assert.equal(realpathSync(readFileSync(`${log}.cwd`, "utf8").trim()), realpathSync(workdir));
 });
 
 test("the OpenCode V2 plugin falls back to its location for a session OpenCode cannot find", async () => {
