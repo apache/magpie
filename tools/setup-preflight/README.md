@@ -167,8 +167,18 @@ Only ambiguous reports include `candidates`, sorted and deduplicated.
 The helper never prints raw marker values.
 
 To check a saved result, pass its exit status to `--validate-result` and its unmodified stdout on stdin.
+Repeat `--project-root .` for a project report.
 The validator checks the exact fields and their allowed combinations.
 A nonzero exit, malformed report or input over 16 KiB yields `{"harness":"unknown","source":"invalid"}`.
+
+Use `--project-root .` to include `recognized_harnesses` and `registered_targets`.
+`recognized_harnesses` lists IDs the detector recognizes, including those identified only by hints.
+`registered_targets` maps [target IDs](../../plugins/magpie-setup/skills/setup/agents.md) to project-relative skill directories wired to setup or the detector.
+It is `{}` for no registrations and `null` if the project is inaccessible.
+A shared target can serve several clients.
+The plugin check generates the standalone helper’s target paths from that registry using the setup status collector.
+For a shared snapshot the detector checks only the project links, never the external destination.
+Registration says nothing about availability or the active session.
 
 ## Template scaffold
 

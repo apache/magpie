@@ -5,9 +5,9 @@ name: detect-harness
 family: setup
 mode: Meta
 description: >-
-  Identify the active harness from local session markers and return its ID as JSON.
+  Identify the active harness as JSON, optionally listing recognized harnesses and registered skill directories.
 when_to_use: >-
-  To find out which harness is running the current session.
+  To identify the current harness or list project skill targets.
 capability: capability:platform
 surface_hash: sha256:3b82d6a8784d4197
 license: Apache-2.0
@@ -51,31 +51,37 @@ denied credential or socket):
 
 ## Step 1 — Identify the active harness
 
-Run the read-only helper in this session, even before project setup.
-
-```bash
-magpie-python -I <framework>/plugins/magpie-setup/skills/setup/setup_preflight/harness.py
-```
-
-If the framework copy or launcher is missing, use the installed setup plugin.
-Resolve both paths from this skill's real directory after following symlinks.
-Use absolute paths.
+Use the read-only helper shipped with this skill, even before project setup.
+Resolve the skill's real directory through symlinks and use absolute paths.
+For project registrations or recognized harnesses, append `--project-root <path>` to either command.
 
 ```bash
 sh "<this skill's directory>/../../launcher/magpie-python" -I "<this skill's directory>/../setup/setup_preflight/harness.py"
 ```
 
-Return only the helper's JSON object, unchanged if valid.
-It contains exactly `harness` and `source`, plus `candidates` only for `ambiguous`.
+If the plugin copy or launcher is missing or unreadable, use the framework copy.
 
-- A supported harness ID has source `session` or `hint`.
+```bash
+magpie-python -I <framework>/plugins/magpie-setup/skills/setup/setup_preflight/harness.py
+```
+
+Return only the helper's JSON object, unchanged if valid.
+By default it contains exactly `harness` and `source`, plus `candidates` only for `ambiguous`.
+
+- A recognized harness ID has source `session` or `hint`.
   Session markers take precedence over hints.
   Use `--require-session` to mask a hint as `{"harness":"unknown","source":"hint"}`.
 - With no signal (`absent`) or an unrecognized signal (`unsupported`), `harness` is `unknown`.
-- Conflicting supported IDs at the highest matching tier give `unknown` with source `ambiguous`.
-  Require `candidates` to be a sorted array of multiple distinct supported IDs from that tier.
+- Conflicting recognized IDs at the highest matching tier give `unknown` with source `ambiguous`.
+  Require `candidates` to be a sorted array of multiple distinct recognized IDs from that tier.
+
+With `--project-root`, reject the report if either `recognized_harnesses` or `registered_targets` is missing, even for an unknown harness.
+`recognized_harnesses` lists IDs the detector knows, including those it can identify only by hints.
+`registered_targets` maps target IDs to project-relative skill directories wired to setup or this skill.
+It is `{}` for no registrations and `null` if the project is inaccessible.
 
 To validate a previous invocation, pass its actual exit status to `--validate-result` and its unmodified stdout on stdin.
+Repeat `--project-root` with the same path only for a project report.
 Reject the entire report on a nonzero exit, malformed JSON, invalid value combinations or any missing, extra or duplicate field.
 Return only `{"harness":"unknown","source":"invalid"}` on rejection or if the helper cannot run.
 Never repair a response, expose session values or infer a harness from the model, examples, installed tools or registrations.
