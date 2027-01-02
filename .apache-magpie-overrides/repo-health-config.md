@@ -182,6 +182,13 @@ repo_health:
     # Review-then-commit: every change is reviewed before it lands.
     review_policy: rtc
 
+    # Measures the project does not apply, each with its reason.
+    opt_out:
+      # `main` still needs a pull request with one approval (`.asf.yaml`).
+      # Not applied: dismissing stale approvals, and approval of the last push.
+      H-BR-01:
+        reason: "approvals survive later pushes: small fixups after an approval are common, and committers are trusted not to abuse that"
+
     # No workflow logs in to a cloud account.
     cloud: none
     cloud_answered: 2027-01-02
