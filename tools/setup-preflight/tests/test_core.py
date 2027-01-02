@@ -111,6 +111,11 @@ def test_the_floor_finding_names_the_harness_it_measured(project: Path) -> None:
     [
         ("antigravity", {"other-extension": "1.0.0"}),
         ("antigravity", {"magpie@apache-magpie": "1.0.0"}),
+        (None, {"magpie": "1.0.0"}),
+        ("claude", {"magpie": "1.0.0"}),
+        (None, {"magpie-setup@apache-magpie": "1.0.0"}),
+        (None, {"magpie@apache-magpie": "1.0.0"}),
+        (None, {"magpie-setup": "1.0.0", "magpie-vetted-ops@apache-magpie": "1.0.0"}),
         ("codex", {"magpie-setup@apache-magpie": "1.0.0"}),
         ("codex", {"other-plugin": "1.0.0"}),
     ],
@@ -118,6 +123,14 @@ def test_the_floor_finding_names_the_harness_it_measured(project: Path) -> None:
 def test_non_claude_names_must_match_before_reporting_absence(project: Path, harness, installed) -> None:
     write_lock(project, MARKETPLACE)
     assert project_findings(project, installed, harness) == []
+
+
+@pytest.mark.parametrize("qualified", ["magpie-other@elsewhere", "magpie-vetted-ops@apache-magpie"])
+def test_qualified_names_do_not_hide_an_outdated_family(project: Path, qualified: str) -> None:
+    write_lock(project, MARKETPLACE)
+    installed = {"magpie-setup": "0.1.0", qualified: "1.0.0"}
+    [finding] = project_findings(project, installed)
+    assert finding.facts["outdated"] == [{"plugin": "magpie-setup", "installed": "0.1.0", "floor": "0.2.0"}]
 
 
 def test_being_ahead_of_the_floor_is_never_a_finding(project: Path) -> None:

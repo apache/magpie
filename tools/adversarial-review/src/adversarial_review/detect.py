@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 from ._util import first_line
 from .backends import BACKENDS
+from .harness import session_detection
 
 
 @dataclass(frozen=True)
@@ -41,18 +42,14 @@ class Detection:
     reason: str
 
 
-def running_harness(env: Mapping[str, str]) -> str | None:
-    for backend in BACKENDS.values():
-        for var, want in backend.self_markers:
-            value = env.get(var)
-            if value and (want is None or value == want):
-                return backend.name
-    return None
-
-
-def resolve_self(override: str | None, env: Mapping[str, str]) -> str | None:
+def resolve_self(
+    override: str | None, env: Mapping[str, str], *, reject_ambiguous: bool = False
+) -> str | None:
     if override is None:
-        return running_harness(env)
+        active = session_detection(env)
+        if reject_ambiguous and active.source == "ambiguous":
+            raise ValueError("conflicting harness markers, pass --self to identify the reviewer to skip")
+        return active.name if active.name in BACKENDS else None
     if override == "none":
         return None
     if override in BACKENDS:

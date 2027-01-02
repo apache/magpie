@@ -18,6 +18,7 @@
 """The contract the shared pre-flight block depends on: one JSON verdict,
 exit 0 whenever a verdict was reached, non-zero only when it could not be."""
 
+import io
 import json
 import subprocess
 from pathlib import Path
@@ -27,6 +28,10 @@ import pytest
 from setup_preflight.cli import main, read_installed
 
 from .conftest import write_lock
+
+CLAUDE_SESSION = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s"}
+CONFLICTING_SESSIONS = {"PI_SESSION_ID": "p", "CODEX_THREAD_ID": "t"}
+SETUP_LISTING = '[{"name": "magpie-setup", "version": "0.2.0"}]'
 
 MARKETPLACE = """\
 method:       marketplace
@@ -40,17 +45,18 @@ plugins:
 
 @pytest.fixture(autouse=True)
 def clean_harness_markers(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A developer's surrounding Codex session must not override the
-    # harness a test explicitly selects.
-    for marker in (
-        "CODEX_SANDBOX",
-        "CODEX_THREAD_ID",
-        "COPILOT_CLI",
-        "ANTIGRAVITY_CONVERSATION_ID",
-        "PI_SESSION_ID",
-        "AGENT_SESSION_ID",
-        "CLAUDECODE",
-    ):
+    # Keep the developer's session from overriding the harness selected by a test.
+    markers = """
+        CODEX_SANDBOX CODEX_THREAD_ID CODEX_SESSION_ID
+        COPILOT_CLI COPILOT_AGENT_SESSION_ID
+        ANTIGRAVITY_CONVERSATION_ID ANTIGRAVITY_AGENT ANTIGRAVITY_TRAJECTORY_ID
+        CURSOR_AGENT CURSOR_EXTENSION_HOST_ROLE
+        GEMINI_CLI GEMINI_CLI_IN_SHELL GEMINI_SESSION_ID
+        KIRO_SESSION_ID FREEHAND_SESSION OMPCODE OPENCODE OPENCODE_SESSION_ID
+        PI_SESSION_ID PI_CODING_AGENT GROK_SESSION_ID GOOSE_TERMINAL
+        AGENT AI_AGENT AGENT_SESSION_ID CLAUDECODE CLAUDE_CODE_SESSION_ID
+    """
+    for marker in markers.split():
         monkeypatch.delenv(marker, raising=False)
 
 
@@ -135,10 +141,32 @@ def test_an_empty_listing_is_unknown_not_an_empty_install(tmp_path: Path) -> Non
     assert read_installed(str(empty)) == (None, None)
 
 
-def test_a_real_listing_parses_to_a_name_version_map(tmp_path: Path) -> None:
+@pytest.mark.parametrize("env", [{}, {"AI_AGENT": "antigravity"}, {"AGENT": "unsupported"}])
+def test_a_real_listing_parses_to_a_name_version_map(tmp_path: Path, env: dict[str, str]) -> None:
     listing = tmp_path / "list.json"
-    listing.write_text('[{"name": "magpie-setup", "version": "0.2.0"}]')
-    assert read_installed(str(listing)) == (None, {"magpie-setup": "0.2.0"})
+    listing.write_text(SETUP_LISTING)
+    assert read_installed(str(listing), env) == (None, {"magpie-setup": "0.2.0"})
+
+
+def test_an_unconfirmed_aggregate_cannot_hide_an_exact_family_version(project: Path, capsys) -> None:
+    write_lock(project, MARKETPLACE)
+    listing = project / "plugins.json"
+    listing.write_text('[{"name":"magpie","version":"1.0.0"},{"name":"magpie-setup","version":"0.1.0"}]')
+    _, payload = run(
+        capsys, "--skill", "magpie-x", "--project-root", str(project), "--plugin-list", str(listing)
+    )
+    finding = next(f for f in payload["findings"] if f["code"] == "below-floor")
+    assert finding["facts"]["missing"] == []
+    assert finding["facts"]["outdated"] == [
+        {"plugin": "magpie-setup", "installed": "0.1.0", "floor": "0.2.0"}
+    ]
+
+
+def test_conflicting_markers_consume_but_ignore_a_supplied_listing(monkeypatch) -> None:
+    source = io.StringIO(SETUP_LISTING)
+    monkeypatch.setattr("sys.stdin", source)
+    assert read_installed("-", CONFLICTING_SESSIONS) == (None, None)
+    assert source.read() == ""
 
 
 def test_a_listing_that_is_not_a_list_is_unknown(tmp_path: Path) -> None:
@@ -165,15 +193,17 @@ def test_the_claude_marker_runs_only_claudes_listing(
 
     def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
         seen.append(list(argv))
-        return _listing_ok(argv, '[{"name": "magpie-setup", "version": "0.2.0"}]')
+        return _listing_ok(argv, SETUP_LISTING)
 
     monkeypatch.setattr("setup_preflight.installed.subprocess.run", run)
-    assert read_installed(None, {"CLAUDECODE": "1"}) == ("claude", {"magpie-setup": "0.2.0"})
+    assert read_installed(None, CLAUDE_SESSION) == ("claude", {"magpie-setup": "0.2.0"})
     assert seen == [["claude", "plugin", "list", "--json"]]
 
 
+@pytest.mark.parametrize("marker", ["CODEX_THREAD_ID", "CODEX_SESSION_ID"])
 def test_the_codex_marker_runs_codex_listing_with_its_json_flag(
     monkeypatch: pytest.MonkeyPatch,
+    marker: str,
 ) -> None:
     """`codex plugin list` prints a terminal summary by default; only
     `--json` makes it emit the array the shared parser reads."""
@@ -184,7 +214,7 @@ def test_the_codex_marker_runs_codex_listing_with_its_json_flag(
         return _listing_ok(argv, '[{"name": "magpie-setup", "version": "0.3.1"}]')
 
     monkeypatch.setattr("setup_preflight.installed.subprocess.run", run)
-    assert read_installed(None, {"CODEX_SANDBOX": "1"}) == ("codex", {"magpie-setup": "0.3.1"})
+    assert read_installed(None, {marker: "1"}) == ("codex", {"magpie-setup": "0.3.1"})
     assert seen == [["codex", "plugin", "list", "--json"]]
 
 
@@ -216,12 +246,9 @@ def test_an_unversioned_entry_still_breaks_another_harness_listing() -> None:
     assert _parse_listing(json.dumps(AGY_LISTING), "claude") is None
 
 
-def test_the_innermost_marker_wins_when_two_harnesses_inherit(
+def test_a_session_marker_wins_over_an_inherited_claude_flag(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A harness started from inside another inherits the outer one's
-    variables; the innermost candidate answers, and `CLAUDECODE` — which
-    every child inherits — is checked last."""
     seen: list[list[str]] = []
 
     def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
@@ -234,59 +261,29 @@ def test_the_innermost_marker_wins_when_two_harnesses_inherit(
     assert seen == [["codex", "plugin", "list", "--json"]]
 
 
-def test_no_marker_is_unknown_and_no_listing_runs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A session under no detected harness stays unknown: nothing is
-    probed in a fixed order, so no harness can answer for another."""
+@pytest.mark.parametrize(
+    "env",
+    [
+        {},
+        {"AI_AGENT": "codex"},
+        {"CODEX_SANDBOX": "seatbelt"},
+        {"CLAUDECODE": "1"},
+        CONFLICTING_SESSIONS,
+        # These clients have no versioned listing. Never fall back to an inherited Claude session.
+        {"COPILOT_CLI": "1"},
+        {"PI_SESSION_ID": "s"},
+        {"PI_SESSION_ID": "s", "CLAUDECODE": "1", "AI_AGENT": "claude-code"},
+        {"AGENT_SESSION_ID": "s"},
+        {"AGENT_SESSION_ID": "s", "CLAUDECODE": "1"},
+        {"GOOSE_TERMINAL": "1", "AGENT": "goose", "CLAUDECODE": "1", "AI_AGENT": "claude-code"},
+    ],
+)
+def test_no_listing_runs_without_a_confirmed_listing_client(monkeypatch, env: dict[str, str]) -> None:
+    def unexpected_listing(argv, **kwargs):
+        pytest.fail(f"Unexpected listing command: {argv}")
 
-    def explode(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess:
-        raise AssertionError("no listing may run without a detected harness")
-
-    monkeypatch.setattr("setup_preflight.installed.subprocess.run", explode)
-    assert read_installed(None, {}) == (None, None)
-
-
-def test_the_copilot_marker_is_unknown_without_a_listing_cli(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Copilot installs from a repo URL and has no listing CLI: the floor
-    stays unknown rather than guessing what a listing would print."""
-
-    def explode(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess:
-        raise AssertionError("copilot has no listing command to run")
-
-    monkeypatch.setattr("setup_preflight.installed.subprocess.run", explode)
-    assert read_installed(None, {"COPILOT_CLI": "1"}) == (None, None)
-
-
-def test_the_pi_marker_is_unknown_without_a_versioned_listing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`pi list` prints package sources without versions and has no JSON
-    form, so Pi is recognised but its floor stays unknown, and no other
-    harness's listing (Claude's, inherited `CLAUDECODE`) is probed instead."""
-
-    def explode(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess:
-        raise AssertionError("pi has no versioned listing to run")
-
-    monkeypatch.setattr("setup_preflight.installed.subprocess.run", explode)
-    assert read_installed(None, {"PI_SESSION_ID": "s1"}) == (None, None)
-    assert read_installed(None, {"PI_SESSION_ID": "s1", "CLAUDECODE": "1"}) == (None, None)
-
-
-def test_the_goose_marker_runs_no_listing_and_wins_over_an_inherited_claude(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Goose has no plugin listing, so its floor stays unknown, and an
-    inherited `CLAUDECODE` must not make Claude's listing run instead."""
-
-    def explode(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess:
-        raise AssertionError("goose has no versioned listing to run")
-
-    monkeypatch.setattr("setup_preflight.installed.subprocess.run", explode)
-    assert read_installed(None, {"AGENT_SESSION_ID": "s1"}) == (None, None)
-    assert read_installed(None, {"AGENT_SESSION_ID": "s1", "CLAUDECODE": "1"}) == (None, None)
+    monkeypatch.setattr("setup_preflight.installed.subprocess.run", unexpected_listing)
+    assert read_installed(None, env) == (None, None)
 
 
 def test_a_specific_harness_marker_wins_over_goose_s_generic_one(
@@ -313,7 +310,7 @@ def test_a_timeout_of_the_running_harness_is_unknown(
         raise subprocess.TimeoutExpired(cmd=["claude"], timeout=20)
 
     monkeypatch.setattr("setup_preflight.installed.subprocess.run", explode)
-    assert read_installed(None, {"CLAUDECODE": "1"}) == (None, None)
+    assert read_installed(None, CLAUDE_SESSION) == (None, None)
 
 
 def test_a_refused_binary_of_the_running_harness_is_unknown(
@@ -326,7 +323,7 @@ def test_a_refused_binary_of_the_running_harness_is_unknown(
         raise PermissionError("sandbox denies execution")
 
     monkeypatch.setattr("setup_preflight.installed.subprocess.run", explode)
-    assert read_installed(None, {"CLAUDECODE": "1"}) == (None, None)
+    assert read_installed(None, CLAUDE_SESSION) == (None, None)
 
 
 def test_a_missing_binary_of_the_running_harness_is_unknown(
@@ -339,7 +336,7 @@ def test_a_missing_binary_of_the_running_harness_is_unknown(
         raise FileNotFoundError("claude")
 
     monkeypatch.setattr("setup_preflight.installed.subprocess.run", explode)
-    assert read_installed(None, {"CLAUDECODE": "1"}) == (None, None)
+    assert read_installed(None, CLAUDE_SESSION) == (None, None)
 
 
 def test_a_failed_listing_of_the_running_harness_is_unknown(
@@ -353,7 +350,7 @@ def test_a_failed_listing_of_the_running_harness_is_unknown(
         return completed
 
     monkeypatch.setattr("setup_preflight.installed.subprocess.run", run)
-    assert read_installed(None, {"CLAUDECODE": "1"}) == (None, None)
+    assert read_installed(None, CLAUDE_SESSION) == (None, None)
 
 
 def test_an_unparsable_listing_of_the_running_harness_is_unknown(
@@ -366,7 +363,7 @@ def test_an_unparsable_listing_of_the_running_harness_is_unknown(
         return _listing_ok(argv, "magpie-setup 0.3.1 (marketplace)")
 
     monkeypatch.setattr("setup_preflight.installed.subprocess.run", run)
-    assert read_installed(None, {"CLAUDECODE": "1"}) == (None, None)
+    assert read_installed(None, CLAUDE_SESSION) == (None, None)
 
 
 def test_the_finding_names_the_running_harness(
@@ -377,7 +374,8 @@ def test_the_finding_names_the_running_harness(
     """The `below-floor` finding carries the harness its listing came
     from, so the rules can name that harness's own commands."""
     write_lock(project, MARKETPLACE)
-    monkeypatch.setenv("CLAUDECODE", "1")
+    for name, value in CLAUDE_SESSION.items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setattr(
         "setup_preflight.installed.subprocess.run",
         lambda argv, **_kwargs: _listing_ok(argv, '[{"name": "magpie-setup", "version": "0.1.0"}]'),

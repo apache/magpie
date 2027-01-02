@@ -62,7 +62,11 @@ A `.apache-magpie-local/adversarial-review.md` the repository tracks is an error
 The same holds for a Subversion working copy that versions it.
 So is one where git or Subversion fails to say whether it is tracked, such as in a repository git does not trust (`safe.directory`) or a working copy without `svn` on `PATH`.
 A file that neither a git repository nor a Subversion working copy holds is accepted; no other version control system is asked.
-The model running the harness is skipped; `--self none` turns that off.
+The tool uses the same detector as `setup-detect-harness` to skip the running harness's reviewer.
+The source links to [setup's detector](../../plugins/magpie-setup/skills/setup/setup_preflight/harness.py), which is bundled at build time.
+Session markers take precedence over name hints.
+If the remaining signals conflict, `detect` reports `"self": null` and `run` requires an explicit `--self`.
+Use `--self none` to disable the skip.
 
 Each reviewer has 8 minutes by default (`timeout_minutes`), below the 10-minute cap harnesses put on one shell call, so the harness never kills the tool before the tool's own timeout does.
 On Ctrl-C or SIGTERM the tool kills every reviewer it started.

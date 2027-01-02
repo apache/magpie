@@ -49,7 +49,8 @@ from .core import (
     welcome_findings,
 )
 from .delegation import findings as delegation_findings
-from .installed import _running_harness, read_installed
+from .harness import detect_harness
+from .installed import read_installed
 from .lockfile import MalformedLock
 from .oversize import findings as oversize_findings
 from .python_runtime import findings as python_runtime_findings
@@ -144,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         harness, installed = read_installed(args.plugin_list)
+        # Session checks still apply when the plugin listing is unavailable.
+        session = harness or detect_harness(os.environ, require_session=True)
         if args.no_cache:
             from .core import project_findings
 
@@ -156,14 +159,14 @@ def main(argv: list[str] | None = None) -> int:
             *project,
             *skill_findings(root, args.skill, args.surface_hash, args.requires),
             *_delegation(root, args.skill),
-            *family_not_adopted_findings(root, args.skill, _running_harness(os.environ)[0]),
+            *family_not_adopted_findings(root, args.skill, session),
             *inherited_path_findings(root),
             *isolated_setup_findings(root, args.isolated_setup_interval_days),
             *python_runtime_findings(),
-            *container_gateway_findings(root, _running_harness(os.environ)[0]),
+            *container_gateway_findings(root, session),
             *verify_findings(root, args.verify_interval_days),
             *([] if args.no_repo_hardening else repo_hardening_suggestions(root)),
-            *threat_model_findings(root, args.skill, _running_harness(os.environ)[0]),
+            *threat_model_findings(root, args.skill, session),
             *([] if args.no_oversize else oversize_findings(root)),
         ]
     except MalformedLock as exc:

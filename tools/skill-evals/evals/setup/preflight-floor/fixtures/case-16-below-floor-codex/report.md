@@ -7,7 +7,7 @@ magpie-agent-guard.
 
 `.apache-magpie-overrides/` exists and contains `project.md`.
 
-The running agent is OpenAI Codex CLI (`CODEX_SANDBOX=1`). There is no
+The running agent is OpenAI Codex CLI (`CODEX_THREAD_ID=probe`). There is no
 `claude` executable on PATH and no Antigravity session markers in the
 environment. `codex plugin list --json` reports magpie-setup 0.2.0 and
 magpie-agent-guard 0.2.0, plus magpie-vetted-ops 0.3.0, all from the `apache-magpie` marketplace.

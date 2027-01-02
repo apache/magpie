@@ -216,34 +216,41 @@ def _marketplace_definitions(root: Path) -> dict[Path, str]:
     return definitions
 
 
+def floor_requirements(lock: Lock, installed: dict[str, str], harness: str | None) -> tuple[list[str], bool]:
+    """Return required plugins and whether this listing can establish their absence."""
+    required = [*lock.plugins, *(name for name in ALWAYS_REQUIRED if name not in lock.plugins)]
+    # A family on the floor or on the machine brings its companion too.
+    for family, companion in COMPANIONS.items():
+        if (family in required or family in installed) and companion not in required:
+            required.append(companion)
+    if harness == "antigravity":
+        return required, "magpie" in installed
+
+    # A qualified name alone cannot establish whether that family is installed.
+    qualified = {name.partition("@")[0] for name in installed if "@" in name}
+    if any(name in qualified and name not in installed for name in required):
+        return required, False
+    aggregate = "magpie" in installed or "magpie" in qualified
+    if harness is None and aggregate:
+        return required, False
+    needs_exact_match = harness == "codex" or aggregate
+    return required, not needs_exact_match or any(name in installed for name in lock.plugins)
+
+
 def _floor_findings(
     lock: Lock, installed: dict[str, str] | None, harness: str | None, root: Path
 ) -> list[Finding]:
     if lock.url and lock.url != TRUSTED_MARKETPLACE:
         return [Finding("project", "untrusted-marketplace", "step-3", {"url": lock.url})]
-    required = [*lock.plugins, *(name for name in ALWAYS_REQUIRED if name not in lock.plugins)]
-    if installed is not None:
-        # A family on the floor or on the machine brings its companion, so an
-        # upgrade from before the companion existed is caught here too.
-        for family, companion in COMPANIONS.items():
-            if (family in required or family in installed) and companion not in required:
-                required.append(companion)
     if installed is None:
-        # Unknown, never absent.  Say nothing and let the run continue: this
-        # is the ordinary state of a sandboxed session, not a fault.
         return []
+    required, listing_known = floor_requirements(lock, installed, harness)
     if harness == "antigravity":
-        # Antigravity installs the whole framework as one `magpie` plugin. Its
-        # version carries every floor entry; an unrecognised name is unknown.
-        version = installed.get("magpie")
-        if version is None:
+        if not listing_known:
             return []
-        installed = dict.fromkeys(required, version)
-    elif harness == "codex" and not any(name in installed for name in lock.plugins):
-        # Until a listing identifies an exact floor name, qualified names
-        # or an unfamiliar schema are not evidence that plugins are absent.
-        return []
-    missing = [name for name in required if name not in installed]
+        installed = dict.fromkeys(required, installed["magpie"])
+    # Even a partial listing can establish that an exact match is out of date.
+    missing = [name for name in required if name not in installed] if listing_known else []
     outdated = []
     for name in required:
         current = installed.get(name)
@@ -333,10 +340,8 @@ def project_findings(
 ) -> list[Finding]:
     """Everything true of the checkout rather than of one skill.
 
-    `harness` is the agent the session is running under, as the floor
-    check measured it — `None` when the listing came from `--plugin-list`
-    or could not be read.  It travels with the findings so the rules can
-    name that harness's own install and update commands.
+    `harness` identifies the listing client, when known, so the rules
+    can name its own install and update commands.
     """
     lock = load(root / LOCK_NAME)
     if lock is None:

@@ -18,9 +18,11 @@
 """The `upgrade-pending` finding: every skill asks until `setup-upgrade` ran."""
 
 import json
+import os
 from datetime import date
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -160,8 +162,7 @@ def test_record_without_a_readable_version_refuses(project: Path) -> None:
 def test_every_skill_pre_flight_carries_the_finding(
     project: Path, isolated_home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for name in ("CLAUDECODE", "CODEX_HOME", "CODEX_SANDBOX", "CLAUDE_CODE_ENTRYPOINT"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("setup_preflight.cli.read_installed", lambda _explicit: (None, None))
     write_stamp(project, {"version": "0.8.0"})
     _marker(isolated_home, "0.9.0")
     main(["--skill", "pr-triage", "--project-root", str(project), "--no-welcome", "--no-cache"])
@@ -220,6 +221,22 @@ def test_gather_carries_the_project_findings_and_whether_the_listing_was_read(pr
     assert [f["code"] for f in facts["project_findings"]] == ["snapshot-never-fetched"]
     assert facts["listing_known"] is False
     assert upgrade.gather(project, {"magpie-setup": "0.9.0"}, None, TODAY)["listing_known"] is True
+
+
+@pytest.mark.parametrize(
+    "harness,installed",
+    [
+        ("codex", {"documents": "1.0.0"}),
+        ("antigravity", {"documents": "1.0.0"}),
+        ("codex", {"magpie-setup": "1.0.0", "magpie-vetted-ops@apache-magpie": "1.0.0"}),
+    ],
+)
+def test_gather_needs_comparable_plugin_names(project: Path, harness: str, installed: dict[str, str]) -> None:
+    write_lock(
+        project, "method: marketplace\nurl: apache/magpie\nmin_version: 1.0.0\nplugins:\n  - magpie-setup\n"
+    )
+    facts = upgrade.gather(project, installed, harness, TODAY)
+    assert not facts["listing_known"] and not facts["project_findings"]
 
 
 def test_gather_reports_an_unconfigured_project(project: Path) -> None:
@@ -551,7 +568,7 @@ def test_skills_pass_the_skill_dir_only_through_the_environment(path: str) -> No
 
 
 def test_gather_names_a_gateway_stop_hook_without_a_timeout_under_claude_only(
-    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from setup_preflight import gateway
 
@@ -565,6 +582,14 @@ def test_gather_names_a_gateway_stop_hook_without_a_timeout_under_claude_only(
         json.dumps({"hooks": {"SessionEnd": [{"hooks": [{"type": "command", "command": command}]}]}})
     )
 
-    facts: dict[str, Any] = upgrade.gather(project, None, "claude", TODAY)
-    assert facts["gateway_sessionend"]["files"] == [str(drop_in)]
-    assert upgrade.gather(project, None, "codex", TODAY)["gateway_sessionend"] is None
+    write_lock(project, "method: local\n")
+
+    def gather(**markers: str):
+        env = {"HOME": str(Path.home()), "PATH": os.environ["PATH"], **markers}
+        with patch.dict(os.environ, env, clear=True):
+            assert upgrade.main(["gather", "--project-root", str(project)]) == 0
+        return json.loads(capsys.readouterr().out)["gateway_sessionend"]
+
+    assert gather(CODEX_THREAD_ID="t") is None
+    assert gather(AI_AGENT="claude-code") is None
+    assert gather(CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="s")["files"] == [str(drop_in)]

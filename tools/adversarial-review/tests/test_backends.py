@@ -48,8 +48,6 @@ WRITE_GRANTING = {
 
 
 def test_backend_set_and_order():
-    # Claude Code's widely inherited CLAUDECODE must stay last; grok's marker
-    # is narrowly scoped to grok's own children, so it sits just before it.
     assert list(BACKENDS) == ["codex", "copilot", "antigravity", "pi", "grok", "goose", "claude"]
 
 
