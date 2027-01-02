@@ -1238,7 +1238,7 @@ def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str]
             "and retry"
         )
     alternates = worktree.checkout / ".git" / "objects" / "info" / "alternates"
-    if os.path.lexists(alternates):
+    if os.path.lexists(alternates) and not _is_empty_file(alternates):
         raise GitRefused(
             f"{str(alternates)!r} exists; git would read objects from another object store, outside this "
             "checkout, and a push could send them. Copy them in with `git repack -a -d`, remove the file, "
@@ -1257,6 +1257,19 @@ def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str]
     # Last: the checks above take longer the more the repository holds, and the
     # caller's command comes next.
     _refuse_links(worktree)
+
+
+def _is_empty_file(path: Path) -> bool:
+    """Whether ``path`` is itself a regular file (not a link to one) with no content.
+
+    The Linux sandbox leaves an empty file where it protected a missing path. An
+    empty alternates file names no other object store, so git reads it as none.
+    """
+    try:
+        status = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISREG(status.st_mode) and status.st_size == 0
 
 
 #: A filter driver's command keys: any of them can start Git LFS, whatever the driver is named
