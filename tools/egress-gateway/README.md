@@ -79,6 +79,10 @@ HOME=/tmp/egress-home uv run --project tools/egress-gateway egress-gateway
 
 ## Point tools at it
 
+For [agent identity](../agent-identity/README.md), run an isolated gateway per instance.
+The host sets `MAGPIE_AGENT_INSTANCE` for that process. Leave it unset on shared gateways.
+Only allowed destinations reach the local adapter. CONNECT traffic stays encrypted.
+
 ```bash
 export HTTPS_PROXY=http://127.0.0.1:8899
 export HTTP_PROXY=http://127.0.0.1:8899

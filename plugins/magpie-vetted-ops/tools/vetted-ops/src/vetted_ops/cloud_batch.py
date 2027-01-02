@@ -275,6 +275,9 @@ def run_batch(plan_path: str, save_name: str, config: Config, caller: str, scope
     forbidden = cloud.agent_writable_roots(config)
     if "ca_bundle" in scope.network:
         cloud.check_ca_bundle(scope.network["ca_bundle"], forbidden=forbidden)
+    # Like the other plan checks, a refusal must leave the entire plan unexecuted.
+    for op, _, _ in checked:
+        cloud.bind_identity(op)
     env, binary = cloud.open_session(scope, forbidden)
 
     reads: list[dict[str, object]] = []

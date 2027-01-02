@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 
 from test_cloud import ACCOUNT, APP, AWS_ACCESS_KEYS, FAKE_SECRET, OTHER_ACCOUNT, SUB, SUB2, _config
-from vetted_ops import cloud, cloud_batch, cloud_cli, ops
+from vetted_ops import agent_identity, cloud, cloud_batch, cloud_cli, ops
 
 CALLER = "repo-hardening-audit"
 SAVE_NAME = f"cloud-aws-{ACCOUNT}-r1.json"
@@ -97,6 +97,25 @@ def _batch(plan: Path, *extra: str) -> int:
 
 def _saved(workspace: Path) -> dict[str, Any]:
     return json.loads((workspace / ops.SAVED_DIR / SAVE_NAME).read_text())
+
+
+def test_identity_refusal_on_second_read_prevents_the_whole_batch(
+    workspace: Path, script, sessions: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = script()
+    plan = _plan(workspace, [_read("aws-iam-list-access-keys", user="ci-user"), _read("aws-iam-list-roles")])
+    seen = []
+
+    def bind(event: str, operation: str) -> None:
+        seen.append((event, operation))
+        if operation == "aws-iam-list-roles":
+            raise agent_identity.IdentityError
+
+    monkeypatch.setattr(agent_identity, "bind", bind)
+    assert _batch(plan) == cloud.EXIT_POLICY
+    assert seen == [("dispatch", "aws-iam-list-access-keys"), ("dispatch", "aws-iam-list-roles")]
+    assert not sessions and not rec.calls
+    assert not (workspace / ops.SAVED_DIR / SAVE_NAME).exists()
 
 
 def test_batch_runs_every_read_and_saves_one_file(

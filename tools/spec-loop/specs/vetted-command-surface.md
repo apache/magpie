@@ -21,6 +21,15 @@ is correct but unusable degrades into a posture that is bypassed.
 
 ## Approach
 
+The optional [identity adapter](../../agent-identity/README.md) binds validated catalogue
+dispatches to the calling instance, including Git, cloud and each batch entry.
+Print-only previews skip binding. Procedure, wiki and approved Git dry runs can still read
+remote data and bind before execution. A resumable batch reports the refused entry for
+resumption. Cloud plans bind every read before opening the provider session and refuse
+the whole plan if any binding fails. A native HTTPS read can carry a
+short-lived assertion for that exact origin and operation on the first request only.
+Subprocess backends get no assertion. All existing approval gates still apply.
+
 Replace the wildcard, not the confirmation. Route forge actions through a
 dispatcher whose operations are a **closed catalogue** of fixed shapes:
 

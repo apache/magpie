@@ -52,6 +52,7 @@ upstream_labels = [
     "capability:review",
     "capability:stats",
     "capability:triage",
+    "contract:agent-identity",
     "contract:body-field",
     "contract:change-request",
     "contract:chat",

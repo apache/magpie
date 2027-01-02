@@ -64,6 +64,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import agent_identity
 from .config import Config, ConfigError, checkout_root, load
 from .home import account_home
 from .ops import ParamError
@@ -1699,6 +1700,14 @@ def execute(op: CloudOp, argv: list[str], scope: Scope, binary: str, env: Mappin
     return EXIT_OK, out, done.stderr
 
 
+def bind_identity(op: CloudOp) -> None:
+    """Bind a validated read before any contact with the provider."""
+    try:
+        agent_identity.bind("dispatch", op.name)
+    except agent_identity.IdentityError:
+        raise CloudError("identity adapter refused dispatch") from None
+
+
 def run(op: CloudOp, argv: list[str], scope: Scope, forbidden: Iterable[Path] = ()) -> int:
     """Run ``argv`` without a shell in the provider's environment and print the filtered output.
 
@@ -1814,6 +1823,7 @@ def main(argv: list[str] | None = None, *, batch: BatchRunner | None = None) -> 
         forbidden = agent_writable_roots(config)
         if "ca_bundle" in scope.network:
             check_ca_bundle(scope.network["ca_bundle"], forbidden=forbidden)
+        bind_identity(op)
         return run(op, command, scope, forbidden)
     except (CloudError, ConfigError) as exc:
         print(f"{PROG}: refused: {exc}", file=sys.stderr)
