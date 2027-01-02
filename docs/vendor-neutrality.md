@@ -700,32 +700,16 @@ Every other endpoint is **opt-in** — the adopting project's security team decl
 
 ### What the number means
 
-100% reads as: **every one of the ten capabilities already works across
-more than one vendor** — no axis of the architecture privileges a single
-vendor, and none is a design that assumes one. The last red cell, outbound
-mail composition (`mail-create`), closed when the local **Maildir** backend
-([`tools/maildir/`](../tools/maildir/)) landed as the second, non-Google
-implementation: an offline, credential-free writer that files editable
-drafts into a local Maildir for any mail client to send. A project that
-cannot or will not depend on Gmail can now drive every draft-producing
-skill. The number is not a finish line — new vendors keep arriving, and each
-must clear the same two-backend bar — but it does mean there is no
-vendor-locked capability left in the framework today.
+The overall score is the share of capability contracts marked green in the
+generated table above. Agnostic contracts are green by construction and
+single-organisation contracts by exemption.
 
-The `change-request` gate — the pull-request review/merge contract that
-every skill driving `gh pr` resolves through — went green in
-[#669](https://github.com/apache/magpie/issues/669). `contract:tracker`
-is green because Jira also handles issues, but Jira has no pull-request
-model; so `change-request` is a *separate* contract, and it now ships
-three backends across three vendors: GitHub pull requests
-([`tools/github/`](../tools/github/)), patches on JIRA issues landed via
-SVN ([`tools/jira-patch/`](../tools/jira-patch/)), and `[PATCH]` threads
-on `dev@` landed via SVN ([`tools/mail-patch/`](../tools/mail-patch/)).
-The two SVN-first backends delegate their terminal `land` to
-`contract:source-control` and own only the proposal lifecycle. Every
-skill that drives `gh pr` is now *portable* without a line of skill code
-changing — the seam is the contract
-([`tools/change-request/`](../tools/change-request/)), not the workflow.
+A vendor-backed contract needs implementations from at least two distinct
+vendors to turn green. For example, `mail-create` qualifies because projects
+can save drafts through [Gmail](../tools/gmail/) or a local
+[Maildir](../tools/maildir/). The scorer excludes interface specs and
+[implementations it classifies as partial](../tools/vendor-neutrality-score/README.md#what-it-reads).
+The **Basis** column lists those partial backends even when the contract is green.
 
 ## What "vendor neutral" does and does not claim
 
@@ -739,11 +723,8 @@ To keep the marketing honest and the engineering claim precise:
   implemented and hardened. That is impossible for anyone and is not
   what neutrality means.
 
-Where a single axis has exactly one reference backend working today
-(e.g. VCS = Git), the precise status is documented above rather than
-papered over — the neutrality is in the architecture and the open
-extension point, and the roadmap to more backends is public and
-labelled.
+For a contract with only one backend vendor, the **Basis** column
+shows how many more vendors it needs to turn green.
 
 ## See also
 
