@@ -142,7 +142,7 @@ The create-time rules below apply to containers and pods (the same fields under 
 | `Annotations` | only `org.opencontainers.image.*`; every other key is refused, since podman, the OCI runtime and its hooks take settings from annotations |
 | libpod `base_hosts_file` | only empty, `image` or `none` |
 | libpod `healthLogDestination` | only empty or `local`, podman's default |
-| `RestartPolicy`, libpod `restart_policy`, libpod `health_check_on_failure_action` set to restart | deny beside a host-path bind; allowed with named volumes (below) |
+| `RestartPolicy`, libpod `restart_policy`, libpod `health_check_on_failure_action` set to restart, libpod `startupHealthConfig` with `Retries` above 0 | deny beside a host-path bind; allowed with named volumes (below) |
 | `MaskedPaths`, `ReadonlyPaths` | deny when set to an empty list |
 | `Binds`, `Mounts[type=bind]`, libpod `mounts` | source must be an absolute path without a `..` component, which the daemon resolves differently, and must resolve (symlinks followed, on the host) under the project root or a `--extra-bind-root`; anything else denied. A **writable** bind is also denied when its source is, contains or sits under a write-protected path (below); the same bind read-only is allowed |
 | compat `Mounts` string fields (`Source`, `Target`, `Propagation`, ...) | deny a comma or a control character |
@@ -161,7 +161,8 @@ Starting a pod checks each of its containers, and starting a Podman container al
 
 **No automatic restart beside a host-path bind.**
 A container the daemon restarts by itself mounts its binds again without a call the gateway could check.
-So a restart policy other than `no`, and Podman's health check action that restarts the container, are refused for a container that binds a host path.
+So three settings are refused for a container that binds a host path: a restart policy other than `no`, Podman's health check action that restarts the container,
+and a startup health check with retries (`--health-startup-retries`), since Podman restarts the container once they are used up.
 The same holds for an update that adds a restart policy, in the body or in libpod's `restartPolicy` query parameter.
 A container that joins a pod is checked with the restart policy and the mounts it takes over from the pod.
 Containers that use only named volumes keep their restart policy.

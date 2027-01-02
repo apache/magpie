@@ -409,6 +409,7 @@ def _readme_callers() -> dict[str, list[str]]:
     raise AssertionError("no [callers] example with the security callers in the README")
 
 
+@pytest.mark.repo_docs
 @pytest.mark.parametrize("caller", sorted(CVE_TOOL_GRANTS))
 def test_the_readme_callers_example_grants_the_cve_tool_operations(caller: str) -> None:
     # Adopters and `setup config` derive their policy from this example, so a
@@ -417,6 +418,7 @@ def test_the_readme_callers_example_grants_the_cve_tool_operations(caller: str) 
     assert not missing, f"the README [callers] example does not grant {caller}: {missing}"
 
 
+@pytest.mark.repo_docs
 @pytest.mark.parametrize(
     ("caller", "skill_path"),
     [

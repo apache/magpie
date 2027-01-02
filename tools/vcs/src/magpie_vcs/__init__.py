@@ -76,6 +76,9 @@ _LOCATION_ENV_VARS = (
     "GIT_PREFIX",
 )
 
+#: The largest `fossil timeline -n`, which Fossil reads into a C int.
+_FOSSIL_MAX_ENTRIES = 2**31 - 1
+
 
 def _clean_env() -> dict[str, str]:
     """Process environment with location-redirecting VCS vars removed."""
@@ -569,7 +572,9 @@ class FossilBackend(VCSBackend):
                 raise VCSError(f"fossil log --since needs an ISO 8601 date, got {since!r}") from exc
             # Fossil's "after" selects the oldest entries when limited, even
             # though it prints newest first. Apply the limit to parsed output.
-            args.extend(["after", since_dt.isoformat(), "-n", "0"])
+            # Not `-n 0`, its documented "no limit": 2.26 puts the number in the
+            # SQL of an "after" query as `LIMIT abs(n)`, so 0 returns nothing.
+            args.extend(["after", since_dt.isoformat(), "-n", str(_FOSSIL_MAX_ENTRIES)])
         elif max_count is not None:
             args.extend(["-n", str(max_count)])
         if author:

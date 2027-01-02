@@ -1,0 +1,5 @@
+# Workflows, settings and release scripts need a code-owner review.
+/.github/ @choo121600 @Kaap10 @potiuk
+/.asf.yaml @choo121600 @Kaap10 @potiuk
+/tools/vetted-ops/src/vetted_ops/release_plan.py @choo121600 @Kaap10 @potiuk
+/tools/vetted-ops/src/vetted_ops/release_plan_issue.py @choo121600 @Kaap10 @potiuk

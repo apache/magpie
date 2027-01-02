@@ -537,7 +537,10 @@ def test_wave_uses_identifier_for_atr_and_records_component_rc_tags() -> None:
     staging = render.step3(wave)
     assert staging["staging_commands"][:2] == [
         "atr release start airflow 2026-12-21",
-        "atr release commit airflow 2026-12-21",
+        (
+            "rc_commit=$(git rev-parse --verify 'providers/2026-12-21^{commit}') && "
+            'atr release commit airflow 2026-12-21 "$rc_commit"'
+        ),
     ]
     comment = render.step4(wave)["comment"]
     assert "Release candidate `providers/2026-12-21`" in comment
@@ -1020,7 +1023,10 @@ def test_step3_atr_dist_backend_composes_in_atr_only() -> None:
     staging = out["staging_commands"]
     assert out["atr_project_check"] == "atr release list airflow"
     assert staging[0] == "atr release start airflow 2.12.0"
-    assert staging[1] == "atr release commit airflow 2.12.0"
+    assert staging[1] == (
+        "rc_commit=$(git rev-parse --verify '2.12.0-rc1^{commit}') && "
+        'atr release commit airflow 2.12.0 "$rc_commit"'
+    )
     for suffix in ("", ".asc", ".sha512", ".sha256"):
         name = f"apache_airflow-2.12.0.tar.gz{suffix}"
         assert f"atr upload airflow 2.12.0 {name} {name}" in staging

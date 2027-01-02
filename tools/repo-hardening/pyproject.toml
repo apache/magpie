@@ -63,6 +63,9 @@ reads = [
   "plugins/magpie-repo-health/skills/hardening-apply/recipes/publish/*.md",
   "plugins/magpie-repo-health/skills/hardening-apply/templates/publish/*/*",
   "plugins/magpie-setup/templates/workflows/repo-hardening.yml",
+  "tools/vetted-ops/src/vetted_ops/cloud.py",
+  "tools/vetted-ops/src/vetted_ops/cloud_batch.py",
+  "tools/vetted-ops/src/vetted_ops/config.py",
 ]
 
 [tool.pytest.ini_options]
