@@ -76,7 +76,8 @@ A command for the user's own terminal (`repro-archive`, `maven-artifact-verify`)
 `rc-cut render --framework <path>` takes the release manager's own checkout of the framework instead, and refuses a path in `~/.cache` or `.apache-magpie`, which sandboxed commands can write.
 Config-derived commands may use only the placeholders the renderer knows:
 `<version>-<rcN>`, `<version>`, `<rcN>`, `<project>` and `<upstream>`.
-Release-specific values outside that set must already be concrete in the output of `release-config load`.
+Declare additional identifiers in `release-build.md` § Release variables.
+[`release-config load`](../release-config/README.md#shared-rules) expands them in the metadata before rendering, so the build and the voter’s rebuild use the same values.
 The renderer refuses an unresolved token shaped like `<name>` in an artefact name, archive prefix, build or verification command, staging URL, or staging command; shell redirects with spaces such as `command < input > output` are unaffected.
 
 For a date-named multi-component wave, `release-build.md` may declare a
