@@ -1490,11 +1490,9 @@ def _hook_env(runtime_root: Path) -> dict[str, str]:
     its decision instead of spawning, and what these tests exercise is
     the spawning.
     """
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k != "CLAUDECODE" and not k.startswith("GIT_")
-    }
+    # A global FIDO signing key would skip the OpenPGP touch-policy cache.
+    env = _isolated_git_env()
+    env.pop("CLAUDECODE", None)
     return {
         **env,
         **NO_CARD,

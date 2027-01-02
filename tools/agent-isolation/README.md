@@ -42,8 +42,12 @@ aliases, all sharing the same `env -i` credential-strip core:
 - **`opencode-iso`** — launches OpenCode with the same clean env; no settings
   grant and no OS-level filesystem isolation from Magpie (that requires a
   sandbox the adopter runs around the whole agent).
-- **`grok-iso`** — launches Grok Build with the same clean env; its
-  filesystem isolation comes from the adopter's OS-level sandbox.
+- **`grok-iso`** — launches Grok Build with the same clean env, requiring
+  `~/.grok/sandbox.toml` to define a `magpie` profile that denies credential
+  reads and `.env` files, restricts child-process network, and keeps `~/.cache`
+  writable for the guard hook; it then forces `--sandbox magpie` on macOS and
+  Linux. It is the same as `agent-iso grok`.
+  See the [Grok adapter](../../docs/adapters/harnesses/grok.md#isolation).
 - **`kiro-iso`** — launches Kiro CLI (the `kiro` name normalises to its
   `kiro-cli` binary, and sourcing aliases `kiro-cli`, not Kiro's IDE launcher `kiro`)
   with the same clean env plus `MAGPIE_AGENT_GUARD_SRC` when set, which overrides the Kiro guard
@@ -68,10 +72,11 @@ aliases, all sharing the same `env -i` credential-strip core:
 - **`agent-iso <cli>`** — launches *any* agentic CLI (`codex`, `cursor-agent`,
   `agy`, `grok`, `aider`, …) with the same credential strip. The `--settings`
   injection is skipped for non-Claude CLIs, which get no filesystem isolation
-  from Magpie unless the adopter runs a sandbox around the whole agent. Junie
-  and Goose are the wrapper exceptions: Junie also validates the restricted
-  global policy and forces its CLI sandbox, and Goose runs inside the sandbox
-  runtime (Pi gets `sandbox-runtime` for bash from its own extension).
+  from Magpie unless the adopter runs a sandbox around the whole agent. Junie,
+  Grok and Goose are the wrapper exceptions: Junie and Grok validate their
+  restricted global policies and force their CLI sandboxes, and Goose runs
+  inside the sandbox runtime (Pi gets `sandbox-runtime` for bash from its own
+  extension).
   The `-w` / `--worktree` flag is a
   Claude-only control flag and is stripped from the argv of non-Claude CLIs
   (it has no meaning for them). For `agy` inside an explicit ASF project, it
@@ -163,6 +168,10 @@ agent-iso cursor-agent [cursor-agent-args]
 agent-iso agy [agy-args]
 agent-iso grok [grok-args]
 agent-iso pi [pi-args]
+# Grok: requires the [profiles.magpie] profile in ~/.grok/sandbox.toml and
+# forces --sandbox magpie:
+grok-iso [grok-args]
+agent-iso grok [grok-args]
 # Junie: requires a restricted ~/.junie/sandbox.json and forces --sandbox:
 junie-iso [junie-args]
 agent-iso junie [junie-args]

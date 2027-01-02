@@ -1017,6 +1017,34 @@ def test_every_framework_plugin_path_a_skill_names_is_shipped():
     assert not missing, missing
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the bundled launcher uses a POSIX shell")
+def test_detect_harness_with_only_the_setup_plugin(tmp_path):
+    # On first use there may be no shared framework cache or installed checker.
+    plugin = tmp_path / "plugins" / "magpie-setup"
+    for directory in ("skills", "launcher"):
+        shutil.copytree(REPO_ROOT / "plugins" / "magpie-setup" / directory, plugin / directory)
+    skill = plugin / "skills" / "detect-harness"
+    body = (skill / "SKILL.md").read_text(encoding="utf-8")
+    helper = "../setup/setup_preflight/harness.py"
+    launcher = "../../launcher/magpie-python"
+    assert helper in body and launcher in body
+    project = tmp_path / "project"
+    project.mkdir()
+    hook = _hook_env(tmp_path, plugin)
+    output = subprocess.check_output(
+        ["sh", (skill / launcher).resolve(), "-I", (skill / helper).resolve()],
+        cwd=project,
+        env={
+            "HOME": hook["HOME"],
+            "PATH": os.environ["PATH"],
+            "UV_PYTHON_INSTALL_DIR": hook["UV_PYTHON_INSTALL_DIR"],
+            "CODEX_THREAD_ID": "session",
+        },
+    )
+    assert json.loads(output) == {"harness": "codex", "source": "session"}
+    assert not list(project.iterdir())
+
+
 def _load_preflight_core():
     path = REPO_ROOT / "plugins" / "magpie-setup" / "skills" / "setup"
     sys.path.insert(0, str(path))
@@ -1486,6 +1514,42 @@ def test_materialize_family_plugins_writes_self_contained_ap1_packages(tmp_path,
     assert (skill / "extra.md").read_text(encoding="utf-8") == "extra guide\n"
     assert not any(path.is_symlink() for path in out.rglob("*"))
 
+    catalog = json.loads((out / ".agents" / "plugins" / "marketplace.json").read_text(encoding="utf-8"))
+    assert catalog == {
+        "name": mod.MATERIALIZED_CODEX_MARKETPLACE,
+        "interface": {"displayName": mod.MATERIALIZED_CODEX_DISPLAY_NAME},
+        "plugins": [
+            {
+                "name": "magpie-demo",
+                "source": {"source": "local", "path": "./magpie-demo"},
+                "category": "maintenance",
+                "policy": {"installation": "AVAILABLE"},
+            }
+        ],
+    }
+
+
+def test_materialize_family_plugins_marketplace_installs_setup_by_default(tmp_path, monkeypatch):
+    _ap1_repo(tmp_path, monkeypatch)
+    setup_skill = tmp_path / "plugins" / "magpie-setup" / "skills" / "setup"
+    setup_skill.mkdir(parents=True)
+    (setup_skill / "SKILL.md").write_text("---\nname: setup\nfamily: setup\n---\n# Setup\n", encoding="utf-8")
+    (tmp_path / "skills" / "setup").symlink_to("../plugins/magpie-setup/skills/setup")
+    out = tmp_path / "dist"
+
+    assert mod.materialize_family_plugins(out) == []
+
+    catalog = json.loads((out / ".agents" / "plugins" / "marketplace.json").read_text(encoding="utf-8"))
+    entries = {entry["name"]: entry for entry in catalog["plugins"]}
+    assert list(entries) == ["magpie-demo", "magpie-setup"]
+    expected_policy = {
+        "magpie-demo": "AVAILABLE",
+        "magpie-setup": "INSTALLED_BY_DEFAULT",
+    }
+    for name, entry in entries.items():
+        assert entry["source"] == {"source": "local", "path": f"./{name}"}
+        assert entry["policy"] == {"installation": expected_policy[name]}
+
 
 def test_materialize_family_plugins_is_idempotent_and_follows_the_root_version(tmp_path, monkeypatch):
     _ap1_repo(tmp_path, monkeypatch)
@@ -1528,6 +1592,20 @@ def test_materialize_family_plugins_refuses_unexpected_destination_entries(tmp_p
     errors = mod.materialize_family_plugins(out)
 
     assert any("refusing to replace unexpected entries: keep.txt" in e for e in errors)
+    assert keep.read_text(encoding="utf-8") == "do not delete\n"
+    assert not (out / "magpie-demo").exists()
+
+
+def test_materialize_family_plugins_refuses_unowned_agents_entries(tmp_path, monkeypatch):
+    _ap1_repo(tmp_path, monkeypatch)
+    out = tmp_path / "dist"
+    (out / ".agents" / "skills").mkdir(parents=True)
+    keep = out / ".agents" / "keep.txt"
+    keep.write_text("do not delete\n", encoding="utf-8")
+
+    errors = mod.materialize_family_plugins(out)
+
+    assert any("refusing to replace unexpected entries: .agents" in e for e in errors)
     assert keep.read_text(encoding="utf-8") == "do not delete\n"
     assert not (out / "magpie-demo").exists()
 
