@@ -444,6 +444,7 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    `security-issue-import-from-pr`, which builds the tracker body from it (#1457).
    `pr-list-milestone` lists the upstream pull requests merged into a base under one milestone the policy admits (`milestones` / `milestones_patterns`), oldest merge first, with number, title, merge commit, merge time and labels:
    the list `release-backport-sync` replays onto a release line.
+   `repo-milestone-list` lists all upstream milestones (`state=all`, open and closed); `repo-issue-list-unassigned` lists open upstream issues with `no:milestone` (`--limit 1000`); and `repo-pr-list-unassigned` lists upstream PRs in a policy-admitted `pr_states` state with `no:milestone` (`--limit 1000`), including `mergedAt` and `closingIssuesReferences`.
    The pr-management skills that now run their rules as code added the reads
    those rules consume, each meant to be saved with `--save`: the triage
    sweeps (open / label / author / review-requested) and one PR in a single
