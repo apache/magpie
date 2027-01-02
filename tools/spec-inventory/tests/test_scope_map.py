@@ -93,17 +93,16 @@ def test_changed_path_candidates_leading_slash_stripped() -> None:
     assert "tools/gmail/tool.md" in candidates
 
 
-def test_changed_path_candidates_skill_symlink() -> None:
-    candidates = _changed_path_candidates(".claude/skills/magpie-pr-management-triage")
-    assert ".claude/skills/magpie-pr-management-triage" in candidates
-    assert "skills/pr-management-triage" in candidates
+@pytest.mark.parametrize("directory", [".agents", ".claude"])
+def test_changed_path_candidates_skill_symlink(directory: str) -> None:
+    path = f"{directory}/skills/magpie-pr-management-triage/SKILL.md"
+    assert _changed_path_candidates(path) == [path, "skills/pr-management-triage/SKILL.md"]
 
 
-def test_changed_path_candidates_skill_symlink_non_magpie_prefix_unchanged() -> None:
-    # A .claude/skills/ entry without the magpie- prefix is not synthesised.
-    candidates = _changed_path_candidates(".claude/skills/some-other-skill")
-    assert len(candidates) == 1
-    assert candidates[0] == ".claude/skills/some-other-skill"
+@pytest.mark.parametrize("directory", [".agents", ".claude"])
+def test_changed_path_candidates_skill_symlink_non_magpie_prefix_unchanged(directory: str) -> None:
+    path = f"{directory}/skills/some-other-skill"
+    assert _changed_path_candidates(path) == [path]
 
 
 def test_scope_map_matches_tool_path(tmp_path: Path) -> None:
@@ -120,14 +119,15 @@ def test_scope_map_matches_tool_path(tmp_path: Path) -> None:
     assert "tools/spec-loop/specs/other.md" not in result
 
 
-def test_scope_map_matches_skill_symlink(tmp_path: Path) -> None:
+@pytest.mark.parametrize("directory", [".agents", ".claude"])
+def test_scope_map_matches_skill_symlink(tmp_path: Path, directory: str) -> None:
     specs_dir = tmp_path / "tools" / "spec-loop" / "specs"
     specs_dir.mkdir(parents=True)
     (specs_dir / "pr-management-family.md").write_text(
         _spec_text("- Skill: `pr-management-triage` — sweep.\n")
     )
 
-    result = scope_map([".claude/skills/magpie-pr-management-triage"], tmp_path)
+    result = scope_map([f"{directory}/skills/magpie-pr-management-triage"], tmp_path)
 
     assert "tools/spec-loop/specs/pr-management-family.md" in result
 

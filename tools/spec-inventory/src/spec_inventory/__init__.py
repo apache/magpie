@@ -479,7 +479,7 @@ def _changed_path_candidates(changed: str, aliases: dict[str, str] | None = None
     yields ``skills/<name>/...`` and, with ``aliases``, the skill's plugin
     directory, since a suite is named for the skill it tests.
 
-    For ``.claude/skills/magpie-<name>`` symlink entries the runner records,
+    For ``.agents/skills/magpie-<name>`` entries and their Claude Code relays,
     also synthesise a ``skills/<name>`` alias so that skill-name patterns
     extracted from 'Skill: `<name>`' bullets resolve correctly. With
     ``aliases`` (from :func:`skill_dir_aliases`), a path under a skill's real
@@ -489,7 +489,12 @@ def _changed_path_candidates(changed: str, aliases: dict[str, str] | None = None
     normalised = changed.lstrip("/")
     candidates = [normalised]
     parts = normalised.split("/")
-    if len(parts) >= 3 and parts[0] == ".claude" and parts[1] == "skills" and parts[2].startswith("magpie-"):
+    if (
+        len(parts) >= 3
+        and parts[0] in {".agents", ".claude"}
+        and parts[1] == "skills"
+        and parts[2].startswith("magpie-")
+    ):
         skill_name = parts[2][len("magpie-") :]
         candidates.append("/".join(["skills", skill_name, *parts[3:]]))
     if aliases and len(parts) >= 4 and parts[0] == "plugins" and parts[2] == "skills":

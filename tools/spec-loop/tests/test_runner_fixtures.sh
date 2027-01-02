@@ -408,6 +408,7 @@ test_update_pathspec_covers_every_family() {
         covered "$docs/README.md" || fail "pathspec misses $docs/"
     done
     covered "tools/skill-evals/evals/x/README.md" || fail "pathspec misses the eval suites"
+    covered ".agents/skills/magpie-issue-triage" || fail "pathspec misses canonical skill links"
     covered "tools/spec-loop/specs/x.md" || fail "pathspec misses the specs"
 
     # Dry run of the update selection: changed family paths go through the same

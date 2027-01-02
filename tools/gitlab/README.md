@@ -29,7 +29,7 @@ Client for the GitLab REST API v4.
 This bridge implements a `partial` foundation for repository metadata context
 under `contract:source-control`, issue listing, fetching and writes (`create`,
 `edit`, `label`, `comment`, `close`) under `contract:tracker`, and merge
-request discovery, diffs, commits, discussions, and CI pipeline status under
+request discovery, status, diffs, commits, discussions, and CI pipeline status under
 `contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
@@ -96,6 +96,22 @@ export GITLAB_AUTH_SCHEME="Bearer"
 See [tool.md](tool.md) for the full operations catalogue and contract mapping.
 
 ## Usage
+
+Read the [change-request status](../change-request/README.md#statusid-to-state-checks-mergeable) of a merge request.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr status <project> <mr_iid>
+```
+
+For open MRs the command consults [GitLab approvals](https://docs.gitlab.com/api/merge_request_approvals/).
+It reports `approved` when approval requirements are met and at least one reviewer has approved.
+A request for changes takes precedence.
+
+This example shows an open MR with a running pipeline while GitLab checks for conflicts.
+
+```json
+{"state": "open", "checks": "pending", "mergeable": "unknown"}
+```
 
 List open issues for a project:
 
