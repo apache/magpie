@@ -815,6 +815,10 @@ class Segment:
         #: True when a wrapper that adds arguments of its own (``xargs``) was
         #: looked through: they may name another repository (``--repo``).
         self.appends_args = False
+        #: True when a runner looked through was given more than its subcommand
+        #: (``uv run --directory jobs git …``, ``direnv exec DIR git …``): it
+        #: may start the command in another directory or environment.
+        self.runner_moves = False
         #: True when a wrapper could not be parsed; `dispatch` refuses the line.
         self.unparsed = False
         #: True when the line (or a shell `-c` string in it) could not be
@@ -881,6 +885,7 @@ class Segment:
                 (command for command in readings if command[0] in ("git", "gh")), None
             )
             if target:
+                self.runner_moves |= _runner_may_move(argv, target)
                 self.other_readings = [
                     (command, _written_as(command, argv, written))
                     for command in readings
@@ -3376,8 +3381,9 @@ def _redirects_itself(seg: Segment) -> bool:
     and arguments say: ``xargs`` adds arguments the guards cannot see (a
     ``--repo``), and a ``git`` option before the subcommand may choose the
     repository, work tree or configuration (``--git-dir``, ``--work-tree``,
-    ``--namespace``, ``-c`` …)."""
-    if seg.appends_args:
+    ``--namespace``, ``-c`` …), and a runner's options or environment may do
+    the same."""
+    if seg.appends_args or seg.runner_moves:
         return True
     if not seg.argv or seg.argv[0] != "git":
         return False
@@ -3730,7 +3736,7 @@ class _LineContext:
         if any(tok in _CTRL_OPEN_WORDS for tok in reserved):
             state.control += 1
         if seg is not None:
-            seg.cwd = state.cwd
+            seg.cwd = None if seg.runner_moves else state.cwd
             for path in seg.chdir:
                 # `env` itself may be a function by now
                 seg.cwd = (
@@ -4828,7 +4834,7 @@ def _shell_reads_startup_files(seg: Segment) -> bool:
         return True
     if any((seg.env.get(name) if name in seg.env else os.environ.get(name)) for name in ("BASH_ENV", "ENV")):
         return True
-    args = seg.argv[1:]
+    args = [seg.argv[k] for k in _argument_indices(seg.argv, seg.redirections)][1:]
     while args:
         tok = args.pop(0)
         if tok == "--" or tok[:1] not in ("-", "+") or len(tok) < 2:
@@ -4919,7 +4925,8 @@ def _shell_segments(seg: Segment, depth: int, tokens: list[str], sources: list[s
         one.env = {**seg.env, **one.env}
         one.wrapped = True
         one.line_cwd = seg.line_cwd
-        one.cwd = seg.cwd if one.dirs is not None else None
+        moved = one.dirs is None or one.runner_moves or seg.argv[0] in _PROJECT_RUNNERS
+        one.cwd = None if moved else seg.cwd
         one.repository_redirected = True
     out = [seg]
     for one in started:
@@ -5006,7 +5013,8 @@ def _script_segments(
     # may name (`export BASH_ENV=…`), or a function the line defined and may
     # have exported (`cd() { …; }; export -f cd`, see `_LineContext`), or
     # an expansion in the string as written, whose value, known only when the
-    # shell runs, is read as code (`eval "echo $x; gh …"`).
+    # shell runs, is read as code (`eval "echo $x; gh …"`). The action of a
+    # `trap` runs later, wherever the shell is by then.
     # When an option embeds the script, or it occurs more than once,
     # inspect all operands rather than guessing which word supplied it.
     first, end = 1, len(seg.argv)
@@ -5015,6 +5023,7 @@ def _script_segments(
         end = first + 1
     unknown = (
         _shell_reads_startup_files(seg)
+        or seg.argv[:1] == ["trap"]
         or seg.repository_redirected
         or tokens is None
         or sources is None
@@ -8795,6 +8804,17 @@ def _project_runner_readings(argv: list[str], redirections: Collection[int] | No
     if not argv or argv[0] not in _PROJECT_RUNNERS:
         return []
     return _readings_at(argv, _redirection_free(argv, redirections))
+
+
+def _runner_may_move(argv: list[str], target: list[str]) -> bool:
+    """Whether the runner's line ``argv`` has words in front of the command
+    ``target`` it starts that may choose its directory or environment: any
+    but the runner's subcommand, ``--`` and redirections."""
+    plain = _PROJECT_RUNNERS.get(argv[0], frozenset()) | {"--", "exec", "run", "x", "dlx"}
+    return argv[0] in ("direnv", "op", "mise", "nix") or any(
+        word not in plain and not _SKIPPED_REDIRECTION_RE.fullmatch(word)
+        for word in argv[1 : max(1, len(argv) - len(target))]
+    )
 
 
 def _runner_unclear(argv: list[str], redirections: Collection[int] | None) -> bool:

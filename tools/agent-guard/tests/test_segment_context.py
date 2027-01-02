@@ -406,6 +406,28 @@ def path(root, *parts):
         ("BASH_ENV=x.sh bash -c 'gh pr view'", None),
         ("export BASH_ENV=x.sh; bash -c 'gh pr view'", None),
         ("bash -eo pipefail -c 'gh pr view'", "w"),
+        # a redirection in front of the shell's options hides none of them
+        ("bash 2>f -lc 'gh pr view'", None),
+        ("bash 2> f -ic 'gh pr view'", None),
+        ("bash 2>f --rcfile x -c 'gh pr view'", None),
+        ("bash 2>f -c 'gh pr view'", "w"),
+        ("bash 2>f -c 'cd {R}/abs && gh pr view'", "abs"),
+        # a trap's action runs where the shell is by then
+        ("trap 'gh pr view' EXIT", None),
+        # a runner's options may move the command, its subcommand alone does not
+        ("uv run gh pr view", "w"),
+        ("uv run -- gh pr view", "w"),
+        ("uv run >f gh pr view", "w"),
+        ("cd sub && uv run gh pr view", "w/sub"),
+        ("uv run --directory x gh pr view", None),
+        ("uv run --directory=x gh pr view", None),
+        ("uv --directory x run gh pr view", None),
+        ("poetry -C x run gh pr view", None),
+        ("pnpm --dir x gh pr view", None),
+        ("pnpm -C x exec gh pr view", None),
+        ("npm --prefix x exec gh pr view", None),
+        ("mise exec -C x -- gh pr view", None),
+        ("direnv exec x gh pr view", None),
         # and the string follows no `cd` of its own then, nor where its line
         # tracks none: a function the line defined may be exported to it
         ("BASH_ENV=x.sh bash -c 'cd {R}/abs && gh pr view'", None),
