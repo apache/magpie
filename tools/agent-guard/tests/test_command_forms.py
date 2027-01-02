@@ -1090,7 +1090,7 @@ def test_the_deadline_is_shorter_than_the_hook_timeout() -> None:
     entries = json.loads(hooks.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     assert all(hook["timeout"] > g.EVALUATE_DEADLINE for entry in entries for hook in entry["hooks"])
     # Grok reads both entries: it knows `Bash`, and its own `monitor` runs a command too
-    assert [entry["matcher"] for entry in entries] == ["Bash", "Monitor|PowerShell|monitor"]
+    assert [entry["matcher"] for entry in entries] == ["Bash", "Monitor|PowerShell|monitor", "terminal"]
     assert entries[0]["hooks"] == entries[1]["hooks"]
 
 

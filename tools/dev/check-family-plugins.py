@@ -370,6 +370,10 @@ AGENT_GUARD_HOOK_COMMAND = (
     + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" "$HOME/.local/bin/magpie-python" -m agent_guard; '
     + _ENGINE_FAILED
 )
+# OpenHands names the plugin folder PLUGIN_ROOT and needs its own adapter.
+OPENHANDS_GUARD_HOOK_COMMAND = AGENT_GUARD_HOOK_COMMAND.replace(_GUARD_ROOT, "${PLUGIN_ROOT}").replace(
+    "-m agent_guard;", "-m agent_guard --openhands;"
+)
 # The dispatcher's entry point. `vetted-ops` publishes no hook — it is invoked
 # from a skill's Bash call — but it is a substrate plugin for the *other* half of
 # the reason: the tool must live where the agent cannot rewrite it. An agent that
@@ -673,6 +677,17 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                             {
                                 "type": "command",
                                 "command": AGENT_GUARD_HOOK_COMMAND,
+                                "timeout": 30,
+                            }
+                        ],
+                    },
+                    # OpenHands' shell tool
+                    {
+                        "matcher": "terminal",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": OPENHANDS_GUARD_HOOK_COMMAND,
                                 "timeout": 30,
                             }
                         ],
