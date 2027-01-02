@@ -25,6 +25,7 @@ model evals under tools/skill-evals/evals/release-verify-rc/.
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -1157,17 +1158,202 @@ def test_identical_compare_alone_never_passes(kw: dict[str, Any], missing: str) 
     assert report.attestation(v, out, trusted_hardware=True)[0] is False
 
 
+def test_rebuild_preserves_comments_and_heredocs(tmp_path: Path) -> None:
+    checkout = tmp_path / "source clone"
+    checkout.mkdir()
+    for command in ("echo built # archive", "cat <<'EOF'\nbuilt\nEOF"):
+        build = repro._rebuild_command(checkout.name, command)
+        result = subprocess.run(["sh", "-c", build], cwd=tmp_path, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "built\n"
+
+
+def test_rebuild_stops_before_any_command_if_checkout_is_missing(tmp_path: Path) -> None:
+    build = repro._rebuild_command("absent", "echo first\necho second")
+    result = subprocess.run(["sh", "-c", build], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert not result.stdout
+
+
+@pytest.mark.parametrize("custom", [False, True])
+@pytest.mark.parametrize(
+    ("clone_name", "dirty"),
+    [("source clone", False), ("source $clone", False), ("clone", True), ("source clone", True)],
+)
+def test_project_build_and_comparisons_require_successful_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, custom: bool, clone_name: str, dirty: bool
+) -> None:
+    clone = tmp_path / clone_name
+    clone.mkdir()
+    # Keep the fixture independent of user-level signing and hook settings.
+    config = tmp_path / "gitconfig"
+    config.touch()
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(clone), "-c", "user.name=Test", "-c", "user.email=test@example.org", *args],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    tracked = clone / "revision.txt"
+    tracked.write_text("tagged\n")
+    git("add", "revision.txt")
+    git("commit", "-qm", "target revision")
+    git("tag", "1.0.0-rc1")
+    tracked.write_text("previous\n")
+    git("commit", "-qam", "previous revision")
+    if dirty:
+        tracked.write_text("dirty\n")
+
+    source = vrc().source_artefact
+    for name in (source, "foo.whl", "foo.tar.gz", "docs.zip"):
+        (tmp_path / name).write_text("tagged\n")
+    (tmp_path / "compare.sh").write_text('echo compared >> comparisons.log\ncmp "$1" "$2"\n')
+    (tmp_path / "repro.sh").write_text(
+        'if [ "$1" = compare ]; then\n  echo source >> comparisons.log\n  cmp "$3" "$4"\nfi\n'
+    )
+    monkeypatch.setattr(repro, "REPRO", "sh repro.sh")
+    v = vrc(
+        source_archive_method="custom",
+        reproducibility_source="on" if custom else "off",
+        build_command=(
+            "echo built >> ../builds.log\nmkdir -p dist\n"
+            f"cp revision.txt dist/{source}\n"
+            "cp revision.txt dist/foo.whl\ncp revision.txt dist/foo.tar.gz"
+        ),
+        convenience=[
+            {
+                "name": "foo.whl",
+                "build": "source",
+                "reproducibility": "documented-divergence",
+                "verification_command": "sh compare.sh",
+            },
+            {"name": "foo.tar.gz", "build": "source", "reproducibility": "byte-identical"},
+            {
+                "name": "docs.zip",
+                "build_command": "echo docs >> ../builds.log\nmkdir -p dist\ncp revision.txt dist/docs.zip",
+                "reproducibility": "byte-identical",
+            },
+        ],
+    )
+    recipe = repro.recipe(
+        v, clone=clone_name, remote=".", staged_dir=".", mandatory=False, source_enabled=custom
+    )
+    result = subprocess.run(
+        [
+            "sh",
+            "-c",
+            recipe.replace("<build-output>", "dist") + '\nstatus=$?\necho shell-survived\nexit "$status"',
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert "shell-survived" in result.stdout
+    if dirty:
+        assert result.returncode != 0
+        assert not (tmp_path / "builds.log").exists()
+        assert not (tmp_path / "comparisons.log").exists()
+        assert not (tmp_path / "rebuilt").exists()
+        assert "identical:" not in result.stdout and "DIFFERS:" not in result.stdout
+        assert tracked.read_text() == "dirty\n"
+    else:
+        assert result.returncode == 0, result.stderr
+        assert tracked.read_text() == "tagged\n"
+        assert (tmp_path / "builds.log").read_text() == "built\ndocs\n"
+        assert (tmp_path / "comparisons.log").read_text() == ("source\n" if custom else "") + "compared\n"
+        assert "identical: foo.tar.gz" in result.stdout
+        assert "identical: docs.zip" in result.stdout
+        assert "DIFFERS:" not in result.stdout
+
+
 def test_custom_source_rebuild_lands_where_compare_reads_it() -> None:
     v = vrc(source_archive_method="custom", build_command="mvn -Papache-release package")
     out = run_repro(v, clone="/src/foo", compare=compare("identical"))
     lines = out["paste_recipe"].splitlines()
     source = v.source_artefact
-    build = lines.index("( cd /src/foo && mvn -Papache-release package )")
+    build = lines.index("mvn -Papache-release package")
     copy = lines.index(f'cp "/src/foo/<build-output>/{source}" "rebuilt/{source}"')
     cmp_line = next(
         i for i, line in enumerate(lines) if "compare --json" in line and f"rebuilt/{source}" in line
     )
     assert build < copy < cmp_line and "mkdir -p rebuilt" in lines[build:copy]
+
+
+@pytest.mark.parametrize(
+    ("method", "source_check"),
+    [("git-archive", "on"), ("custom", "on"), ("custom", "off")],
+)
+def test_build_source_rebuilds_once_and_compares_each_output(method: str, source_check: str) -> None:
+    v = vrc(
+        source_archive_method=method,
+        reproducibility_source=source_check,
+        build_command="make dist TAG=<version>-<rcN>",
+        reproducibility_binaries="byte-identical",
+        convenience=[
+            {"name": "foo-<version>.whl", "build": "source"},
+            {"name": "docs.zip", "build_command": "make docs"},
+            {"name": "foo.tar.gz", "build": "source"},
+        ],
+    )
+    recipe = run_repro(v, clone="/src/foo", staged_dir="rc")["paste_recipe"]
+    build = '(\ncd "/src/foo" || exit\nmake dist TAG=1.0.0-rc1\n)'
+    assert "<build_command>" not in recipe
+    assert recipe.count(build) == 1
+    assert recipe.index('checkout "1.0.0-rc1"') < recipe.index(build)
+    assert recipe.index("export SOURCE_DATE_EPOCH=") < recipe.index(build)
+    assert ("compare --json" in recipe) == (source_check == "on")
+    for name in ("foo-1.0.0.whl", "foo.tar.gz"):
+        assert recipe.index(build) < recipe.index(f'cmp "rc/{name}"')
+    assert recipe.index('(\ncd "/src/foo" || exit\nmake docs\n)') < recipe.index('cmp "rc/docs.zip"')
+
+
+@pytest.mark.parametrize(
+    ("command", "error"),
+    [(None, "build: source but no project build_command"), ("make <date>", "unresolved placeholder <date>")],
+)
+def test_build_source_needs_a_resolved_project_command(command: str | None, error: str) -> None:
+    v = vrc(
+        build_command=command,
+        convenience=[{"name": "foo.whl", "build": "source", "reproducibility": "byte-identical"}],
+    )
+    with pytest.raises(VerifyError, match=error):
+        run_repro(v)
+
+
+def test_registry_image_uses_the_shared_build_and_requires_a_digest_comparison() -> None:
+    image = "registry.example.org/apache/foo:1.0.0-rc1"
+    v = vrc(
+        reproducibility_source="off",
+        build_command="make image",
+        convenience=[
+            {
+                "name": image,
+                "kind": "container-image",
+                "build": "source",
+                "staging": "registry-staging",
+                "reproducibility": "byte-identical",
+            }
+        ],
+    )
+    out = run_repro(v, clone="/src/foo")
+    recipe = out["paste_recipe"]
+    build = '(\ncd "/src/foo" || exit\nmake image\n)'
+    assert recipe.count(build) == 1
+    assert recipe.index(build) < recipe.index(f"{image}: pull the staged image by digest")
+    assert "image produced by the project build" in recipe
+    assert "<build_command>" not in recipe and "cmp " not in recipe
+    assert out["status"] is None and out["pending"] == [f"--binary {image}=…"]
+    assert run_repro(v, binary_results=[f"{image}=differs"])["status"] == "FAIL"
+
+
+def test_build_source_off_needs_no_project_command() -> None:
+    v = vrc(convenience=[{"name": "foo.whl", "build": "source", "reproducibility": "off"}])
+    assert "foo.whl" not in run_repro(v)["paste_recipe"]
 
 
 def test_pending_until_every_result_is_in() -> None:

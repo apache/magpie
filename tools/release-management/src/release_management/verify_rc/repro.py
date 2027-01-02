@@ -26,7 +26,7 @@ import re
 from typing import Any
 
 from release_management.own_terminal import tool_command
-from release_management.shell import comment
+from release_management.validation import reject_unresolved
 from release_management.verify_rc.common import VerifyError, VerifyRc, dq
 
 REPRO = tool_command("reproducible-archive", "repro-archive")
@@ -68,74 +68,136 @@ def plan(v: VerifyRc, *, skip_repro: bool) -> dict[str, Any]:
     }
 
 
-def recipe(v: VerifyRc, *, clone: str, remote: str, staged_dir: str, mandatory: bool) -> str:
+def _rebuild_command(clone: str, command: str) -> str:
+    """Keep comments and heredocs intact and never build outside the checkout."""
+    return f"(\ncd {dq(clone)} || exit\n{command}\n)"
+
+
+def _project_build(v: VerifyRc, clone: str, shared: dict[str, Any] | None) -> str:
+    command = v.meta.get("build_command")
+    if not isinstance(command, str) or not command.strip():
+        if shared:
+            raise VerifyError(
+                f"convenience artefact {shared['name']!r} has build: source but no project build_command"
+            )
+        raise VerifyError("no project build_command for the custom source archive")
+    rendered = command.replace("<version>", v.version).replace("<rcN>", v.rc)
+    reject_unresolved(rendered, field="source build_command", error=VerifyError)
+    return _rebuild_command(clone, rendered)
+
+
+def _note(text: str) -> str:
+    """Print a note inside a compound command, including in interactive zsh."""
+    return f"printf '%s\\n' {dq(text)}"
+
+
+def _source_recipe(
+    v: VerifyRc, *, clone: str, mandatory: bool, custom_build: str | None
+) -> tuple[list[str], list[str]]:
+    """Return standalone checks and the steps that require a successful checkout."""
     source = v.source_artefact
     tag = v.rc_tag
     fmt = v.meta.get("source_archive_format") or "tar.gz"
     prefix = v.meta.get("source_archive_prefix") or ""
     lines = [
-        "# 1. The tag resolves to the commit recorded on the planning issue",
-        f"git -C {clone} fetch --tags {remote}",
-        "# expect: the recorded commit",
-        f'git -C {clone} rev-parse "{tag}^{{commit}}"',
-        "# the signed tag verifies against KEYS",
-        f'git -C {clone} tag -v "{tag}"',
-        "",
         "# 2. The staged archive satisfies every reproducible-builds.org rule, and its content is the recorded tree",
         f"{REPRO} check --json \\",
         f'  {dq(source)} --epoch "<recorded SOURCE_DATE_EPOCH>" \\',
         '  --swhid "<recorded swh:1:dir:…>"',
         "",
     ]
-    if v.meta.get("source_archive_method") == "custom":
-        lines += [
-            "# 3. Re-run the project build_command at the tag under the recorded epoch, then compare",
-            f'git -C {clone} checkout "{tag}"',
+    guarded: list[str] = []
+    if custom_build:
+        lines.append(
+            "# 3. Re-run the project build_command at the tag under the recorded epoch, then compare"
+        )
+        guarded = [
+            f"git -C {dq(clone)} checkout {dq(tag)} || exit",
             'export SOURCE_DATE_EPOCH="<recorded SOURCE_DATE_EPOCH>"',
-            f"( cd {clone} && {v.meta.get('build_command') or '<build_command>'} )",
-            "# build-output below stands for the directory build_command writes the source artefact to, inside the clone",
+            custom_build,
+            _note(
+                "build-output below stands for the directory build_command writes the source artefact to, inside the clone"
+            ),
             "mkdir -p rebuilt",
-            f'cp "{clone}/<build-output>/{source}" "rebuilt/{source}"',
+            f"cp {dq(f'{clone}/<build-output>/{source}')} {dq(f'rebuilt/{source}')}",
         ]
     else:
         lines += [
             "# 3. Rebuild from the tag with the recorded epoch, prefix and format, then compare",
             f"{REPRO} build \\",
-            f'  --repo {clone} --ref "{tag}" --format {fmt} \\',
+            f"  --repo {dq(clone)} --ref {dq(tag)} --format {fmt} \\",
             f'  --prefix "{prefix}" --epoch "<recorded SOURCE_DATE_EPOCH>" \\',
             f"  -o rebuilt/{source}",
         ]
-    lines.append(
+    (guarded if custom_build else lines).append(
         f"{REPRO} compare --json {dq(source)} rebuilt/{source}"
         + (" --require-identical" if mandatory else "")
     )
+    return lines, guarded
+
+
+def recipe(
+    v: VerifyRc, *, clone: str, remote: str, staged_dir: str, mandatory: bool, source_enabled: bool
+) -> str:
+    tag = v.rc_tag
     entries = [e for e in v.convenience() if e["reproducibility"] != "off"]
+    shared = next((e for e in entries if e.get("build") == "source"), None)
+    custom = source_enabled and v.meta.get("source_archive_method") == "custom"
+    project_build = _project_build(v, clone, shared) if custom or shared else None
+    lines = [
+        "# 1. The tag resolves to the commit recorded on the planning issue",
+        f"git -C {dq(clone)} fetch --tags {dq(remote)}",
+        "# expect: the recorded commit",
+        f"git -C {dq(clone)} rev-parse {dq(tag + '^{commit}')}",
+        "# the signed tag verifies against KEYS",
+        f"git -C {dq(clone)} tag -v {dq(tag)}",
+        "",
+    ]
+    guarded: list[str] = []
+    if source_enabled:
+        source_lines, guarded = _source_recipe(
+            v, clone=clone, mandatory=mandatory, custom_build=project_build if custom else None
+        )
+        lines += source_lines
     if entries:
-        lines += [
-            "",
-            "# Convenience artefacts: rebuild each from the tag and compare",
-            'export SOURCE_DATE_EPOCH="<recorded SOURCE_DATE_EPOCH>"',
-            f'git -C {clone} checkout "{tag}"',
-        ]
+        if custom:
+            guarded.append(_note("Convenience artefacts: rebuild from the tag and compare each output"))
+        else:
+            lines += ["", "# Convenience artefacts: rebuild from the tag and compare each output"]
+            guarded += [
+                'export SOURCE_DATE_EPOCH="<recorded SOURCE_DATE_EPOCH>"',
+                f"git -C {dq(clone)} checkout {dq(tag)} || exit",
+            ]
+            if project_build:
+                guarded.append(project_build)
         for e in entries:
             name = e["name"]
-            lines += [f"( cd {clone} && {e.get('build_command') or '<build_command>'} )"]
+            shared_build = e.get("build") == "source"
+            if not shared_build:
+                guarded.append(_rebuild_command(clone, e.get("build_command") or "<build_command>"))
             if e.get("staging") == "registry-staging":
-                lines.append(
-                    comment(
-                        f"{name}: pull the staged image by digest and compare it with the local rebuild, "
+                target = "image produced by the project build" if shared_build else "local rebuild"
+                guarded.append(
+                    _note(
+                        f"{name}: pull the staged image by digest and compare it with the {target}, "
                         "then say which digest was pulled"
                     )
                 )
             elif e["reproducibility"] == "documented-divergence":
-                lines.append(
-                    f'{e.get("verification_command") or "<verification_command>"} "{staged_dir}/{name}" "{clone}/<build-output>/{name}"'
+                guarded.append(
+                    f"{e.get('verification_command') or '<verification_command>'} "
+                    f"{dq(f'{staged_dir}/{name}')} {dq(f'{clone}/<build-output>/{name}')}"
                 )
             else:
-                lines.append(
-                    f'cmp "{staged_dir}/{name}" "{clone}/<build-output>/{name}" \\\n'
+                guarded.append(
+                    f"cmp {dq(f'{staged_dir}/{name}')} {dq(f'{clone}/<build-output>/{name}')} \\\n"
                     f'  && echo "identical: {name}" || echo "DIFFERS: {name}"'
                 )
+    # A custom source build and any convenience builds share the checked-out
+    # tag. Keep their comparisons in the same subshell, so a failed checkout
+    # stops the recipe without exiting the voter's interactive shell.
+    if guarded:
+        lines += ["(", *guarded, ")"]
     return "\n".join(lines)
 
 
@@ -344,7 +406,14 @@ def reproducibility(
         "trusted_hardware_asserted": trusted_hardware,
         "paste_recipe": ""
         if p["skipped"]
-        else recipe(v, clone=clone, remote=remote, staged_dir=staged_dir, mandatory=mandatory),
+        else recipe(
+            v,
+            clone=clone,
+            remote=remote,
+            staged_dir=staged_dir,
+            mandatory=mandatory,
+            source_enabled=p["source_enabled"],
+        ),
         "findings": fails + warns,
         "notes": notes,
     }
