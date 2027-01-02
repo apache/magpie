@@ -65,6 +65,21 @@ def test_the_junie_sandbox_example_denies_it(path: str) -> None:
 
 
 @pytest.mark.parametrize("path", PATHS)
+def test_grok_iso_requires_it(path: str) -> None:
+    script = (REPO_ROOT / "tools/agent-isolation/agent-iso.sh").read_text()
+    block = script.split("required_deny = [", 1)[1].split("]", 1)[0]
+    assert f'"{path}",' in block
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_the_grok_sandbox_example_denies_it(path: str) -> None:
+    doc = (REPO_ROOT / "docs/adapters/harnesses/grok.md").read_text()
+    lines = [line for line in doc.splitlines() if line.endswith("in `deny`.")]
+    assert any(f"`~/{path}`" in line for line in lines)
+    assert f'"~/{path}",' in doc
+
+
+@pytest.mark.parametrize("path", PATHS)
 def test_antigravity_denies_it(path: str) -> None:
     settings = json.loads((REPO_ROOT / "tools/agent-isolation/antigravity/settings.json").read_text())
     assert f"read_file(~/{path})" in settings["permissions"]["deny"]

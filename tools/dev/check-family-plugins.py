@@ -1796,13 +1796,55 @@ def _copy_materialized_tree(src: Path, dest: Path) -> None:
             shutil.copymode(path, target)
 
 
+MATERIALIZED_CODEX_MARKETPLACE = "apache-magpie-families"
+MATERIALIZED_CODEX_DISPLAY_NAME = "Apache Magpie family packages"
+
+
+def _is_owned_materialized_catalog(agents: Path) -> bool:
+    """Whether ``.agents`` holds only the catalogue this script writes."""
+    if not agents.is_dir() or agents.is_symlink():
+        return False
+    for path in agents.rglob("*"):
+        if path.is_symlink():
+            return False
+        rel = path.relative_to(agents).as_posix()
+        if path.is_dir():
+            if rel != "plugins":
+                return False
+        elif rel != "plugins/marketplace.json":
+            return False
+    return True
+
+
+def _write_materialized_codex_catalog(dest: Path, names: list[str]) -> None:
+    """Write the Codex marketplace that installs from the materialised directories."""
+    catalog = {
+        "name": MATERIALIZED_CODEX_MARKETPLACE,
+        "interface": {"displayName": MATERIALIZED_CODEX_DISPLAY_NAME},
+        "plugins": [
+            {
+                "name": name,
+                "source": {"source": "local", "path": f"./{name}"},
+                "category": "maintenance",
+                "policy": {"installation": catalog_installation(name)},
+            }
+            for name in sorted(names)
+        ],
+    }
+    path = dest / CODEX_CATALOG
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
+
+
 def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = None) -> list[str]:
     """Write self-contained AP1 family plugin directories under ``dest``.
 
     Each ``magpie-<family>/`` gets a closed-field AP1 ``plugin.json`` derived
     from the root manifest and real copies of its skills, with no symlinks.
-    Existing output is replaced only when ``dest`` holds nothing but the
-    family directories this run owns.
+    A Codex marketplace under ``.agents/plugins/`` points at those directories,
+    so the output is itself an installable local marketplace with every family
+    opt-in. Existing output is replaced only when ``dest`` holds nothing but
+    the entries this run owns.
     """
     fam = fam if fam is not None else families_from_frontmatter()
     root_ap1, err = load_json(AP1_MANIFEST)
@@ -1823,6 +1865,7 @@ def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = Non
         return errors
 
     expected_names = {f"magpie-{family}" for family in fam}
+    catalog_root = CODEX_CATALOG.parts[0]
     dest_resolved = dest.resolve()
     plugins_resolved = PLUGINS.resolve()
     if dest_resolved == plugins_resolved or plugins_resolved in dest_resolved.parents:
@@ -1830,7 +1873,12 @@ def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = Non
     if dest.exists():
         if not dest.is_dir():
             return [f"{dest}: output path exists and is not a directory"]
-        unexpected = sorted(path.name for path in dest.iterdir() if path.name not in expected_names)
+        unexpected = sorted(
+            path.name
+            for path in dest.iterdir()
+            if path.name not in expected_names
+            and not (path.name == catalog_root and _is_owned_materialized_catalog(path))
+        )
         if unexpected:
             return [f"{dest}: refusing to replace unexpected entries: {', '.join(unexpected)}"]
 
@@ -1861,6 +1909,7 @@ def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = Non
         )
         for alias, _skill in sorted(aliases_for(family, skills).items()):
             _copy_materialized_tree(PLUGINS / name / "skills" / alias, skills_dir / alias)
+    _write_materialized_codex_catalog(dest, sorted(expected_names))
     return []
 
 

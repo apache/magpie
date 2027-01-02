@@ -34,9 +34,9 @@ Do not require Claude configuration or prescribe Claude settings changes; then s
 
 When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](https://magpie.apache.org/docs/adapters/harnesses/copilot/#doctor): verify the hook first, then diagnose the actual tool result in the live session.
 
-When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](https://magpie.apache.org/docs/adapters/harnesses/grok/#verify) for the static check first: `grok inspect --json` should show exactly one active Magpie action-guard hook. Then diagnose the actual tool result in the active Grok session.
-Distinguish guard denials (an `agent-guard[...]` reason), a hook process that failed closed (exit 2, as a missing Python hook target gives), Grok permission rules or prompts, a project hook Grok has not been trusted to run, and provider or login problems.
-Do not infer native-file, MCP or process isolation from the guard: it inspects shell commands only.
+When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](https://magpie.apache.org/docs/adapters/harnesses/grok/#verify) for the static checks first: `grok inspect --json` should show exactly one active Magpie action-guard hook, and `~/.grok/sandbox.toml` should hold the documented `magpie` profile that `agent-iso grok` accepts. Then diagnose the actual tool result in the active Grok session.
+Distinguish guard denials (an `agent-guard[...]` reason), a hook process that failed closed (exit 2, as a missing Python hook target gives), Grok permission rules or prompts, a project hook Grok has not been trusted to run, a refusal from `grok-iso` because the `magpie` profile is missing or invalid, sandbox filesystem or network denials, and provider or login problems.
+Do not infer whole-process isolation from the guard: it inspects shell commands only, and check the documented isolation limits before attributing a denial to the sandbox.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.
 
 When the selected runtime is Kiro CLI, follow [docs/adapters/harnesses/kiro.md](https://magpie.apache.org/docs/adapters/harnesses/kiro/#verify) for the static hook and wrapper checks first, then diagnose the actual tool result in the active Kiro session.

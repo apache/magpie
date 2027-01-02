@@ -96,6 +96,13 @@ The isolated-setup install, update, verify and doctor skills route Junie CLI to 
 Install proposes user-scope merges for approval; update reports drift without applying it; verify and doctor distinguish static checks from live results and leave untested behavior unverified.
 See `docs/adapters/harnesses/junie.md`.
 
+Grok Build's kernel sandbox is off by default and applies to the whole Grok process, including native file tools, hooks and child commands, through Seatbelt on macOS and Landlock with bubblewrap on Linux.
+The `agent-iso grok` launcher strips inherited credential-shaped variables and requires the user-scope `~/.grok/sandbox.toml` to define `[profiles.magpie]` extending `workspace` or `strict`, with `restrict_network = true`, a `deny` list covering the shared protected home paths and the workspace `.env` globs, and a literal `read_write` entry covering `~/.cache` without granting home, an ancestor of home, or the staged guard directory.
+It forces `grok --sandbox magpie` on macOS and Linux and refuses `--sandbox` overrides.
+The profile denies credential reads and Grok's own write-protection covers its hooks and configuration, but Grok's marketplace plugin cache stays writable under `workspace`, its `~/.grok/auth.json` stays readable, `restrict_network` blocks child-process network on Linux only, and there is no domain allowlist.
+The isolated-setup install, update, verify and doctor skills route Grok to its own lifecycle rather than the Claude-specific procedures.
+See `docs/adapters/harnesses/grok.md`.
+
 ## Where it lives
 
 - `tools/agent-isolation/` — the harness (clean-env wrapper +
@@ -919,8 +926,8 @@ The reference model is four layers, layered:
    The wrapper only rebuilds the environment: non-Claude CLIs (OpenCode, Kiro
    and the like) get no `--settings` grant and no OS-level filesystem isolation
    from Magpie unless the adopter runs a sandbox around the whole agent.
-   Junie (its forced CLI sandbox) and Goose (the sandbox runtime) are the
-   exceptions (#2616).
+   Junie and Grok (their forced CLI sandboxes) and Goose (the sandbox
+   runtime) are the exceptions (#2616).
    For Claude Code the grant is the checkout's root, only when that is the
    nearest directory with a `.git` above the launch directory and does not
    hold the home directory, and with `-w` the main repo, only when its git
@@ -1168,7 +1175,8 @@ The reference model is four layers, layered:
    guard reads it, and a parity test holds the literal lists to it (the Claude
    Code baseline and sandbox-lint's required denies, which Pi and Goose
    inherit, Antigravity's `settings.json`, `junie-iso`'s required `denyRead`
-   and the documented Junie `sandbox.json`).
+   and the documented Junie `sandbox.json`, and `grok-iso`'s required `deny`
+   and the documented Grok profile).
    `agent-iso` puts `PATH` entries a sandboxed command can write (the launch
    directory, temporary directories, `~/.cache`, relative entries) after the
    others, so the agent's hooks and excluded commands find the system `git`
@@ -1337,14 +1345,16 @@ The four `setup-isolated-setup-*` skills route Grok requests to `docs/adapters/h
 and stop before the Claude-specific procedure.
 The install route proposes either the `magpie-agent-guard` marketplace plugin or, for a source or snapshot install,
 the single project hook from `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, never both,
-plus the per-user Python 3.14 and `magpie-python` launcher the guard runs through;
-it never grants or resets Grok trust and writes no Claude configuration.
-Verification checks with `grok inspect --json` that exactly one Magpie action-guard hook is active,
-then probes one permitted command and one guard denial live, and reports static and live checks separately;
-the guard inspects shell commands only and does not sandbox native file tools, MCP tools or the rest of the process.
-Update reports drift and the refresh without applying them;
+the per-user Python 3.14 and `magpie-python` launcher the guard runs through,
+the `[profiles.magpie]` merge into `~/.grok/sandbox.toml` for the operator to apply,
+and the `agent-iso grok` launch that forces `--sandbox magpie`;
+it never grants or resets Grok trust, overwrites user configuration, or writes Claude configuration.
+Verification checks with `grok inspect --json` that exactly one Magpie action-guard hook is active and that the `magpie` profile validates,
+then probes one permitted command, one guard denial and a denied credential read live, and reports static and live checks separately;
+the guard inspects shell commands only, while the profile sandboxes the whole process with the documented limits.
+Update reports profile, hook and wrapper drift without applying it;
 doctor tells guard denials apart from a hook that failed closed, Grok permission rules, an untrusted project hook,
-and provider or login problems.
+a launcher refusal for a missing or invalid profile, sandbox filesystem or network denials, and provider or login problems.
 The hook itself is specified under **Grok action guard** in `adoption-and-setup.md`.
 
 ## Kiro and OpenCode setup lifecycle

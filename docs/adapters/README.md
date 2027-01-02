@@ -38,7 +38,9 @@ One page per supported agentic harness, each declaring
 - [**Codex**](harnesses/codex.md) — first-class harness.
 - [**Copilot CLI**](harnesses/copilot.md) — standalone CLI and Coding Agent.
 - [**Cursor**](harnesses/cursor.md) — Composer and the Agent CLI.
-- [**Grok Build**](harnesses/grok.md) — `PreToolUse` action-guard integration.
+- [**Grok Build**](harnesses/grok.md) — `PreToolUse` action-guard integration;
+  `agent-iso grok` requires the documented `magpie` sandbox profile and forces it.
+  Experimental.
 - [**JetBrains Junie**](harnesses/junie.md) — native `.agents/skills/` and `AGENTS.md`, plus an Early Access `PreToolUse` action guard.
 - [**Goose**](harnesses/goose.md) — per-user plugin with a `PreToolUse` guard hook;
   `agent-iso goose` runs the whole process in sandbox-runtime, in approve mode. Experimental.
@@ -64,7 +66,7 @@ the table below shows which ones the action guard reaches.
 | **OpenCode** | `opencode-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `tool.execute.before` |
 | **Pi** | `agent-iso pi` | sandbox-runtime (Seatbelt / bubblewrap) for bash, from the Claude baseline | ✅ `tool_call` extension |
 | **Kiro CLI** | `kiro-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `PreToolUse` (`.kiro/hooks/`) |
-| **Grok Build** | `grok-iso` | ❌ **none** | ✅ `PreToolUse` |
+| **Grok Build** | `grok-iso` | Grok sandbox with the required `magpie` profile (Seatbelt / Landlock and bubblewrap) | ✅ `PreToolUse` |
 | **JetBrains Junie** | `junie --sandbox` (srt; MCP and hooks unsandboxed) | `/brave` levels and `~/.junie/allowlist.json` | ✅ `PreToolUse` (Early Access) |
 | **OpenAI Codex CLI** | `agent-iso codex` | Codex's own sandbox and exec policy, statically validated by [sandbox-lint](../../tools/sandbox-lint/README.md) | ✅ `PreToolUse` (`--codex`) plus exec-policy rules |
 | **Cursor** | `agent-iso cursor-agent` | Cursor's own policy | ❌ **none** |
