@@ -152,10 +152,11 @@ Both run from the installed plugin, so no repository or worktree needs a local c
 A third, `magpie-security-tools`, carries the framework tools the skills run as
 `<framework>/tools/<tool>`: tracker field and rollup edits, CVE JSON and the scan
 importer for security; PR, release and contributor-metrics tools; the privacy gate;
-setup's permission audit. Despite the historical name it goes with every family that
-runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health`, `magpie-issue` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
-is part of the baseline. Its session hook materialises a copy of
-them once per installed version under `~/.cache/apache-magpie/framework/` and points
+setup's permission audit.
+Despite its name, `magpie-security-tools` is required by every family that runs these tools, including `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health`, `magpie-issue` and `magpie-utilities`.
+On Codex, `magpie-security-tools` is opt-in.
+[Install it separately](marketplace-install.md#openai-codex-cli) and trust its `SessionStart` hook in `/hooks` after reviewing it.
+The hook materialises a copy of the tools once per installed version under `~/.cache/apache-magpie/framework/` and points
 `~/.cache/apache-magpie/framework/current` at it, which is what `<framework>` means on a marketplace
 install. The plugin cache is read-only to a sandboxed command; the copy is not, so the
 skills' `uv run --project <framework>/tools/<tool> …` works unchanged (and so does
@@ -817,7 +818,9 @@ automatic while the *changes* stay confirmed.
 > **Codex hooks require a separate trust decision.** Current Codex supports plugin-local hooks, but skips non-managed definitions until the operator reviews them in `/hooks`.
 > Project trust or plugin installation alone does not activate them.
 > After installing `magpie-setup`, open `/hooks`, review its `SessionStart` upgrade hook (source `hooks/codex-hooks.json`), and trust it; it then runs from the next new session.
-> Do the same for the guard and vetted-ops hooks, and again after any update that changes a hook definition, since Codex keys trust to the definition's hash; then verify they actually run.
+> Review and trust the hooks from `magpie-security-tools`, `magpie-vetted-ops` and, if installed, `magpie-agent-guard` too.
+> Repeat the review after any update that changes a hook definition, since Codex keys trust to the definition's hash.
+> Verify that the hooks run in the new session.
 > Older versions affected by [openai/codex#16430](https://github.com/openai/codex/issues/16430) still need manual upgrade checks.
 > See [the native hook contract](../adapters/harnesses/codex.md#deterministic-guard-rules) and [OpenAI’s hook documentation](https://learn.chatgpt.com/docs/hooks).
 

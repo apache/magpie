@@ -132,16 +132,19 @@ codex plugin list
 ```
 
 Check for `magpie-setup` and `magpie-vetted-ops` even though the marketplace marks both as `INSTALLED_BY_DEFAULT`.
-For the quick start, you also need `magpie-utilities`, an opt-in plugin that provides `list-skills`.
+Also install `magpie-security-tools` for the framework scripts that `magpie-setup` uses and `magpie-utilities` for the quick start’s `list-skills` command.
 Run only the commands for plugins missing from the installed list.
 
 ```bash
 codex plugin add magpie-setup@apache-magpie
 codex plugin add magpie-vetted-ops@apache-magpie
+codex plugin add magpie-security-tools@apache-magpie
 codex plugin add magpie-utilities@apache-magpie
 ```
 
 Run `codex plugin list` again or open `/plugins` in Codex to confirm the plugins are installed.
+In Codex, open `/hooks`, review and trust the `SessionStart` hook from `magpie-security-tools`, then start a new session.
+The hook uses `~/.local/bin/magpie-python` to create the framework copy that the `status` skill needs.
 
 `magpie-agent-guard` is available as an optional install in [Magpie's Codex marketplace](../../.agents/plugins/marketplace.json).
 See the Codex harness guide for [hook setup](../adapters/harnesses/codex.md#install) and [verification](../adapters/harnesses/codex.md#verify).
