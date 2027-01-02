@@ -256,6 +256,28 @@ twice — [PRINCIPLES §14](../../PRINCIPLES.md#14-one-easy-install-that-upgrade
 > `git config --global core.symlinks true` + Developer Mode. macOS and Linux
 > are unaffected either way.
 
+**Build a local AP1 convenience ZIP.** To prepare a ZIP for testing distribution, run from the verified, extracted source release
+(or a clean checkout of its tag), using the recorded source epoch:
+
+```bash
+magpie-python tools/dev/package-family-plugins.py \
+  --epoch "$SOURCE_DATE_EPOCH" -o /tmp/apache-magpie-ap1-families.zip
+uv run --project tools/reproducible-archive repro-archive check \
+  /tmp/apache-magpie-ap1-families.zip --epoch "$SOURCE_DATE_EPOCH"
+```
+
+The helper materialises into a fresh temporary directory and packs it using
+the reproducible archive writer, including the source `LICENSE` and `NOTICE`.
+It refuses to overwrite an existing output or to write within the source tree.
+The ZIP has an `apache-magpie-<version>-ap1-families/` top-level directory,
+with the version taken from `pyproject.toml`.
+The extracted top-level directory includes the generated local Codex catalogue
+described above; its relative paths and setup-only default policy are unchanged.
+The ZIP itself is not a marketplace or an install URL.
+This is a local convenience build, not the signed source release.
+It neither changes the release vote nor publishes anything; distribution and
+live AP1 client installation remain tracked in [#1087](https://github.com/apache/magpie/issues/1087).
+
 ## Skill names differ by install method
 
 The **same skill** is invoked by a **different name** depending on how you
