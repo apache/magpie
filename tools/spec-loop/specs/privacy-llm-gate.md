@@ -41,9 +41,12 @@ artefact for leakage before emission.
   The `checker` package also exports `check_endpoint(endpoint)`, the
   runtime counterpart for a tool that makes its own outbound LLM call
   (first consumer: [`tools/typed-decision/`](adapters.md), #1402).
-  It rejects a non-HTTP(S) URL, a fragment, or userinfo; approves
-  `localhost` and `*.apache.org` minus the carve-outs; and otherwise
-  requires an opt-in entry in `privacy-llm.md` whose host matches exactly
+  It rejects a non-HTTP(S) URL, a fragment, userinfo, and a malformed
+  authority (a bad host, a bad or out-of-range port, whitespace or
+  control characters, or a percent-encoded or backslash authority);
+  approves `localhost` and `*.apache.org` minus the carve-outs; and
+  otherwise requires an opt-in entry in `privacy-llm.md` whose host
+  matches exactly
   (or, for a name-only entry, the provider's default endpoint plus a
   whole-word name match) with a data-residency contract and a
   non-placeholder `Approved-by`; a placeholder is refused with a message
@@ -54,12 +57,17 @@ artefact for leakage before emission.
   an opt-in whose name carries a URL or a leading hostname matches only a
   configured-stack bullet whose URL has that exact host, and never a bullet
   without a URL;
-  an opt-in naming no host still matches by name (or its short name) in the
-  bullet's text.
+  an opt-in naming no host still matches by whole word (or its short name) in
+  the bullet's text with the bullet's URLs removed, so a short opt-in name
+  cannot match inside a URL;
+  an opt-in whose URL fails the same validation never degrades to that
+  name-only match.
   The default "Claude Code" rule approves only a bullet without a URL, so a
   Claude Code bullet that names a third-party gateway URL needs its own opt-in.
   Every line of the configured-stack section counts: any Markdown list marker makes an entry,
-  each URL of an entry is checked, and a line that is no list entry is not approved.
+  each URL of an entry is checked — a URL of any scheme, so a non-HTTP(S)
+  endpoint is rejected rather than left unchecked — and a line that is no
+  list entry is not approved.
 - `tools/privacy-llm/models.md` — the approved-model registry and its
   carve-outs.
 - `tools/privacy-llm/redactor/` — the PII redactor (name→`N-<hash>`,
