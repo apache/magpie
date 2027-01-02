@@ -321,9 +321,28 @@ _mend() {
         if [[ -L ./$name || ( $name == owners && -e ./$name && ! -d ./$name ) ]]; then
             rm -f "./$name" 2>/dev/null
         elif [[ -d ./$name && -O ./$name && ! ( -r ./$name && -w ./$name && -x ./$name ) ]]; then
-            _put_away "$name"
+            _put_away "$name" || {
+                [[ $PLATFORM == Darwin ]] && _swap_folder "$name"
+            }
         fi
     done
+}
+
+# Darwin can refuse to rename a directory we cannot write, even within
+# the same parent. Exchange it with a fresh directory instead. Never chmod
+# the old name: it may already refer to something else.
+_swap_folder() {
+    local away="$1.released.$$.$RANDOM"
+    /usr/bin/python3 -IS -c '
+import ctypes, os, sys
+name, away = map(os.fsencode, sys.argv[1:])
+swap = ctypes.CDLL(None).renamex_np
+RENAME_SWAP = 0x00000002
+os.mkdir(away, 0o700)
+if swap(name, away, RENAME_SWAP) != 0:
+    os.rmdir(away)
+    sys.exit(1)
+' "./$1" "./$away" 2>/dev/null && _discard "$away"
 }
 
 # Make folder $1 of the state folder unless it is there.
