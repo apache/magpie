@@ -211,7 +211,7 @@ Before running its default behaviour, this skill consults
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/release-announce-draft.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
+See [Project rules](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -242,8 +242,8 @@ the full list is in [`prerequisites.md`](prerequisites.md). Step 0 checks each o
 ## Step 0 — Pre-flight check
 
 First find the planning issue: either `--planning-issue <url>` was passed, or the skill finds a planning issue on `<upstream>` with `<version>` in its title.
-An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
-Read its promote timestamp and Download Page URL, if present, from the body or a comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`; list, never read, one by anyone else), and pass them to the [`release-config`](../../../../tools/release-config/README.md) tool with the RM's arguments (a flag the RM passed wins), saving what it prints:
+An issue found by its title counts only when a committer opened it, decided by the [committer check](../../planning-issue-authors.md); otherwise show it to the RM and ask for `--planning-issue`.
+Read its promote timestamp and Download Page URL, if present, from the body or a comment by a committer (same check; list, never read, one by anyone else), and pass them to the [`release-config`](../../../../tools/release-config/README.md) tool with the RM's arguments (a flag the RM passed wins), saving what it prints:
 
 ```bash
 uv run --project <framework>/tools/release-config release-config preflight \

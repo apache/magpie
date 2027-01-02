@@ -112,8 +112,10 @@ upstream_labels = [
 close_reasons = ["completed", "not planned"]
 labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced", "invalid", "defense-in-depth", "wontfix", "info-only"]
 pmcs = ["magpie"]
-# Release milestones the backport sync may list and set (pr-list-milestone, pr-set-milestone).
-milestones_patterns = ['\d+\.\d+\.\d+']
+# Release milestones: `X.Y.Z` on upstream, which the backport sync may list and set
+# (pr-list-milestone, pr-set-milestone), and `Magpie-X.Y.Z` on the security tracker
+# (issue-set-milestone, milestone-create).
+milestones_patterns = ['\d+\.\d+\.\d+', 'Magpie-\d+\.\d+\.\d+']
 # The security board (`tracker_project_board_url` in project.md); the ids are the
 # ones in project.md, "GitHub project board".
 board_project_id = "PVT_kwDNuP_OAakC_A"
@@ -186,7 +188,56 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
     "git-merge-upstream",
     "git-push-pr-head",
 ]
-
+# repo-hardening-audit reads the repository's settings. Its only write is the
+# ASF allowlist comment, which runs through `vetted-op` and asks every time.
+"repo-hardening-audit" = [
+    "ruleset-list", "ruleset-get", "branch-protection-get",
+    "environment-list", "environment-get", "environment-branch-policies",
+    "secret-names", "environment-secret-names",
+    "variable-names", "environment-variable-names",
+    "actions-permissions", "actions-selected-actions",
+    "actions-workflow-permissions", "actions-fork-pr-approval",
+    "repo-settings", "immutable-releases", "dependabot-alerts-status",
+    "repo-viewer-permissions", "run-list", "repo-tree", "repo-file-text",
+    "branch-heads", "asf-allowlist", "asf-allowlist-issues",
+    "asf-allowlist-report",
+]
+# repo-hardening-apply makes the changes the maintainer confirms: writes that
+# only add or tighten protection, then one pull request for the file changes.
+"repo-hardening-apply" = [
+    "ruleset-create",
+    "environment-branch-policy-add",
+    "repo-set-pr-option",
+    "actions-restrict-workflow-permissions",
+    "repo-enable-security-feature",
+    "ruleset-get",
+    "environment-get",
+    "environment-branch-policies",
+    "actions-workflow-permissions",
+    "repo-settings",
+    "dependabot-alerts-status",
+    "repo-viewer-permissions",
+    "asf-allowlist",
+    "asf-allowlist-issues",
+    "git-fetch",
+    "git-worktree-add",
+    "git-worktree-sync",
+    "git-worktree-remove",
+    "git-worktree-remove-batch",
+    "git-rebase",
+    "git-cherry-pick",
+    "git-switch",
+    "git-switch-create",
+    "git-stage",
+    "git-commit",
+    "git-push-branch",
+    "git-pr-create",
+    "git-delete-fork-branch",
+]
+# setup reads what the viewer may do in the repository.
+"setup" = [
+    "repo-viewer-permissions",
+]
 # pr-management-triage reads a whole sweep through `vetted-op-read --save`,
 # so the pages land in the workspace for `pr-management triage classify`
 # rather than in the agent's context. Confirmed PR label additions use
@@ -402,6 +453,8 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
     "repo-issue-comments",
     "team-members",
     "repo-issue-comment",
+    "repo-issue-view",
+    "pr-view",
 ]
 
 # The other skills that publish a change through vetted-op-git (each skill's
@@ -557,6 +610,8 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
     "issue-view",
     "rollup-append",
     "rollup-fold",
+    "issue-add-label",
+    "issue-close",
 ]
 "security-issue-fix" = [
     "body-field-get",
@@ -610,6 +665,7 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
     "repo-file-text",
     "repo-pr-search",
     "rollup-append",
+    "issue-comments",
 ]
 "security-issue-import-from-md" = [
     "issue-comment",
@@ -635,6 +691,8 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
     "wiki-page-put",
     "wiki-page-get",
     "wiki-page-list",
+    "repo-issue-search",
+    "repo-issue-view",
 ]
 "security-issue-invalidate" = [
     "advisory-comment",

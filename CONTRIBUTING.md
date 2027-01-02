@@ -251,7 +251,7 @@ is loaded only after the decision.
 | Pull requests (`pr-management-*`) | `pr-management-triage`, `pr-management-code-review`, `pr-management-thread-mentor`, `pr-management-merge-candidates`, `pr-management-shepherd`, `pr-management-stack-review`, `pr-management-stats`, `pr-stale-sweep`, `pre-first-pr-check`, `reviewer-routing` | Maintainer-side PR queue management, review, and contributor mentoring. See [`docs/pr-management/`](docs/pr-management/README.md). |
 | Mentoring (`magpie-mentoring`) | `mentoring-welcome`, `newcomer-issue-explainer`, `good-first-issue-author`, `good-first-issue-sweep`, `newcomer-pr-discovery` | Welcome contributors, explain issues, prepare newcomer tasks, and discover study-worthy PRs. See [`docs/mentoring/`](docs/mentoring/README.md). |
 | Issues (`issue-*`) | `issue-*` | Issue triage, reproduction, fix drafting, reassessment, and backlog reporting. See [`docs/issue-management/`](docs/issue-management/README.md). |
-| Project rules and setup (`setup-*`) | `setup`, `setup-isolated-setup-install`, `setup-isolated-setup-verify`, `setup-isolated-setup-update`, `setup-isolated-setup-doctor`, `setup-override-upstream`, `setup-privacy-llm`, `setup-shared-config-sync`, `setup-status`, `setup-upgrade`, `setup-upstream-fix`, `setup-welcome-guide` | Framework adoption, agent isolation, project rules, and shared-config sync. See [`docs/setup/`](docs/setup/README.md). |
+| Project rules and setup (`setup-*`) | `setup`, `setup-detect-harness`, `setup-isolated-setup-install`, `setup-isolated-setup-verify`, `setup-isolated-setup-update`, `setup-isolated-setup-doctor`, `setup-override-upstream`, `setup-privacy-llm`, `setup-shared-config-sync`, `setup-status`, `setup-upgrade`, `setup-upstream-fix`, `setup-welcome-guide` | Framework adoption, agent isolation, project rules, and shared-config sync. See [`docs/setup/`](docs/setup/README.md). |
 | Repository health (`repo-health-*`) | Audits and `audit-finding-fix` | Audits and fixes for dependency, workflow, license, runner, and test-maintenance findings. See [`docs/repo-health/`](docs/repo-health/README.md). |
 | Local code review (`pairing-*`) | `pairing-self-review`, `pairing-multi-agent-review` | Developer-side self-review and multi-agent review before opening a pull request. See [`docs/pairing/`](docs/pairing/README.md). |
 | Committer readiness and onboarding (`contributor-growth-*`) | `contributor-*`, `committer-onboarding`, `onboarding-concierge` | Readiness signals, nomination support, and onboarding. ASF-specific. See [`docs/contributor-growth/`](docs/contributor-growth/README.md). |
@@ -382,7 +382,7 @@ authoritative agent harness matrix. The current state per harness:
 | Goose (CLI `goose`) | Experimental agent harness: one per-user plugin install adds the skills and a `PreToolUse` guard hook, and `agent-iso goose` runs the whole Goose process in sandbox-runtime, in approve mode — see the [harness guide](docs/adapters/harnesses/goose.md) | [#319](https://github.com/apache/magpie/issues/319) |
 | Amazon Q Developer CLI | Not yet ported | [#320](https://github.com/apache/magpie/issues/320) |
 | JetBrains Junie (CLI + IDE plugin) | Reads `.agents/skills/` and `AGENTS.md` natively; `PreToolUse` action guard (hooks are Early Access) — see the [harness guide](docs/adapters/harnesses/junie.md) | [#321](https://github.com/apache/magpie/issues/321) |
-| OpenHands | Not yet ported | [#322](https://github.com/apache/magpie/issues/322) |
+| OpenHands | Guide only: skills load through the family plugins, not `.agents/skills/`; no action guard, isolation profile or runner yet — see the [harness guide](docs/adapters/harnesses/openhands.md) | [#322](https://github.com/apache/magpie/issues/322) |
 | Pi (CLI `pi`) | Experimental agent harness: native skills, and one per-user package install that adds an action guard, permission rules and an OS sandbox for bash, which Pi itself lacks — see the [harness guide](docs/adapters/harnesses/pi.md) | — |
 
 The table lists **harnesses** — the agent that reads the skills — not the
@@ -857,7 +857,7 @@ The hook set:
 
 Separate GitHub workflows:
 
-- **Choosing the CI runner.** prek and pytest run on `ubuntu-latest`.
+- **Choosing the CI runner.** prek and pytest run on `ubuntu-26.04`.
   A maintainer can label a pull request `ci-runner:<label>` to run them on another GitHub-hosted runner that `ci.yml` lists,
   such as `ci-runner:ubuntu-slim`, `ci-runner:ubuntu-24.04` or `ci-runner:ubuntu-24.04-arm`.
   The label applies from the next push, since labelling a pull request starts no run.
@@ -865,7 +865,7 @@ Separate GitHub workflows:
   The first job, "Determine build params", runs on the same runner.
   `ci-runner:no-slim` keeps every job of the run off `ubuntu-slim`:
   it overrides `ci-runner:ubuntu-slim`,
-  and moves the packaged-tools check and the CodeQL Actions analysis to `ubuntu-latest`, where `ci-ok` always runs.
+  and moves the packaged-tools check and the CodeQL Actions analysis to `ubuntu-26.04`, where `ci-ok` always runs.
 
 - **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
   (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
@@ -1127,6 +1127,7 @@ integration branch and a `vX-Y-stable` release branch (see
    in one sync PR, one `git cherry-pick -x` commit per change, and a committer fast-forwards the branch to its head once CI is green.
    Run it periodically and always before a release, as `release-prepare prep` starts with one.
    A fast-forward, not a button merge, keeps each pick traceable to its PR on `main`.
+   The `fast-forward-only` status stays pending on a sync PR, and on a promotion PR, to say so: never merge either with the button.
 4. For a change that cannot wait for the next sync, apply the `backport-to-vX-Y-test` label (for example `backport-to-v0-9-test`) and note the reason on the PR.
    When the PR merges to `main`,
    [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash

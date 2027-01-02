@@ -294,7 +294,7 @@ def test_an_unknown_skill_in_the_turn_allows(skills, tmp_path):
 
 
 def test_a_skill_is_known_by_its_magpie_link_name(skills, tmp_path):
-    # Snapshot and self-adoption installs expose skills as .claude/skills/magpie-<link>.
+    # Snapshot and self-adoption installs expose skills as .agents/skills/magpie-<link>.
     t = write(tmp_path / "s.jsonl", skill_call("magpie-security-issue-sync"))
     assert check(t, "security-issue-sync") is None
     assert check(t, "security-cve-allocate")

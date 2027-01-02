@@ -2152,6 +2152,36 @@ def test_a_repository_borrowing_objects_through_alternates_is_refused(
     assert not _git(Path(policy.push_url("me/project")), "for-each-ref")
 
 
+def test_an_empty_alternates_file_names_no_store_and_is_accepted(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """The Linux sandbox leaves an empty file where it protected a missing path."""
+    (repo / ".git" / "objects" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "objects" / "info" / "alternates").write_text("")
+    _git(repo, "branch", "topic")
+    _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert _git(Path(policy.push_url("me/project")), "for-each-ref")
+
+
+@pytest.mark.parametrize("kind", ["newline", "symlink"])
+def test_an_alternates_file_that_is_not_plainly_empty_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, kind: str
+) -> None:
+    """Only an empty regular file is exempt: a link's target can be filled in later."""
+    (repo / ".git" / "objects" / "info").mkdir(exist_ok=True)
+    alternates = repo / ".git" / "objects" / "info" / "alternates"
+    if kind == "newline":
+        alternates.write_text("\n")
+    else:
+        empty = tmp_path / "empty"
+        empty.write_text("")
+        alternates.symlink_to(empty)
+    _git(repo, "branch", "topic")
+    with pytest.raises(GitRefused, match="alternates"):
+        _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert not _git(Path(policy.push_url("me/project")), "for-each-ref")
+
+
 def _object_store_with_a_blob(tmp_path: Path) -> tuple[Path, str]:
     """Another repository's object store, holding a blob this checkout does not have."""
     other = Path(os.path.realpath(tmp_path)) / "other"
@@ -2900,6 +2930,42 @@ def test_fast_forward_pr_refuses_a_status_without_a_check_run(
     forge.runs = _other_runs(forge, "lint")
     ffgit.gh_runner = forge
     with pytest.raises(GitRefused, match="missing: lint"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize("state", ["pending", "success", None])
+def test_fast_forward_pr_lands_past_the_status_that_blocks_the_merge_button(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, state: str | None
+) -> None:
+    """`fast-forward-only` asks for this very operation, so it never holds it."""
+    forge, _, expected = _backport_pr(ffpolicy, repo)
+    forge.required.append((git_ops.FAST_FORWARD_ONLY, None))
+    if state:
+        forge.statuses.append(
+            {
+                "id": 5,
+                "context": git_ops.FAST_FORWARD_ONLY,
+                "state": state,
+                "updated_at": "2026-12-28T10:00:00Z",
+            }
+        )
+    ffgit.gh_runner = forge
+    _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+
+
+def test_fast_forward_pr_still_needs_the_other_checks_beside_that_status(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.required.append((git_ops.FAST_FORWARD_ONLY, None))
+    forge.runs = [*_other_runs(forge, "tests"), _run(1, "tests", "completed", "failure")]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="failure: tests"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    forge.required = [(git_ops.FAST_FORWARD_ONLY, None)]
+    with pytest.raises(GitRefused, match="no required checks"):
         _fast_forward(ffgit, ffpolicy, repo, expected)
     assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
 

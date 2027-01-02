@@ -69,7 +69,9 @@
 # Exit code: 0 iff the check succeeded on every applicable
 # member; 1 otherwise. The script does NOT short-circuit on the
 # first failure — every member runs so the operator sees all
-# failures in one pass.
+# failures in one pass. ruff and ty first run a quick pass over all
+# members at once; only the members it reports are then run one by one,
+# which is where the output and the verdict come from.
 
 set -uo pipefail
 
@@ -269,8 +271,52 @@ run_member() {
   fi
 }
 
-failed=()
 applicable=${applicable//$'\r'/}
+
+# How many members to check at once: the cores, at most 8.
+JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+case $JOBS in '' | *[!0-9]*) JOBS=2 ;; esac
+[ "$JOBS" -ge 1 ] || JOBS=1
+[ "$JOBS" -le 8 ] || JOBS=8
+
+# The quick pass: print the members that did not pass, one per line, and
+# nothing else. Most runs are clean, so most runs end here; the loop below
+# then checks the named members one at a time, with their full output.
+#
+#   ruff → one process over every member: ruff reads the closest config of each
+#          file, so the result is the same and the start-up is paid once. It
+#          cannot say which member failed, so a failure names them all.
+#   ty   → one process per member (each has its own environment), JOBS at once.
+#
+# pytest has no quick pass: a second run would hide a flaky test.
+quick_pass() {
+  local member pid pids i=0
+  local -a members=()
+  if [[ "$CHECK_KEY" != "ty" ]]; then
+    # shellcheck disable=SC2086 # CHECK_CMD may be multi-token; members have no spaces
+    uv run $CHECK_CMD "$@" $applicable >/dev/null 2>&1 || printf '%s\n' "$applicable"
+    return 0
+  fi
+  # shellcheck disable=SC2206 # split on purpose: one member per word
+  members=($applicable)
+  while [ "$i" -lt "${#members[@]}" ]; do
+    pids=""
+    for member in "${members[@]:$i:$JOBS}"; do
+      run_member "$member" "$@" >/dev/null 2>&1 &
+      pids="$pids $!"
+    done
+    for pid in $pids; do
+      wait "$pid" || printf '%s\n' "${members[$i]}"
+      i=$((i + 1))
+    done
+  done
+}
+
+if [[ "$CHECK_KEY" != "pytest" ]]; then
+  applicable=$(quick_pass "$@")
+fi
+
+failed=()
 for member in $applicable; do
   name=$(basename "$member")
   status=0

@@ -18,6 +18,7 @@
 
 `apache/magpie` follows the [project security process](https://www.apache.org/security/).
 Please report suspected vulnerabilities privately to `security@apache.org`.
+The maintainers answer every report within 14 days.
 Do not open public issues or pull requests for security reports.
 
 ## Supported versions

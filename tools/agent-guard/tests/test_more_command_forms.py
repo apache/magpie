@@ -317,6 +317,251 @@ def test_a_heredoc_does_not_hide_the_lines_after_it(heredoc: str, unreadable: st
     assert g.dispatch(f"{heredoc}\necho hi >! f\necho done", str(tmp_path)) is None
 
 
+@pytest.mark.parametrize("body", ["$(case x in x) :;; esac)", "${x#'!'}"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "<<E {G}\n{body}\nE",
+        "0<<E {G}\n{body}\nE",
+        "3<<-E 4<<F {G}\n{body}\n\tE\n{body}\nF",
+        "{{fd}}<<E {G}\n{body}\nE",
+        ">log 2<<E>f {G}\n{body}\nE",
+        "true;0<<E {G}\n{body}\nE",
+        "true&&0<<E {G}\n{body}\nE",
+        "true|0<<E {G}\n{body}\nE",
+        "(0<<E {G}\n{body}\nE\n)",
+        "cat <(0<<E {G}\n{body}\nE\n)",
+        "echo `0<<E {G}\n{body}\nE\n`",
+        "X=1 0<<E {G}\n{body}\nE",
+        "git 0<<E {ARGS}\n{body}\nE",
+    ],
+)
+def test_a_heredoc_descriptor_is_not_read_as_the_command(line: str, body: str, tmp_path: Path) -> None:
+    """A body the lexer does not read: the line is read again without its
+    heredocs, and a descriptor goes with its operator."""
+    text = line.format(G=G, ARGS=ARGS, body=body)
+    assert g.dispatch(text, str(tmp_path)) is not None, text
+
+
+@pytest.mark.parametrize(
+    ("line", "rest"),
+    [
+        ("3<<E cat", "  cat"),
+        ("cat 3<<E 4<<F", "cat    "),
+        ("cat<<E", "cat "),
+        # not descriptors: part of a longer word, quoted, or a target
+        ("echo a3<<E", "echo a3 "),
+        ("echo '3'<<E", "echo '3' "),
+        ("echo \\ 3<<E", "echo \\ 3 "),
+        ("echo >&3<<E", "echo >&3 "),
+    ],
+)
+def test_only_a_descriptor_goes_with_the_heredoc_operator(line: str, rest: str) -> None:
+    opened = g._heredocs_opened(line, None)
+    assert opened is not None
+    assert opened[2] == rest
+
+
+# Words in front of an operator that only some shells take as its descriptor
+# (zsh: one digit; bash 3.2: no `{fd}`), and a digit that is none in any.
+NOT_EVERYWHERE = ["10", "{fd}", "\u0663"]
+
+
+@pytest.mark.parametrize("body", ["x", "$(case x in x) :;; esac)"])
+@pytest.mark.parametrize("word", NOT_EVERYWHERE)
+@pytest.mark.parametrize("wrapper", ["", "nice -n", "timeout", "timeout -s KILL", "env -u", "sudo -u"])
+def test_a_word_only_some_shells_take_as_a_heredoc_descriptor(
+    wrapper: str, word: str, body: str, tmp_path: Path
+) -> None:
+    line = f"{wrapper} {word}<<E {G}\n{body}\nE".lstrip()
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize("word", NOT_EVERYWHERE)
+def test_a_heredoc_with_such_a_word_is_not_taken_out(word: str) -> None:
+    assert g._heredocs_opened(f"cat {word}<<E", None) is None
+    command = f"cat {word}<<E\nx\nE"
+    assert g._strip_heredoc_bodies(command) == command
+
+
+@pytest.mark.parametrize("redirection", ["10>f", "{fd}>f", "10<f", "10<<<w", "10>&2", "2\\\n>f"])
+@pytest.mark.parametrize("wrapper", ["timeout", "timeout -v", "chrt", "taskset", "flock"])
+def test_a_descriptor_in_front_of_an_operand(wrapper: str, redirection: str, tmp_path: Path) -> None:
+    """zsh runs `timeout 10>f git …` as `timeout 10 git …`."""
+    line = f"{wrapper} {redirection} {G}"
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"mise exec --command '>/dev/null {G}'",
+        f"mise exec --command '>/dev/null {G}' git status",
+        f"uv run --a sh --b '>' --c env --d bash -c '{G}'",
+        f"direnv exec '>' {G}",
+        f"uv run --env-file '>' {G}",
+        f"uv run --env-file '>x' {G}",
+        f"uv run --env-file '>' > f {G}",
+    ],
+)
+def test_a_quoted_argument_of_a_runner_that_looks_like_a_redirection(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "uv run -v aws 2>/tmp/git s3 rm s3://bucket --recursive",
+        "uv run -v aws > /tmp/git s3 ls",
+        f"echo '{G}' | uv run -v bash 2>/tmp/git",
+        f"uv run -q > /tmp/git timeout 5 git 2>/tmp/f {G.removeprefix('git ')}",
+        f"uv run -q > /tmp/git bash <<< '{G}'",
+        f"echo '{G}' | uv run -q > /tmp/git bash 2>/tmp/f",
+        f"uv run -v bash 2>/tmp/git --rcfile '>' -c '{G}'",
+        f"uv run --env-file git bash 2>f --rcfile '>' -c '{G}'",
+        *(
+            f"{start} {word} {rest}"
+            for start, rest in (
+                ("uv run", G),
+                ("timeout 5 uv run", G),
+                ("bash", f"-c '{G}'"),
+                ("uv run bash", f"-c '{G}'"),
+            )
+            for word in ("<->x", "<1-9>x", "2<->x", "<<<''", '<<<""', "10>f")
+        ),
+    ],
+)
+def test_a_redirection_to_a_file_named_like_a_command(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"find . uv run '>f' {G} -exec uv run >f {G} \\;",
+        f"echo '{G}' | find uv run '>f' bash . -maxdepth 0 -exec uv run >f bash \\;",
+        f"find . bash '2>f' -c x -exec bash 2>f -c '{G}' \\;",
+    ],
+)
+def test_the_words_find_starts_stand_on_its_line_with_other_quoting(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+def test_a_redirection_in_what_find_starts_stays_allowed(tmp_path: Path) -> None:
+    line = "find . -name '*.py' -exec grep -l x {} 2>/dev/null \\;"
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize("redirection", [">f", "> f", "2>f", "{fd}>f", "2>&1", "<f"])
+@pytest.mark.parametrize("script", [G, f">f {G}"])
+@pytest.mark.parametrize(
+    "form",
+    [
+        "bash {r} -c '{s}'",
+        "bash -c {r} '{s}'",
+        "timeout 5 bash {r} -c '{s}'",
+        "uv run bash {r} -c '{s}'",
+        "uv run {r} bash -c '{s}'",
+        "trap {r} '{s}' EXIT",
+        "su {r} -c '{s}'",
+        "su -c {r} '{s}'",
+    ],
+)
+def test_a_redirection_before_the_string_a_shell_runs(
+    form: str, script: str, redirection: str, tmp_path: Path
+) -> None:
+    line = form.format(r=redirection, s=script)
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize("launcher", ["flock 2>f /tmp/l", "flock 2> f /tmp/l", "flock '2>f'", "flock 10>f"])
+@pytest.mark.parametrize("command", ["aws s3 ls", "bash", "make test"])
+def test_a_launcher_whose_operand_is_unclear(launcher: str, command: str, tmp_path: Path) -> None:
+    """Refused whatever it starts: the words do not say which one is the command."""
+    line = f"echo '{G}' | {launcher} {command}"
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+    assert g.dispatch(f"{launcher} {command}", str(tmp_path)) is not None
+
+
+@pytest.mark.parametrize("line", ["nice -n <<E 5 {G}\nx\nE", "timeout -s <<-E KILL 5 {G}\nx\nE"])
+def test_a_heredoc_in_front_of_an_option_value(line: str, tmp_path: Path) -> None:
+    text = line.format(G=G)
+    assert g.dispatch(text, str(tmp_path)) is not None, text
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "exec {fd}<<E\nx\nE",
+        "cat 10<<E\nx\nE",
+        "flock /tmp/l make test 2>f",
+        "bash 2>f -c 'make test'",
+        "uv run -v pytest > /tmp/git",
+        "uv run pytest -k '<->'",
+        "bash -c 'make test' <<< x",
+        "uv run pytest 2>&1 > /tmp/log",
+        "bash -c 2>f '>f git status'",
+        "uv run bash 2>f -c 'git status'",
+        "bash 2>f script.sh",
+        "uv run --env-file '>' pytest",
+        "timeout >f 5 git status",
+        "timeout 5 2>f git status",
+        "timeout 5 git status 2>f",
+    ],
+)
+def test_such_words_stay_allowed_where_nothing_is_hidden(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize("unreadable", ["echo hi >! f", "echo $'\\c'"])
+@pytest.mark.parametrize(
+    "heredoc",
+    [
+        "bash <<'E'\n{body}\nE",
+        "sh -s <<-'E'\n\t{body}\n\tE",
+        "cat <<'E' | bash\n{body}\nE",
+        ". /dev/stdin <<'E'\n{body}\nE",
+        "{{ bash; }} <<'E'\n{body}\nE",
+        "tee >(bash) <<'E'\n{body}\nE",
+        "env bash <<'E'\n{body}\nE",
+        "/bin/b'as'h <<'E'\n{body}\nE",
+        "cat <<'E' <<'F' | bash\nx\nE\n{body}\nF",
+    ],
+)
+def test_a_heredoc_a_shell_reads_is_not_dropped(heredoc: str, unreadable: str, tmp_path: Path) -> None:
+    """When the line is read again without its heredocs, a body a shell runs
+    still counts: an expansion in it may build any command."""
+    for line in ("{0}\n{1}", "{1}\n{0}"):
+        built = line.format(heredoc.format(body=BUILT), unreadable)
+        assert g.dispatch(built, str(tmp_path)) is not None, built
+        plain = line.format(heredoc.format(body="echo done"), unreadable)
+        # `$`, `(` or `{` left on a line that cannot be read is refused on its own
+        if not set("$({") & set(unreadable + heredoc.replace("{{", "(").replace("{body}", "")):
+            assert g.dispatch(plain, str(tmp_path)) is None, plain
+
+
+@pytest.mark.parametrize("end", ["", "echo \"it's\n"])
+@pytest.mark.parametrize("runner", ["", "env ", "uv run ", "poetry run ", "xargs -n1 "])
+def test_a_shell_a_runner_starts_reads_its_heredoc(runner: str, end: str, tmp_path: Path) -> None:
+    shell = "bash -c" if "xargs" in runner else "bash"
+    line = f"{runner}{shell} <<'E'\n{{}}\n{end}E"
+    assert g.dispatch(line.format(BUILT), str(tmp_path)) is not None
+    if not end:
+        assert g.dispatch(line.format("echo done"), str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    "heredoc",
+    [
+        "cat > n.txt <<'E'\n$x `y` don't\nE",
+        "python3 - <<'E'\nprint('${x}')\nE",
+        "cat <<'E' | sort > bash.txt\n$x\nE",
+    ],
+)
+def test_an_expansion_in_a_heredoc_no_shell_reads_is_text(heredoc: str, tmp_path: Path) -> None:
+    assert g.dispatch(f"{heredoc}\necho hi >! f", str(tmp_path)) is None
+
+
 def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
@@ -411,3 +656,77 @@ def test_a_gh_alias_is_found(
 def test_the_text_after_an_escaped_quote_is_read(words: list[str], printed: list[str]) -> None:
     lines = (g._printed(words) or "").split("\n")
     assert [line.removeprefix("-e ") for line in lines][-len(printed) :] == printed
+
+
+@pytest.mark.parametrize(
+    "value", ["git", "packages/git", "gh", "find", "x/script", "jobs", "su", "sh", "env", "fd"]
+)
+@pytest.mark.parametrize(
+    "runner",
+    [
+        "pnpm -C {value} exec",
+        "pnpm --filter {value} exec",
+        "pnpm --filter {value}",
+        "pnpm --filter lefthook -C {value} exec",
+        "yarn --cwd {value} run",
+        "bun --cwd {value} x",
+        "uv run --directory {value}",
+        "uv run --project {value} --with {value}",
+        "uv --directory {value} run",
+        "poetry run -C {value}",
+        "hatch run -e {value}",
+    ],
+)
+def test_an_option_value_named_like_a_command(runner: str, value: str, tmp_path: Path) -> None:
+    """The runner's options are not known, so both readings are checked."""
+    line = f"{runner.format(value=value)} {G}"
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "pnpm -C packages/git exec git status",
+        "pnpm --filter find test",
+        "uv run --project tools/script git status",
+        "uv run --directory jobs pytest -k git",
+        "uv run -q env git status",
+        "uv run -q git -C x status",
+    ],
+)
+def test_an_option_value_named_like_a_command_hides_nothing(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize("redirection", [">f", "> f", "2>f", "10>f", "<<<w", "<<E", "3<<-E", "&>f"])
+@pytest.mark.parametrize(
+    "runner",
+    [
+        "uv run {r}",
+        "uv {r} run",
+        "uv run --directory {r} jobs",
+        "uv run --directory git {r}",
+        "uv run --with x -- {r}",
+        "pnpm --filter x {r} exec",
+        "pnpm {r}",
+        "bun --cwd env x {r}",
+        "mise exec -- {r}",
+        "direnv exec . {r}",
+    ],
+)
+def test_a_redirection_between_a_runner_and_its_command(
+    runner: str, redirection: str, tmp_path: Path
+) -> None:
+    body = "\nx\nE" if redirection.endswith("E") else ""
+    line = f"{runner.format(r=redirection)} {G}{body}"
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+def test_a_quoted_argument_like_a_redirection_stays_behind_a_runner() -> None:
+    (segment,) = g.split_segments("uv run >f git commit -m '>x' --no-verify")
+    assert segment.argv == ["git", "commit", "-m", ">x", "--no-verify"]
+
+
+def test_a_runner_with_too_many_readings_is_refused(tmp_path: Path) -> None:
+    line = "uv run " + "--with jobs " * 200 + "git status"
+    assert g.dispatch(line, str(tmp_path)) is not None

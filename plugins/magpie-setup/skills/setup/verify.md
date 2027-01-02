@@ -172,7 +172,7 @@ directory or doc updates — surface every check).
 
 `<snapshot-dir>/` exists (as a directory or a symlink that
 resolves to one) and contains the expected top-level files
-(`README.md`, `AGENTS.md`, `.claude/skills/`, `tools/`).
+(`README.md`, `AGENTS.md`, `plugins/`, `tools/`).
 
 - ✗ if missing **and we are in the main checkout** (`git
   rev-parse --git-dir` equals `git rev-parse --git-common-dir`)

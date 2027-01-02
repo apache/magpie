@@ -210,7 +210,7 @@ the operator knows is safe to overlap. Details in
 
 Not every contribution comes through the loop — people land new skills and
 tools the normal way. When that happens the specs fall behind the code.
-The **update** beat is the fix: it inventories `.claude/skills/`,
+The **update** beat inventories the skills under `plugins/magpie-<family>/skills/`,
 `tools/`, and `docs/modes.md`, diffs that against the specs, and back-fills
 or corrects the specs (a `proposed` area that now has a shipped skill
 becomes `experimental`; a drifted *Where it lives* is corrected; genuinely

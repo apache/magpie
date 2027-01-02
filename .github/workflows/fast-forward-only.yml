@@ -1,0 +1,120 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Keeps the merge button off the pull requests that must land by fast-forward.
+#
+# A backport sync PR (`backport-sync-*` onto `vX-Y-test`) and a promotion PR
+# (anything onto `vX-Y-stable`) are completed by fast-forwarding the branch to
+# the PR's head. The squash button would replace every picked commit with one.
+# So this posts a commit status, `fast-forward-only`, that stays `pending` on
+# those PRs and says why, and is `success` on every other PR to a release
+# branch. It holds the button once the rules of the release branches require
+# it (`.asf.yaml`). `git-fast-forward-pr` knows the name and lands past it.
+#
+# A committer can still override a required check on purpose ("merge without
+# waiting for requirements"): the fast-forward needs that same bypass.
+#
+# Privilege boundary, as in labeler.yml: the token here can post statuses, so
+# nothing from a pull request is checked out or run, and pull_request_target is
+# not used. `workflow_run` always runs this file from the default branch. The
+# only value taken from the event is the head SHA, checked to be 40 hex
+# characters. Branch names are only compared, never run.
+#
+# The hourly pass covers a pull request whose signal failed or was dropped. A
+# pull request a workflow opened starts no signal: `dispatch-pr-ci.yml` posts
+# the status for it.
+---
+name: "Fast-forward only"
+"on":
+  workflow_run:  # zizmor: ignore[dangerous-triggers] -- default-branch code, no PR input; see header
+    workflows: ["Labeler signal"]
+    types: [completed]
+  schedule:
+    - cron: "52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# One group per head, so the runs of one commit post in order.
+concurrency:
+  group: fast-forward-only-${{ github.event.workflow_run.head_sha || github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  status:
+    name: Post the fast-forward-only status
+    if: >-
+      github.repository == 'apache/magpie' &&
+      (github.event_name != 'workflow_run' ||
+       github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read  # list the open pull requests
+      statuses: write  # post the status
+    steps:
+      - name: Post the status on pull requests to the release branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          DOCS_URL: ${{ github.server_url }}/${{ github.repository }}/blob/main/CONTRIBUTING.md#release-branches-and-backports
+        run: |
+          set -euo pipefail
+          if [[ -n "$HEAD_SHA" && ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::unexpected head SHA"; exit 1
+          fi
+          # One line per head commit of an open PR to a release branch. A status
+          # belongs to the commit, so one PR that needs a fast-forward decides
+          # for every PR with the same head.
+          wanted=$(gh pr list --repo "$REPO" --state open --limit 1000 \
+            --json baseRefName,headRefName,headRefOid --jq '
+              [.[] | select(.baseRefName | test("^v[0-9]+-[0-9]+-(test|stable)$"))]
+              | group_by(.headRefOid)[]
+              | [.[0].headRefOid,
+                 (if any(.[]; (.baseRefName | endswith("-stable"))
+                              or (.headRefName | startswith("backport-sync-")))
+                  then "pending" else "success" end)]
+              | join(" ")')
+          if [[ -n "$HEAD_SHA" ]]; then
+            # No open PR to a release branch has this head: "none".
+            wanted=$(grep "^$HEAD_SHA " <<< "$wanted" || echo "$HEAD_SHA none")
+          fi
+          while read -r sha state; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+            # The newest status of each context comes first.
+            current=$(gh api "repos/$REPO/commits/$sha/statuses?per_page=100" \
+              --jq '[.[] | select(.context == "fast-forward-only")][0].state // ""' </dev/null)
+            case "$state" in
+              pending)
+                description="Do not squash-merge: a committer lands this PR with a fast-forward, which keeps its commits."
+                ;;
+              success)
+                description="This PR needs no fast-forward: squash-merge it as usual."
+                ;;
+              *)
+                # The PR landed or was closed: do not leave its commit unfinished.
+                [[ "$current" == pending ]] || continue
+                state=success
+                description="No open PR needs a fast-forward to this commit."
+                ;;
+            esac
+            [[ "$current" != "$state" ]] || continue
+            gh api "repos/$REPO/statuses/$sha" -f state="$state" -f context=fast-forward-only \
+              -f target_url="$DOCS_URL" -f description="$description" </dev/null >/dev/null
+            echo "$sha: $state" >> "$GITHUB_STEP_SUMMARY"
+          done <<< "$wanted"

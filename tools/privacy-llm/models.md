@@ -141,7 +141,8 @@ reporter's own identity intact) run this check at Step 0:
      - any model named in <project-config>/privacy-llm.md as
        "currently configured"
 3. For every entry in the stack, decide approved? per:
-     - Claude Code → ✓ default-approved
+     - Claude Code, with at most a note about Claude Code
+       itself → ✓ default-approved
      - Host in the apache.org carve-out list → ✗ (see below)
      - URL ending in .apache.org → ✓ default-approved
      - Hostname ∈ {localhost, 127.0.0.1, ::1} → ✓ default-approved

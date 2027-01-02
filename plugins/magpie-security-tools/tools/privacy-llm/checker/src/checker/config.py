@@ -63,7 +63,7 @@ class LLMEntry:
     """One row from the *Currently configured LLM stack* section.
 
     ``raw`` is the verbatim bullet text (post-`- ` strip) for use in
-    error messages. ``url`` is one http(s) URL of the bullet (a bullet
+    error messages. ``url`` is one URL of the bullet (a bullet
     with several gives one entry for each); for entries that
     only name a provider without a URL (e.g. ``Claude Code``) it is
     ``None``. ``readable`` is ``False`` for a line of the section that is
@@ -155,7 +155,8 @@ def _parse_llm_stack(section_lines: list[str]) -> list[LLMEntry]:
 
     Every Markdown list marker counts (``-``, ``*``, ``+``, ``1.``). An
     indented line below an entry continues it. Each further URL of an entry
-    becomes one more ``LLMEntry``, so every host is checked. Any other text
+    becomes one more ``LLMEntry``, so every host is checked. A heading without
+    a URL is skipped; a ``#`` does not comment an entry out. Any other text
     is kept as an unreadable entry: skipping it would approve a stack with
     an LLM nobody looked at.
     """
@@ -167,13 +168,14 @@ def _parse_llm_stack(section_lines: list[str]) -> list[LLMEntry]:
             continue
         m = re.match(r"\s*(?:[-*+]|\d+[.)])\s+(.+)$", line)
         text = m.group(1).strip() if m else line.strip()
-        if text.startswith("#"):
+        urls = _urls(text)
+        # A heading between the entries; one behind a list marker or with a URL is an entry.
+        if not m and not urls and re.match(r"#{1,6}(?:\s|$)", text):
             current = None
             continue
         # Skip the literal placeholder/example entry from the template.
         if _is_none_note(text):
             continue
-        urls = _urls(text)
         if m:
             current = text
             entries.extend(LLMEntry(raw=text, url=url) for url in urls or [None])
@@ -237,7 +239,7 @@ def _parse_opt_in(section_lines: list[str]) -> list[OptInEntry]:
 
 
 def _first_url(text: str) -> str | None:
-    """Return the first http(s) URL in ``text``, or ``None``.
+    """Return the first URL in ``text``, or ``None``.
 
     The regex is intentionally simple — adopter configs name URLs
     in clear unambiguous form. We do not try to extract URLs from
@@ -249,8 +251,8 @@ def _first_url(text: str) -> str | None:
 
 
 def _urls(text: str) -> list[str]:
-    """Every http(s) URL in ``text``, in order."""
-    return [url.rstrip(".,;:") for url in re.findall(r"https?://[^\s)>]+", text, re.IGNORECASE)]
+    """Every ``scheme://...`` URL in ``text``, in order."""
+    return [url.rstrip(".,;:") for url in re.findall(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s)>]+", text)]
 
 
 def parse_config(path: pathlib.Path) -> ParsedConfig:

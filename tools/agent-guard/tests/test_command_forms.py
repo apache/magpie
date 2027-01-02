@@ -312,6 +312,48 @@ def test_the_command_in_any_form_is_checked_or_refused(line: str, tmp_path: Path
 @pytest.mark.parametrize(
     "line",
     [
+        f"FIND . -name x -exec {G} \\;",
+        f"/usr/bin/Find . -exec sh -c '{G}' \\;",
+        f"GFind . -exec {G} \\;",
+        f"FD x -x {G}",
+        f"WATCH -n 5 '{G}'",
+        f"Script -q /dev/null {G}",
+        f"SU me -c '{G}'",
+        f"UV run {G}",
+        f"uv run NICE {G}",
+        f"Poetry run {G}",
+        f"PNPM exec {G}",
+        f"NPX -c '{G}'",
+        f"XARGS -n1 {G}",
+        f"Strace -f {G}",
+        f"SUDO {G}",
+        "echo git push | XARGS Nice",
+        "echo git push | xargs /usr/bin/ENV",
+        "echo git push | xargs UV run",
+    ],
+)
+def test_a_program_that_starts_the_command_is_known_in_any_letter_case(line: str, tmp_path: Path) -> None:
+    """macOS and Windows find `FIND` and `find` alike."""
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "FIND . -name '*.git' -exec rm {} \\;",
+        "UV run pytest -k git",
+        "WATCH -n 5 'git status'",
+        "echo a b | XARGS ls",
+        "Makefile git",
+    ],
+)
+def test_ordinary_lines_in_another_letter_case_pass(line: str, tmp_path: Path) -> None:
+    assert not g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
         "echo git push | tee log",
         "which git",
         "sudo apt-get install git",

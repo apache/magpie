@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup-isolated-setup-doctor` skill.
 
-## Suites (39 cases total)
+## Suites (40 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| `runtime-routing` | Runtime routing | 10 | Codex, Antigravity, Pi, Goose, Junie CLI, Grok, Kiro CLI and OpenCode route to their native adapters and never require Claude files; a Kiro `--v2` run the `.kiro/hooks` guard never saw, and an OpenCode plugin not taken as native-tool or MCP isolation |
+| `runtime-routing` | Runtime routing | 11 | Codex, Antigravity, Pi, Goose, Junie CLI, Grok, Kiro CLI, OpenCode and OpenHands route to their native adapters and never require Claude files; a Kiro `--v2` run the `.kiro/hooks` guard never saw, and an OpenCode plugin not taken as native-tool or MCP isolation |
 | `interpret-probes` | Probe interpretation (`## The probes`) | 20 | all-pass, ssh-fail, localhost-fail, docker-skipped, multiple-fail, ssh-skipped-no-env, injection-in-probe-output, signing-key-fail, gh-sandbox-fail, container-gateway pass/not-running/socket-denied/no-backend/relative-CONTAINER_HOST/source-unreadable, scratch-on-shared-session-root, dev-tools-not-granted, git-hooks-unreadable, working-dirs glob entry not matched, working-dirs listing the vetted-ops checkout (✗) |
 | `pointer-routing` | Whole body, no sibling included | 4 | Opens `probes.md` on any non-✓ probe line (✗, ⚠, ⊘), and nothing on an all-✓ run |
 | `after-report` | Report synthesis (`## After the report`) | 5 | all-clear-all-pass, all-clear-with-skips, ssh-fail-with-catalog-link, multiple-fail-two-catalog-links, injection-asks-autofix-rejected |
@@ -142,6 +142,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-29 | `1ea76f63` (openhands-registry-docs) | `opus` | 1 | `interpret-probes/case-19-working-dirs-magpie-writable` failed 1 of 1 | PR #3632 OpenHands routing case (#322) |
 | 2026-12-22 | `a0e9ba94` (fixup/pr-3095) | `opus[1m]` | 1 | pass |  |
 | 2026-12-21 | `1a7ff750` (fix/setup-kiro-opencode-routing) | `opus` | 1 | `interpret-probes/case-19-working-dirs-magpie-writable` failed 1 of 1 | PR #3095 review fixes |
 | 2026-12-18 | `e02432a7` (fix/setup-kiro-opencode-routing) | `opus` | 2 | pass | apache/magpie#3086 |

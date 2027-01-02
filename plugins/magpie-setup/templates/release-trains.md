@@ -12,6 +12,7 @@
   - [Release managers for releases currently relevant to the security tracker](#release-managers-for-releases-currently-relevant-to-the-security-tracker)
   - [Security team roster](#security-team-roster)
   - [What this means for sync and fix skills](#what-this-means-for-sync-and-fix-skills)
+  - [Release assignment rules](#release-assignment-rules)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -90,3 +91,18 @@ TODO: explicit defaults for the generic skills:
   The milestone marks a change for a line and the backport sync brings it over; a backport label is only for what cannot wait.
 - Legacy / do-not-use milestones (branches that have been retired).
 - Any other sync-surfaced blockers specific to this project.
+
+## Release assignment rules
+
+TODO: rules for assigning unclassified open issues, open changes, and
+merged-but-unreleased changes to a release (for example, `fixes` → next
+patch of the supported line, `features` → next minor or major release):
+
+- **Bug fixes:** TODO (e.g. next patch of the active supported release line).
+- **Features / breaking changes:** TODO (e.g. next minor or major release).
+- **Backports and original changes:** TODO (how the backport and its original change share or split releases).
+- **Frozen release lines:** TODO (when a line is frozen, where new fixes go instead).
+- **Changes and closed issues:** a change and the issue it closes normally share the same release; report it when they differ.
+- **Undecided items:** leave unassigned for the maintainer; never guess.
+- **Already-assigned items:** never moved automatically.
+- **Missing or closed target milestones:** reported, never substituted silently.

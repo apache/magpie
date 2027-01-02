@@ -714,7 +714,8 @@ a `-x` pick of a verified upstream `pr_base` commit making the very same change,
 head's own workflows and actions, and a harness file on the line's tip is later written outside the sandbox by
 `git-worktree-add` and `git-backport-pick`; and every check the base requires, across
 its rulesets and classic protection, succeeded on the head, so a base with no required check, a protection summary
-that does not say whether the branch is protected, and a neutral or skipped check all refuse; pushed to the upstream
+that does not say whether the branch is protected, and a neutral or skipped check all refuse; the unpinned required
+status `fast-forward-only`, which only holds the merge button, is neither waited for nor counted; pushed to the upstream
 URL, never forced), `git-worktree-add` and
 `git-worktree-remove`
 (never `--force`; `git-worktree-remove-batch` removes up to 50 listed in a workspace file,
@@ -775,6 +776,7 @@ trust level, `user.signingKey`) pinned to the user's own values on every call
 (#2282), read for the validated repository from system and global scope only,
 so a signer set in a matching `includeIf` section is kept (#2716);
 refusal of a repository with `.git/info/grafts`, `.git/shallow`, `.git/objects/info/alternates`
+(an empty regular file excepted: it names no store)
 or a link git could write through in its git directory, the main one and a
 linked worktree's own (a symbolic or hard link at its top, a symbolic link
 under the directories git writes into, or a hard-linked reflog),

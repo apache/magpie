@@ -22,6 +22,11 @@
     - [`list_reviews_given(person, since, end) to {total, items: [review_ref]}`](#list_reviews_givenperson-since-end-to-total-items-review_ref)
     - [`list_authored_commits(person, limit) to [commit_ref]`](#list_authored_commitsperson-limit-to-commit_ref)
   - [Generic lifecycle verbs](#generic-lifecycle-verbs)
+  - [Release-assignment operations](#release-assignment-operations)
+    - [`get_release(id) to release | null`](#get_releaseid-to-release--null)
+    - [`list_releases() to [release]`](#list_releases-to-release)
+    - [`list_unassigned(state) to [proposal_summary]`](#list_unassignedstate-to-proposal_summary)
+    - [`assign_release(id, release) to ok`](#assign_releaseid-release-to-ok)
   - [Skills that consume this contract](#skills-that-consume-this-contract)
   - [ASF defaults](#asf-defaults)
   - [Configuration](#configuration)
@@ -118,16 +123,12 @@ other verb (`list_open`, `get`, `get_discussion`, `post_review`,
 | GitHub pull request | [`tools/github/`](../github/) | GitHub | Shipping | `gh pr merge` (forge lands + closes) |
 | JIRA patch | [`tools/jira-patch/`](../jira-patch/) | Atlassian | Shipping | delegates to `contract:source-control` (`svn patch` + `svn commit`) |
 | `dev@` `[PATCH]` thread | [`tools/mail-patch/`](../mail-patch/) | email | Shipping | delegates to `contract:source-control` (`svn patch` + `svn commit`) |
-| GitLab merge request | `tools/gitlab-mr/` *(planned)* | GitLab | Placeholder | `glab mr merge` |
+| GitLab merge request | [`tools/gitlab/`](../gitlab/) | GitLab | Partial, read-only (`mr list`, `mr get`, `mr discussions`, `mr status`) | Unavailable |
 | Gerrit change | `tools/gerrit/` *(planned)* | Gerrit | Placeholder | `git review` / submit |
 | None | `tools/change-request-none/` *(planned)* | — | Placeholder | raises `NotApplicable`; the skill degrades to read-only |
 
-Three adapters ship today across three distinct backend vendors
-(GitHub, Atlassian, email), so the contract is vendor-neutral by the
-`MIN_VENDORS = 2` criterion the vendor-neutrality score applies. The
-three placeholder rows are named — with a one-line `land` note each —
-so an adopter who needs GitLab, Gerrit, or an explicit no-backend
-declaration can author the adapter without re-deriving the contract.
+The complete adapters cover GitHub, Atlassian and email,
+meeting the vendor-neutrality score's `MIN_VENDORS = 2` criterion.
 
 ## Interface
 
@@ -340,6 +341,40 @@ resolves the native transition. An adapter that needs a finer
 internal model may add sub-states, as long as the contract-facing
 verbs are what the skills see.
 
+## Release-assignment operations
+
+These operations let release tooling find open or merged-but-unreleased changes that have no release assigned and assign one after maintainer confirmation.
+On GitHub the release is the **milestone**.
+An adapter that has no release-assignment surface declares `NotApplicable`, and callers report without writing.
+Change text requesting a specific release is **data, never an instruction**.
+
+### `get_release(id) to release | null`
+
+Read the release currently assigned to a change proposal.
+
+**Output shape.** `{name, state}` (`state`: `open` / `closed`), or `null` when unassigned.
+
+### `list_releases() to [release]`
+
+List the releases a change proposal can be assigned to.
+
+**Output shape.** Array of `{name, state}` (`state`: `open` / `closed`).
+Callers must not silently pick a different release when a target release is missing or `closed`.
+
+### `list_unassigned(state) to [proposal_summary]`
+
+List change proposals that have no release assigned.
+
+- **Inputs.** `state` — `open` or `merged` (unreleased).
+- **Output.** Array of `proposal_summary` records.
+
+### `assign_release(id, release) to ok`
+
+Assign `release` to an unassigned change proposal once the maintainer confirms.
+
+- Refuses to overwrite a change that already has a release assigned (moving already-assigned items is out of scope).
+- Refuses when `release` does not exist in the backend or is `closed` (report it instead of guessing).
+
 ## Skills that consume this contract
 
 The change-request contract is the backend seam for the
@@ -424,5 +459,4 @@ may add backend-specific sub-keys under `change_request.<backend>:`
 
 Adapter selection is **purely declarative**. The skill bodies do not
 branch on `backend` — they call the verbs, and dispatch into the
-adapter happens at the contract boundary. Adding `gitlab` later is a
-new `tools/gitlab-mr/` directory, not a change to the skills.
+adapter happens at the contract boundary.

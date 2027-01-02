@@ -462,7 +462,12 @@ def rejected_pull_request(
 ) -> dict[str, Any]:
     """Normalize a backend-neutral pull-request rejection."""
     comment = raw.get("comment")
-    normalized_comment = _cloud_comment(comment) if kind == "cloud" and isinstance(comment, dict) else {}
+    if not isinstance(comment, dict):
+        normalized_comment = {}
+    elif kind == "cloud":
+        normalized_comment = _cloud_comment(comment)
+    else:
+        normalized_comment = _datacenter_comment(comment, {}, None)
 
     pull_request = raw.get("pull_request")
 
