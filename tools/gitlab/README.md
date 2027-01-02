@@ -10,6 +10,7 @@
   - [Configuration](#configuration)
     - [Self-managed instances](#self-managed-instances)
   - [Operations](#operations)
+  - [Authored merge requests](#authored-merge-requests)
   - [Usage](#usage)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -94,6 +95,29 @@ export GITLAB_AUTH_SCHEME="Bearer"
 ## Operations
 
 See [tool.md](tool.md) for the full operations catalogue and contract mapping.
+
+## Authored merge requests
+
+Count merge requests by one author that landed in December, including any opened in November.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr list-authored <project> \
+  --person alice --since 2026-12-01 --end 2026-12-31 --state landed --count-only
+```
+
+Omit `--person` to include all authors. Both bounds are inclusive.
+Use `YYYY-MM-DD` for whole UTC days or ISO 8601 timestamps with a time zone for exact instants.
+The [project merge requests API](https://docs.gitlab.com/api/merge_requests/#list-project-merge-requests)
+filters by creation time for `--state any` (the default) and by merge time for `--state landed`.
+Later edits have no effect on either window.
+
+The result includes `total`, `capped` and, unless you pass `--count-only`, a list of `items`.
+Each [change reference](../change-request/README.md#contributor-activity-queries-read-only) uses the project IID as `id` and the author's username as `author`.
+GitLab supplies no first-contribution flag, so `author_first_time` is `null`.
+An MR merged or closed after `--end` appears as `open` with `landed_at` set to `null` in a creation window.
+
+By default the command reads up to 10 pages. Pass `--limit N` to read up to N matching MRs instead.
+When either cap cuts the search short, `capped` is `true` and `total` is a lower bound.
 
 ## Usage
 

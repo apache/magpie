@@ -283,11 +283,11 @@ The contributor-growth skills measure what a person did over a window.
 These three verbs are read-only, never mutate a proposal, and never return a comment or review body: they return links, dates, counts and flags.
 The concrete queries live in each adapter (GitHub: [`operations.md` § Contributor activity](../github/operations.md#contributor-activity-read-only)).
 
-| Verb | GitHub | JIRA patch / mail patch | GitLab / Forgejo / Bitbucket |
-|---|---|---|---|
-| `list_authored` | shipping | follow-up | follow-up |
-| `list_reviews_given` | shipping | follow-up | follow-up |
-| `list_authored_commits` | shipping | follow-up | follow-up |
+| Verb | GitHub | JIRA patch / mail patch | GitLab (partial) | Forgejo / Bitbucket |
+|---|---|---|---|---|
+| `list_authored` | shipping | follow-up | [shipping](../gitlab/README.md#authored-merge-requests) | follow-up |
+| `list_reviews_given` | shipping | follow-up | follow-up | follow-up |
+| `list_authored_commits` | shipping | follow-up | follow-up | follow-up |
 
 A backend that does not implement a verb raises `NotApplicable`; the consuming skill reports the stream as *not collected* rather than as zero.
 

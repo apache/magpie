@@ -42,6 +42,7 @@ Standalone comments (`individual_note: true`) are excluded from that count.
 | Read MR status (`status(id)`) | `magpie-gitlab mr status <project> <mr_iid>` |
 | MR Diff | `magpie-gitlab mr diff <project> <mr_iid>` |
 | MR Commits | `magpie-gitlab mr commits <project> <mr_iid>` |
+| [List or count authored MRs](README.md#authored-merge-requests) (`list_authored`) | `magpie-gitlab mr list-authored <project> --since DATE --end DATE [--person USER] [--state any\|landed] [--count-only] [--limit N]` |
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |
 | Read `get_discussion(id)` | `magpie-gitlab mr discussions <project> <mr_iid> --normalized` |

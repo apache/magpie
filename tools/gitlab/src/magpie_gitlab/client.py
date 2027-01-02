@@ -21,6 +21,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, override
 
@@ -284,8 +285,13 @@ def fetch_paged_json(
     max_pages: int | None = DEFAULT_MAX_PAGES,
     *,
     warn_on_truncate: bool = True,
+    filter_page: Callable[[Any], Iterable[Any]] | None = None,
 ) -> tuple[list[Any], bool]:
-    """Fetch a paginated JSON collection and report whether more pages remained at the cap."""
+    """Fetch a paginated JSON collection and report whether more pages remained at the cap.
+
+    When filtering, the limit counts matches and a further match on the last
+    fetched page also counts as truncation.
+    """
     validate_instance_url(url)
     headers = _auth_headers(config)
     items: list[Any] = []
@@ -300,7 +306,12 @@ def fetch_paged_json(
         try:
             with opener.open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
                 data = json.loads(response.read().decode("utf-8"))
-                if isinstance(data, list):
+                if filter_page is not None:
+                    for item in filter_page(data):
+                        if len(items) == limit:
+                            return items, True
+                        items.append(item)
+                elif isinstance(data, list):
                     items.extend(data)
                 else:
                     if not items:
@@ -326,7 +337,7 @@ def fetch_paged_json(
                             )
                     break
 
-                if not data:
+                if not data and filter_page is None:
                     break
 
                 if has_more and isinstance(next_page, str):

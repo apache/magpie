@@ -400,7 +400,13 @@ by swapping the adapter, not the skill.
   `https://gitlab.com` without a token.
   Redirects that change origin or downgrade HTTPS to HTTP are refused so
   the token cannot leak.
-  Paginated reads follow `X-Next-Page` until `--limit` items are collected
+  `mr list-authored` implements `list_authored` for one username or all authors.
+  Its inclusive window uses `created_at` for `any` and `merged_at` for `landed`.
+  MRs merged or closed after the cutoff count as open. The JSON includes `total`,
+  `capped` and, unless `--count-only` is set, `items` with `author_first_time: null`.
+  A positive `--limit` caps matching MRs in place of the default 10-page cap.
+  Both caps report truncation through `capped`.
+  Other paginated reads follow `X-Next-Page` until `--limit` items are collected
   (short pages keep paging), or, without `--limit`, stop at 10 pages and
   note the cap on stderr; `--limit` rejects values below 1.
   Merge requests and source control are read-only.
