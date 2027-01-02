@@ -131,7 +131,7 @@ jobs:
       - name: Restore uv's cache
         id: uv-stash
         continue-on-error: true
-        uses: apache/infrastructure-actions/stash/restore@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        uses: apache/infrastructure-actions/stash/restore@2ba2d16a22869fc6627d176d97bd6f8dd4ef49b9  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
         with:
           key: uv-prek-${{ inputs.runner }}
           path: ${{ runner.temp }}/uv-cache
@@ -235,7 +235,7 @@ jobs:
       - name: Save uv's cache
         if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.uv-stash.outputs.stash-hit != 'true') }}
         continue-on-error: true
-        uses: apache/infrastructure-actions/stash/save@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        uses: apache/infrastructure-actions/stash/save@2ba2d16a22869fc6627d176d97bd6f8dd4ef49b9  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
         with:
           key: uv-prek-${{ inputs.runner }}
           path: ${{ runner.temp }}/uv-cache
@@ -268,7 +268,7 @@ jobs:
         run: echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
       - name: Restore uv's cache (saved by the hooks job)
         continue-on-error: true
-        uses: apache/infrastructure-actions/stash/restore@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        uses: apache/infrastructure-actions/stash/restore@2ba2d16a22869fc6627d176d97bd6f8dd4ef49b9  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
         with:
           key: uv-prek-${{ inputs.runner }}
           path: ${{ runner.temp }}/uv-cache
