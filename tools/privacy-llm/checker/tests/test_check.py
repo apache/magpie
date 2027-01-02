@@ -822,3 +822,148 @@ def test_a_line_that_is_no_list_entry_says_how_to_write_it(monkeypatch, tmp_path
 )
 def test_ordinary_stacks_stay_approved(monkeypatch, tmp_path: pathlib.Path, lines: tuple[str, ...]):
     assert _stack_run(monkeypatch, tmp_path, *lines) == (0, "")
+
+
+# -- URL authority / parser-confusion hardening & stack opt-in parity ---
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        r"https://evil.example\.apache.org/v1",
+        r"https://evil.example\llm.apache.org/v1",
+        "https://evil.example%2f.apache.org/v1",
+        "https://evil.example%40api.apache.org/v1",
+        "https://.apache.org/v1",
+        "https://foo..apache.org/v1",
+        "https://-bad.apache.org/v1",
+        "https://bad-.apache.org/v1",
+        "https://api.apache.org:badport/v1",
+        "https://api.apache.org:99999/v1",
+        "https://api.apache.org:0/v1",
+        "https://api.apache.org:/v1",
+        "http://127.0.0.1:badport/v1",
+        "https://evil.example\t.apache.org/v1",
+        "https://evil.example\n.apache.org/v1",
+        "http://[127.0.0.1]/v1",
+        "http://[::1%25eth0]/v1",
+    ],
+)
+def test_malformed_authority_urls_rejected_in_endpoint_and_stack(url: str):
+    """Malformed hosts, ports, control chars, and WHATWG-confused authorities are denied."""
+    v_ep = check.check_endpoint(url)
+    assert v_ep.approved is False, f"check_endpoint unexpectedly approved {url!r}: {v_ep.reason}"
+
+    [v_stack] = check.check_stack(_cfg([LLMEntry(raw=f"Proxy at {url}", url=url)]))
+    assert v_stack.approved is False, f"check_stack unexpectedly approved {url!r}: {v_stack.reason}"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        r"- Proxy at https://evil.example\@api.apache.org/v1",
+        "- Proxy at https://evil.example@api.apache.org/v1",
+        "- Proxy at https://api.apache.org/v1#frag",
+        "- Claude Code via wss://evil.example/v1",
+        "- Claude Code via ftp://evil.example/v1",
+    ],
+)
+def test_check_stack_rejects_userinfo_fragment_and_non_http_scheme(
+    monkeypatch, tmp_path: pathlib.Path, line: str
+):
+    """Stack entries with userinfo, fragments, or non-HTTP(S) schemes are rejected."""
+    rc, err = _stack_run(monkeypatch, tmp_path, line)
+    assert rc == 1, f"expected rejection for {line!r}, got rc={rc}"
+    assert "\u2717" in err
+
+
+@pytest.mark.parametrize(
+    ("opt_name", "entry_raw", "entry_url"),
+    [
+        (
+            "AI (internal)",
+            "TypeSafe Jev (https://api.typesafe.ai/v1/systemone)",
+            "https://api.typesafe.ai/v1/systemone",
+        ),
+        (
+            "AI (internal)",
+            "OpenAI at https://api.openai.com/v1",
+            "https://api.openai.com/v1",
+        ),
+        (
+            "API \u2014 internal gateway",
+            "Random at https://api.evil.example/v1",
+            "https://api.evil.example/v1",
+        ),
+        (
+            "Type (internal)",
+            "TypeSafe Jev (https://api.typesafe.ai/v1/systemone)",
+            "https://api.typesafe.ai/v1/systemone",
+        ),
+    ],
+)
+def test_check_stack_name_only_opt_in_does_not_match_inside_url_or_word(
+    opt_name: str, entry_raw: str, entry_url: str
+):
+    """Name-only opt-in in check_stack uses whole-word URL-stripped matching."""
+    opt = OptInEntry(name=opt_name, data_residency="on-prem", approved_by="JP 2026-09-01")
+    [v] = check.check_stack(_cfg([LLMEntry(raw=entry_raw, url=entry_url)], [opt]))
+    assert v.approved is False, f"{opt_name!r} should not approve {entry_raw!r}: {v.reason}"
+
+
+def test_check_stack_name_only_opt_in_still_approves_whole_word_match():
+    opt = OptInEntry(name="AI (internal)", data_residency="on-prem", approved_by="JP 2026-09-01")
+    entry = LLMEntry(raw="AI (internal) at https://internal.example/v1", url="https://internal.example/v1")
+    [v] = check.check_stack(_cfg([entry], [opt]))
+    assert v.approved is True
+
+
+def test_malformed_url_in_opt_in_does_not_fall_back_to_name_only():
+    """An opt-in carrying an invalid URL must never degrade into a name-only wildcard."""
+    opt = OptInEntry(
+        name="Vendor (https://evil.example@api.vendor.example/v1)",
+        data_residency="Vendor DPA",
+        approved_by="JP 2026-09-01",
+    )
+    entry = LLMEntry(raw="Vendor at https://attacker.example/v1", url="https://attacker.example/v1")
+    cfg = _cfg([entry], [opt])
+
+    [v_stack] = check.check_stack(cfg)
+    assert v_stack.approved is False
+
+    v_ep = check.check_endpoint(
+        "https://attacker.example/v1",
+        config=cfg,
+        default_endpoint="https://attacker.example/v1",
+        raw_desc="Vendor at https://attacker.example/v1",
+    )
+    assert v_ep.approved is False
+
+    # The malformed opt-in URL's parsed host must not be approved either.
+    assert check.check_endpoint("https://api.vendor.example/v1", config=cfg).approved is False
+    [v_stack_parsed] = check.check_stack(
+        _cfg(
+            [LLMEntry(raw="Vendor at https://api.vendor.example/v1", url="https://api.vendor.example/v1")],
+            [opt],
+        )
+    )
+    assert v_stack_parsed.approved is False
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://10.0.0.5:8080/v1",
+        "https://[fd00::1]:8443/v1",
+        "http://ollama:11434/v1",
+    ],
+)
+def test_valid_opted_in_ip_ipv6_and_intranet_hosts_remain_supported(url: str):
+    """Valid IPv4, IPv6, and single-label intranet URLs stay denied by default and work when opted in."""
+    assert check.check_endpoint(url, config=_cfg([])).approved is False
+    opt = OptInEntry(name=f"Internal ({url})", data_residency="on-prem", approved_by="JP 2026-09-01")
+    cfg = _cfg([LLMEntry(raw=f"Internal at {url}", url=url)], [opt])
+
+    assert check.check_endpoint(url, config=cfg).approved is True
+    [v_stack] = check.check_stack(cfg)
+    assert v_stack.approved is True
