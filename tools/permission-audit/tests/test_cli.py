@@ -23,6 +23,10 @@ import pytest
 
 from permission_audit.cli import main
 
+_POSIX_FLOCK_ONLY = pytest.mark.skipif(
+    sys.platform == "win32", reason="permission-audit edit requires POSIX fcntl.flock"
+)
+
 
 @pytest.fixture(autouse=True)
 def _home(tmp_path_factory, monkeypatch):
@@ -112,6 +116,28 @@ def test_audit_forbidden_exits_nonzero(tmp_path, capsys):
     assert out["forbidden"][0]["json_pointer"] == ".permissions.allow[0]"
 
 
+@pytest.mark.parametrize("create_if_missing", [False, True])
+def test_apply_refuses_without_fcntl(tmp_path, monkeypatch, create_if_missing):
+    from permission_audit import edit as edit_mod
+
+    p = tmp_path / "project" / "settings.local.json"
+    if not create_if_missing:
+        p.parent.mkdir()
+        _write_settings(p, {"permissions": {"allow": ["Bash(git status *)"]}})
+    before = p.read_bytes() if p.exists() else None
+    monkeypatch.setattr(edit_mod, "fcntl", None)
+    with pytest.raises(ValueError, match=r"requires POSIX fcntl\.flock"):
+        edit_mod.apply_changes(
+            p, additions=["Bash(lychee *)"], removals=[], create_if_missing=create_if_missing
+        )
+    if create_if_missing:
+        assert not p.exists()
+        assert not p.parent.exists()
+    else:
+        assert p.read_bytes() == before
+
+
+@_POSIX_FLOCK_ONLY
 def test_apply_add_and_remove(tmp_path, capsys):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": ["Bash(uv run *)"]}})
@@ -130,6 +156,7 @@ def test_apply_add_and_remove(tmp_path, capsys):
     assert final == ["Bash(lychee *)"]
 
 
+@_POSIX_FLOCK_ONLY
 def test_apply_reports_a_home_that_cannot_be_written(tmp_path, capsys, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
@@ -142,6 +169,7 @@ def test_apply_reports_a_home_that_cannot_be_written(tmp_path, capsys, monkeypat
     assert json.loads(p.read_text()) == {"permissions": {"allow": []}}
 
 
+@_POSIX_FLOCK_ONLY
 @pytest.mark.parametrize("linked", ["file", "directory"])
 def test_apply_refuses_a_link(tmp_path, capsys, linked):
     real = tmp_path / "real"

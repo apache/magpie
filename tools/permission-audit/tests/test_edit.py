@@ -15,9 +15,9 @@
 # specific language governing permissions and limitations
 # under the License.
 import errno
-import fcntl
 import json
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -25,6 +25,14 @@ import pytest
 
 from permission_audit import edit
 from permission_audit.edit import apply_changes
+
+if sys.platform != "win32":
+    import fcntl
+else:  # Windows has no fcntl; the advisory-lock tests are POSIX-only
+    fcntl = None  # type: ignore[assignment]
+
+_POSIX_FLOCK_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="fcntl.flock is POSIX-only")
+pytestmark = _POSIX_FLOCK_ONLY
 
 
 @pytest.fixture(autouse=True)

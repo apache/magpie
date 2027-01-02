@@ -36,6 +36,8 @@ silently clobber each other. The edit path is:
    filesystem the locked target is rewritten in place instead.
 6. Release the lock.
 
+On Windows, apply refuses to edit with ValueError before any filesystem access.
+
 A settings file that is a symbolic link is refused: the edit would
 replace the link with a copy of what it points at. So is one whose folder
 is a link. The folder is opened once, and the file is created, opened and
@@ -55,15 +57,21 @@ is touched. Top-level keys are written in their original order.
 """
 
 import errno
-import fcntl
 import json
 import os
 import stat
+import sys
 import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
+
+# Importing the tool works on Windows, but apply_changes refuses without fcntl.
+if sys.platform != "win32":
+    import fcntl
+else:
+    fcntl = None  # type: ignore[assignment]
 
 # Each retry means another writer finished an edit while we waited for the
 # lock; give up rather than spin if the file never stops being replaced.
@@ -104,6 +112,7 @@ def _lock_current(settings_path: Path, folder_fd: int) -> TextIO | None:
     names the locked file: another writer's `os.replace` (or a removal)
     landed while we waited, so the lock and the content behind it are stale.
     """
+    assert fcntl is not None
     try:
         fd = os.open(settings_path.name, os.O_RDWR | os.O_NOFOLLOW, dir_fd=folder_fd)
     except OSError as e:
@@ -153,10 +162,15 @@ def apply_changes(
             `create_if_missing` is False.
         ValueError: if the file or its folder is a symbolic link, if the
             file is not valid JSON, or if `permissions.allow` is present
-            but not a list.
+            but not a list, or if fcntl is unavailable.
         RuntimeError: if another writer replaced the file every time
             the lock was granted, `_LOCK_ATTEMPTS` times in a row.
     """
+    if fcntl is None:
+        raise ValueError(
+            "permission-audit edit requires POSIX fcntl.flock; editing is not supported on Windows"
+        )
+
     if create_if_missing:
         settings_path.parent.mkdir(parents=True, exist_ok=True)
     folder_fd = _open_folder(settings_path.parent)
