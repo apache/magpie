@@ -6,8 +6,8 @@ Adoption is **not** an install. Installing puts the Apache Magpie
 Marketplace and
 plugins into *this machine's* agent and writes nothing to the
 repository. Adopting is the separate, deliberate act of a repo's
-maintainers committing a recommendation that every contributor picks
-up on clone:
+maintainers committing a recommendation that every contributor sees
+on clone:
 
 1. **The default plugin set** — `extraKnownMarketplaces` plus an
    `enabledPlugins` floor in the repo's `.claude/settings.json`.
@@ -52,7 +52,7 @@ is what it stays unless the maintainer explicitly asks for more.
 `magpie-setup` and `magpie-vetted-ops` are never dropped from it: the
 family skills run their forge operations through the vetted-ops
 dispatcher, and every skill's pre-flight requires it even on a floor
-that omits it. A floor that lists any of `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-issue`, `magpie-repo-health` and `magpie-utilities` also lists
+that omits it. A floor that lists any of `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health`, `magpie-issue` and `magpie-utilities` also lists
 `magpie-security-tools`: the framework tools those families run ship there
 (the name is historical).
 
@@ -922,7 +922,13 @@ Tell the user, in this order:
    it are brought up to it by the pre-flight in any skill they run.
    Nothing is ever downgraded or removed.
 3. **What a contributor will get on clone** — the floor plugins the lock
-   names, enabled after they trust the repo; no install step for them.
+   names, recommended but not running: Claude Code 2.1.349 and later does
+   not load a plugin that only the project enables until the contributor
+   installs it, so the guard is off on a fresh clone. Print the commands
+   each contributor runs once per clone, after trusting the repo
+   (`claude plugin install <plugin>@apache-magpie --scope project` per
+   floor plugin, then a new session or `/reload-plugins`), and suggest adding them to the project's
+   contributing guide. Never say that no install step is needed.
 4. **What this does not do** — it does not limit what anyone may
    install for themselves, and it does not install anything for the
    maintainer running it.

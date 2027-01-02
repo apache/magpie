@@ -261,10 +261,19 @@ case $uv in
     ;;
 esac
 
-export UV_CACHE_DIR="$cache_real"
 # None of these may choose the code or the environment uv and Python load here.
-unset PYTHONHOME PYTHONPATH PYTHONPYCACHEPREFIX PYTHONUSERBASE \
-  UV_ENV_FILE UV_NO_CACHE UV_PROJECT UV_PROJECT_ENVIRONMENT UV_WORKING_DIR UV_WORKING_DIRECTORY VIRTUAL_ENV
+# Every uv setting goes, not a list of them: uv gains new ones, and the caller's
+# own belong in the user's uv.toml.
+unset PYTHONHOME PYTHONPATH PYTHONPYCACHEPREFIX PYTHONUSERBASE VIRTUAL_ENV
+uv_settings=$(env) &&
+  uv_settings=$(printf '%s\n' "$uv_settings" | LC_ALL=C sed -n 's/^\(UV_[A-Za-z0-9_]*\)=.*/\1/p') || {
+  echo "$tool: could not read the environment" >&2
+  exit 2
+}
+for uv_setting in $uv_settings; do
+  unset "$uv_setting"
+done
+export UV_CACHE_DIR="$cache_real"
 # --- END shared launcher code ---
 
 # The read dispatchers and the helpers run from a wheel, as they did with

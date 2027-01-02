@@ -100,6 +100,23 @@ def get_repository_restrictions(config: BitbucketConfig) -> dict[str, Any]:
     return combined
 
 
+def get_pipeline(config: BitbucketConfig, pipeline_uuid: str) -> dict[str, Any]:
+    """Fetch one Bitbucket Cloud pipeline by its brace-delimited UUID."""
+    if pipeline_uuid.startswith("{") and pipeline_uuid.endswith("}"):
+        pipeline_uuid = pipeline_uuid[1:-1]
+    if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", pipeline_uuid, re.IGNORECASE):
+        raise BitbucketError("Expected a pipeline UUID with or without braces")
+
+    workspace = quote_path(require(config.workspace, "BITBUCKET_WORKSPACE"))
+    repo_slug = quote_path(require(config.repo_slug, "BITBUCKET_REPO_SLUG"))
+    pipeline_id = quote_path(f"{{{pipeline_uuid.lower()}}}")
+    url = f"{CLOUD_API_BASE}/repositories/{workspace}/{repo_slug}/pipelines/{pipeline_id}"
+    return {
+        "pipeline": get_json(url, config),
+        "repository_url": f"https://bitbucket.org/{workspace}/{repo_slug}",
+    }
+
+
 _NATIVE_ISSUE_TRACKER_REMOVED = (
     "Bitbucket Cloud native issue tracker API was removed by Atlassian "
     "on 2026-08-20; use the Jira bridge (tools/jira) instead."

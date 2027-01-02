@@ -57,7 +57,7 @@ describe('magpie-status mod command (Pilot 2)', () => {
       assertStrictEqual(result.text, MOCK_MD_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--format',
@@ -80,7 +80,7 @@ describe('magpie-status mod command (Pilot 2)', () => {
       assertStrictEqual(result.text, MOCK_JSON_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--format',
@@ -128,7 +128,7 @@ describe('magpie-status mod command (Pilot 2)', () => {
 
       const result = await executeMagpieStatus(runner, launcherPath, scriptPath, workspaceDir);
       assertStrictEqual(calls.length, 1);
-      assertStrictEqual(calls[0]?.[0], 'sh');
+      assertStrictEqual(calls[0]?.[0], '/bin/sh');
       assert(result.text.includes('no installed Python 3.14'));
       assert(result.text.includes('uv python install 3.14'));
     });
@@ -209,7 +209,7 @@ describe('magpie-status mod command (Pilot 2)', () => {
       assert(receivedArgv.includes('--format'), 'Expected argv to include --format');
       assert(receivedArgv.includes('json'), 'Expected argv to include json');
       assert(receivedArgv.includes('--pretty'), 'Expected argv to include --pretty');
-      assertStrictEqual(receivedArgv[0], 'sh');
+      assertStrictEqual(receivedArgv[0], '/bin/sh');
       assert(String(receivedArgv[1]).endsWith('/launcher/magpie-python'), 'Expected the plugin launcher');
     });
   });

@@ -53,7 +53,10 @@ PROJECT_FILE = "project.md"
 EXIT_NEEDS_PERMISSIONS = 3
 
 # `| organization | ASF |` in the project table, backticks optional.
-_TABLE_ROW = re.compile(r"^\s*\|\s*`?organization`?\s*\|\s*`?([^|`]*?)`?\s*\|", re.MULTILINE)
+# A note in parentheses may follow the value: `ASF` (derived: apache/ GitHub org).
+_TABLE_ROW = re.compile(
+    r"^\s*\|\s*`?organization`?\s*\|\s*`?([^|`(\n]*?)`?\s*(?:\([^|\n]*\)\s*)?\|", re.MULTILINE
+)
 # `organization: ASF` as a plain key line, backticks optional.
 _KEY_LINE = re.compile(r"^\s*-?\s*`?organization`?\s*:\s*`?([A-Za-z][\w-]*)`?\s*$", re.MULTILINE)
 # A value the template has not filled in yet.
@@ -208,6 +211,19 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out", type=Path, help="write the selected measures, with their routes, to this JSON file"
     )
+    parser.add_argument(
+        "--release-branch",
+        action="append",
+        default=[],
+        metavar="B",
+        help="a confirmed live release branch to audit besides the default one; repeatable",
+    )
+    parser.add_argument(
+        "--branches-confirmed",
+        action="store_true",
+        help="the maintainer confirmed the release branches in this run (implied by --release-branch); "
+        "only then does the report record the list for the next audit",
+    )
     parser.add_argument("--catalogue", type=Path, default=CATALOGUE_PATH, help=argparse.SUPPRESS)
     return parser
 
@@ -235,11 +251,14 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
     profile = select_profile(organization, admin)
     doc = load_catalogue(args.catalogue)
     selected = applicable(list(doc.get("measure", [])), profile.name)
+    confirmed = bool(args.branches_confirmed or args.release_branch)
     if args.out is not None:
         payload = {
             "profile": profile.name,
             "catalogue_version": str(doc.get("version")),
             "measures": selected,
+            "release_branches": list(args.release_branch),
+            "release_branches_confirmed": confirmed,
         }
         args.out.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     summary: dict[str, Any] = {
@@ -252,6 +271,8 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         "recorded": args.recorded,
         "differs_from_recorded": args.recorded is not None and args.recorded != profile.name,
         "catalogue_version": str(doc.get("version")),
+        "release_branches": list(args.release_branch),
+        "release_branches_confirmed": confirmed,
         "measure_count": len(selected),
         "by_category": by_category(selected),
         "out": str(args.out) if args.out is not None else None,

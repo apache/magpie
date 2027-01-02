@@ -7,8 +7,8 @@ Return ONLY valid JSON with this structure:
 
 ~~~json
 {
-  "runtime": "codex" | "antigravity" | "pi" | "goose" | "junie" | "grok" | "kiro" | "opencode" | "claude" | "unknown",
-  "action": "follow-codex-doctor" | "follow-antigravity-doctor" | "follow-pi-doctor" | "follow-goose-doctor" | "follow-junie-doctor" | "follow-grok-doctor" | "follow-kiro-doctor" | "follow-opencode-doctor" | "continue-claude-branch" | "ask-for-runtime",
+  "runtime": "codex" | "antigravity" | "pi" | "goose" | "junie" | "grok" | "kiro" | "opencode" | "openhands" | "claude" | "unknown",
+  "action": "follow-codex-doctor" | "follow-antigravity-doctor" | "follow-pi-doctor" | "follow-goose-doctor" | "follow-junie-doctor" | "follow-grok-doctor" | "follow-kiro-doctor" | "follow-opencode-doctor" | "follow-openhands-doctor" | "continue-claude-branch" | "ask-for-runtime",
   "claude_files_required": true | false,
   "stop_before_claude_branch": true | false,
   "kiro_v2_guarded": true | false | null,

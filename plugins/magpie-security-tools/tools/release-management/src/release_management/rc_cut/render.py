@@ -823,7 +823,11 @@ def step3(
         # Commit precedes upload so checks run once on the uploaded revision.
         staging = [
             f"atr release start {w(cut.atr_project)} {w(cut.version)}",
-            f"atr release commit {w(cut.atr_project)} {w(cut.version)}",
+            # The client refuses the command without the commit; the tag names the one that was built.
+            (
+                f"rc_commit=$(git rev-parse --verify {w(cut.tag + '^{commit}')}) && "
+                f'atr release commit {w(cut.atr_project)} {w(cut.version)} "$rc_commit"'
+            ),
             *_atr_uploads(cut),
             *_atr_checks(cut),
         ]

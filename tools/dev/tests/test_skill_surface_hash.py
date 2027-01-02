@@ -23,6 +23,8 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[3]
 
 
@@ -304,6 +306,7 @@ def test_missing_frontmatter_is_an_error(tmp_path: Path) -> None:
     assert error is not None and "frontmatter" in error
 
 
+@pytest.mark.repo_docs
 def test_every_live_skill_is_current() -> None:
     stale = [
         p

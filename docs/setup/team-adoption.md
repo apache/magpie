@@ -22,7 +22,7 @@
 
 **Adoption is a maintainer decision, not an install.** It is the repo saying:
 *these are the skill families we recommend here, this is how they should behave
-in this project, and anyone who clones us gets that on arrival.*
+in this project, and anyone who clones us sees the same recommendation.*
 
 Installing Magpie is something you do to your own agent, on your own machine,
 and it writes nothing to the repository. Adoption is the separate, deliberate
@@ -55,13 +55,14 @@ below is derived from it, and it is the headline artefact `unadopt` removes —
 
 **2. The default plugin set — a floor, never a ceiling.** `extraKnownMarketplaces`
 plus an `enabledPlugins` block in the repo's `.claude/settings.json`, derived
-from the lock. A contributor who clones the repo and trusts it arrives with
-`magpie-setup`, `magpie-utilities`, `magpie-agent-guard` and `magpie-vetted-ops` already enabled —
-no install step, no instructions to follow — and it never blocks or limits
-installing more, or running a newer Magpie.
+from the lock. It tells Claude Code where the marketplace is and which plugins
+the repo recommends: `magpie-setup`, `magpie-utilities`, `magpie-agent-guard` and `magpie-vetted-ops`.
+**It does not turn them on by itself.** Each contributor installs them once, as
+[What a contributor gets on clone](#what-a-contributor-gets-on-clone) shows.
+It never blocks or limits installing more, or running a newer Magpie.
 
 The floor's membership is deliberately small: it is **seeded** with those
-three and stays there unless the maintainers explicitly ask for more. That is
+plugins and stays there unless the maintainers explicitly ask for more. That is
 a statement about what the repo recommends, not a cap on what any contributor
 may run. It **never grows automatically** to match what the adopting
 maintainer happens to use: a maintainer-only family such as `magpie-security`
@@ -124,7 +125,7 @@ harness can express it; on Codex or Antigravity the lock is still written and
 still stands as the project's record, there is just no settings file for
 either agent to derive the wiring into.
 
-Every framework skill's pre-flight compares the machine it runs on against
+Once a contributor has Magpie installed, every framework skill's pre-flight compares the machine it runs on against
 this floor before doing anything else, and brings a machine that falls short
 up to it — installing or updating only what the floor names, then stopping
 for a restart — but only acts without asking when the lock's `url` is
@@ -193,8 +194,31 @@ project no longer does is context every contributor pays for on every turn.
 
 ## What a contributor gets on clone
 
-They open the repo, trust it, and the default families are enabled. Nothing to
-read, nothing to install, no onboarding step that can be missed.
+They open the repo in Claude Code and trust it.
+Claude Code then knows the marketplace and the plugins the repo recommends, but it does not load a plugin that is not installed on their machine.
+Until they install the plugins, **no Magpie skill is available and `magpie-agent-guard` checks nothing**, even though the committed `.claude/settings.json` lists them as enabled.
+
+After trusting the repo, each contributor runs this once per clone, in a shell in the repo:
+
+```bash
+claude plugin install magpie-setup@apache-magpie --scope project
+claude plugin install magpie-utilities@apache-magpie --scope project
+claude plugin install magpie-agent-guard@apache-magpie --scope project
+claude plugin install magpie-vetted-ops@apache-magpie --scope project
+```
+
+Add one line for every further plugin in the lock's `plugins` list.
+If Claude Code does not know the `apache-magpie` marketplace yet, add it first from the source the committed file names, as [the install page](marketplace-install.md) shows.
+The committed `.claude/settings.json` already has these entries, so `--scope project` leaves it unchanged; use `--scope user` instead to have the plugins in every repo.
+Then start a new session, or run `/reload-plugins` in the open one.
+`claude plugin list` shows what is installed.
+
+Put these commands in the project's contributing guide: a contributor who has not installed Magpie gets no reminder from it.
+
+> [!NOTE]
+> Claude Code before 2.1.349 loaded the plugins as soon as the contributor trusted the repo.
+> Since [2.1.349](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md#21349), an interactive session no longer loads a plugin that only the project enables until it is installed
+> ([Claude Code → plugin loading](https://code.claude.com/docs/en/plugins/loading)).
 
 What they do **not** get is a constraint. The committed set is a floor, not a
 ceiling or an allowlist:

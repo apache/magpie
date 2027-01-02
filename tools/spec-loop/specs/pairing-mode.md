@@ -114,7 +114,7 @@ protecting the ASF contribution path (contributor → committer → PMC).
 ## Validation
 
 ```bash
-ls .claude/skills/ | grep -q '^magpie-pairing-' && echo "pairing skills present" || echo "GAP: no pairing skills"
+ls plugins/magpie-pairing/skills/*/SKILL.md
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 prek run check-claude-mods --hook-stage manual --all-files
 ```
@@ -126,5 +126,4 @@ prek run check-claude-mods --hook-stage manual --all-files
   contributor-sentiment evaluation has run yet; shape may change.
 - **The Pairing skills are split across two plugins.** An adopter who
   installs only `magpie-pairing` does not get `pre-first-pr-check`, and the
-  validation command above, which greps for the `magpie-pairing-` prefix,
-  does not see it either.
+  listing above covers only the skills in that plugin.

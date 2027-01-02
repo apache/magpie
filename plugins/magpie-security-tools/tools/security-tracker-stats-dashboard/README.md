@@ -44,11 +44,9 @@ The tool is **read-only on GitHub** — it does not create or modify
 issues, comments, labels, or PRs. It only fetches data via `gh` and
 renders an HTML file.
 
-The companion agentic skill at
-[`.claude/skills/security-tracker-stats-dashboard/SKILL.md`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/tracker-stats-dashboard/SKILL.md)
-wraps this tool and surfaces it through Claude Code's slash-command
-interface; both routes (script-only and skill-driven) run the same
-fetch + render pipeline.
+The companion skill at
+[`security-tracker-stats-dashboard`](https://github.com/apache/magpie/blob/main/plugins/magpie-security/skills/tracker-stats-dashboard/SKILL.md)
+runs the same fetch and render steps as the standalone script.
 
 ## Layout
 
@@ -81,7 +79,7 @@ Env knobs (all optional):
 |---|---|---|
 | `TRACKER_STATS_REPO` | *(e.g. `airflow-s/airflow-s`)* | `<tracker>` repo slug |
 | `TRACKER_STATS_OUT` | `$TMPDIR/airflow_s_monthly.html` | output HTML path; the file is readable by you only (mode 600), so `chmod` it to share it |
-| `TRACKER_STATS_CACHE` | `$TMPDIR/tracker-stats-cache` | fetch cache dir: a real directory you own, which the run makes private to you (mode 700; on Windows it keeps its parent's access rules) |
+| `TRACKER_STATS_CACHE` | `$TMPDIR/tracker-stats-cache` | fetch cache dir: a real directory you own, which the run makes private to you (mode 700; on Windows it keeps its parent's access rules). A cached file that is a link or not your own stops the run: delete it and run again |
 | `TRACKER_STATS_CONFIG` | *(unset)* | path to a YAML overlay file |
 | `TRACKER_STATS_BUCKETS` | *(from config: `monthly`)* | `monthly` or `quarterly` |
 | `TRACKER_STATS_START` | *(from config: `null`)* | `YYYY-MM` or `YYYY-Qn` |

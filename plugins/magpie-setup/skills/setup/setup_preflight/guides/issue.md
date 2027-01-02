@@ -14,9 +14,10 @@ A one-minute tour, then straight back to what you asked for.
 5. 🛠️ **Draft a fix** with tests and a hand-back — *"draft a fix for ABC-123"*
 6. 🧹 **Sweep stale issues** and review proposed actions — *"find stale issues"*
 7. 📊 **Report** backlog and reassessment statistics — *"show backlog statistics"*
+8. 📌 **Keep the project boards current** — *"sync the project board"*
 
 `reassess-stats` reports on reassessment results; `backlog-stats` reports on the backlog.
-Tracker comments and issue closures require confirmation.
+Tracker comments, issue closures and board changes require confirmation.
 Stale closures need a second confirmation.
 The fix workflow opens a draft PR only with `--draft-pr` and explicit approval.
 
@@ -28,6 +29,7 @@ Different skills need different project settings:
 - 📖 **Project** — `project.md` additionally for triage and stale sweep
 - 🧪 **Investigation** — `reproducer-conventions.md` and `runtime-invocation.md` for reproduction; `reassess-pool-defaults.md` for reassessment
 - 🛠️ **Fixes** — `fix-workflow.md` and `runtime-invocation.md` for drafting fixes
+- 📌 **Boards** — `board-sync.toml` for the project boards to keep in step
 
 Configure personally with `/magpie-setup:setup config`.
 Shared adoption with `/magpie-setup:setup adopt` is a maintainer decision.

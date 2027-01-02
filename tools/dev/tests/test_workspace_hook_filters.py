@@ -30,7 +30,9 @@ new member, or a new layout inside an existing one, cannot slip past silently.
 import re
 import subprocess
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -107,13 +109,12 @@ def test_pytest_hook_passes_external_markdown_inputs_to_the_selector():
         "tools/example/.claude-plugin/plugin.json",
     ):
         assert included(path), path
-    # CI covers global build inputs; local commits must not run every member.
-    for path in (
-        "pyproject.toml",
-        "uv.lock",
-        ".github/workflows/ci.yml",
-        ".github/workflows/tests.yml",
-    ):
+    # The selector reads these by content against the base, so a version-only
+    # bump runs nothing and a lock change runs only the members it reaches.
+    for path in ("pyproject.toml", "uv.lock"):
+        assert included(path), path
+    # CI runs every member for a workflow edit; local commits must not.
+    for path in (".github/workflows/ci.yml", ".github/workflows/tests.yml"):
         assert not included(path), path
 
 
@@ -123,3 +124,71 @@ def test_doc_sync_runs_even_when_no_changed_path_remains():
     assert re.search(r"^        always_run: true$", block, re.M)
     assert re.search(r"^        pass_filenames: false$", block, re.M)
     assert not re.search(r"^        files:", block, re.M)
+
+
+@pytest.mark.parametrize(
+    ("hook", "member"),
+    [
+        ("vetted-ops-doc-tests", "tools/vetted-ops"),
+        ("dev-doc-tests", "tools/dev"),
+        ("security-management-doc-tests", "tools/security-management"),
+    ],
+)
+def test_markdown_runs_a_members_doc_tests_and_not_its_whole_suite(hook, member):
+    """Only these members' `repo_docs` tests scan the docs; the rest of their suites take minutes."""
+    block = hook_block(hook)
+    assert f"{member}/tests -m repo_docs" in block
+    for path in ("README.md", "docs/modes.md", f"{member}/README.md", MARKDOWN_ONLY_PATH):
+        assert re.search(files_pattern(hook), path), path
+    tool = tomllib.loads((REPO_ROOT / member / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
+    reads = tool.get("magpie", {}).get("checks", {}).get("reads", [])
+    for path in ("README.md", "docs/modes.md", f"{member}/README.md", MARKDOWN_ONLY_PATH):
+        assert not [r for r in reads if PurePosixPath(path).full_match(r)], path
+    assert any(m.startswith("repo_docs:") for m in tool["pytest"]["ini_options"]["markers"])
+
+
+def hook_priorities() -> dict[str, int | None]:
+    """Each hook of the config with its `priority` (None: it runs alone, in file order)."""
+    text = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    priorities: dict[str, int | None] = {}
+    for hook_id in re.findall(r"^ +- id: (\S+)$", text, re.M):
+        found = re.search(r"^ +priority: (\d+)$", hook_block(hook_id), re.M)
+        priorities[hook_id] = int(found.group(1)) if found else None
+    return priorities
+
+
+# Hooks that write tracked files, by what their `entry` or upstream default does.
+WRITING_HOOKS = (
+    "doctoc",
+    "add-license-headers",
+    "end-of-file-fixer",
+    "mixed-line-ending",
+    "trailing-whitespace",
+    "vendor-neutrality-score",
+    "check-family-plugins",
+    "check-shared-blocks",
+    "skill-surface-hash",
+    "check-companion-skills",
+    "check-skill-config",
+    "render-wizard",
+    "render-preflight-fixtures",
+    "sync-hook-managers",
+    "generate-labeler-config",
+)
+
+
+def test_a_hook_that_writes_files_never_runs_beside_another():
+    priorities = hook_priorities()
+    for hook in WRITING_HOOKS:
+        assert priorities[hook] is None, f"{hook} writes files: it must run alone"
+    for hook, priority in priorities.items():
+        if priority is not None:
+            entry = re.search(r"entry: (.+)", hook_block(hook))
+            assert not entry or not re.search(r"--(fix|in-place|write)\b", entry.group(1)), hook
+
+
+def test_the_long_test_run_starts_after_the_quick_checks():
+    priorities = hook_priorities()
+    pytest_priority = priorities.pop("workspace-pytest")
+    assert pytest_priority is not None
+    assert all(p is None or p < pytest_priority for p in priorities.values())

@@ -138,6 +138,9 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-02 | `cbec1ef7` (atr-staging-fixes) | `opus[1m]` | 1 | pass |  |
+| 2027-01-01 | `1e9e136d` (fix/release-committer-lookup) | `opus[1m]` | 1 | pass |  |
+| 2026-12-30 | `a8b7031b` (fix/own-terminal-tool-cache) | `opus[1m]` | 1 | pass |  |
 | 2026-12-30 | `98974316` (fix/terminal-commands) | `opus[1m]` | 2 | pass |  |
 | 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 2 | `step-0-preflight/case-3-config-missing` failed 1 of 2 | re-run after the docs sync for -incubating (#2805); re-run after a flaky step-0-preflight/case-3-config-missing (#2805) |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 1 | pass |  |

@@ -105,9 +105,18 @@ FORBIDDEN_ALLOW_READ = {
     "~/.aws",
     "~/.ssh",
     "~/.netrc",
+    "~/.npmrc",
+    "~/.pypirc",
+    "~/.codex/auth.json",
+    "~/.claude/.credentials.json",
+    "~/.config/goose/secrets.yaml",
+    "~/.gemini/antigravity-cli/antigravity-oauth-token-unified",
+    "~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session",
     "~/.git-credentials",
     # The PonyMail MCP server's session cookie.
     "~/.ponymail-mcp",
+    # Subversion's saved passwords.
+    "~/.subversion/auth",
     "~/.docker",
     "~/.kube",
     "~/.azure",
@@ -301,6 +310,14 @@ REQUIRED_PERMISSIONS_DENY = {
     # The Hugging Face client's saved tokens.
     "Read(~/.cache/huggingface/token)",
     "Read(~/.cache/huggingface/stored_tokens)",
+    # Sign-ins and upload tokens that npm, PyPI tools and agent harnesses save.
+    "Read(~/.npmrc)",
+    "Read(~/.pypirc)",
+    "Read(~/.codex/auth.json)",
+    "Read(~/.claude/.credentials.json)",
+    "Read(~/.config/goose/secrets.yaml)",
+    "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified)",
+    "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session)",
     # They sit under the `~/.cache/` write grant, so writes need a deny too.
     "Edit(~/.cache/huggingface/token)",
     "Edit(~/.cache/huggingface/stored_tokens)",
@@ -308,6 +325,8 @@ REQUIRED_PERMISSIONS_DENY = {
     "Read(~/.local/share/uv/credentials/**)",
     # The PonyMail MCP server's session cookie.
     "Read(~/.ponymail-mcp/**)",
+    # Subversion's saved passwords.
+    "Read(~/.subversion/auth/**)",
     "Read(~/.docker/**)",
     "Read(~/.kube/**)",
     "Read(~/.config/gh/**)",
@@ -342,6 +361,10 @@ REQUIRED_PERMISSIONS_DENY = {
     # gpg's secret keys. `~/.gnupg/` stays readable for the keyring and the
     # agent sockets; signing goes through gpg-agent, which reads these itself.
     "Read(~/.gnupg/private-keys-v1.d/**)",
+    # gpg's revocation certificates, which sit beside those keys, and the
+    # secret keyring of gpg before 2.1, which newer versions leave in place.
+    "Read(~/.gnupg/openpgp-revocs.d/**)",
+    "Read(~/.gnupg/secring.gpg)",
     # Every Magpie plugin in Claude Code's cache, not only the ones whose
     # commands run outside the sandbox: their hooks run outside it too.
     "Edit(~/.claude/plugins/cache/apache-magpie/**)",
@@ -468,8 +491,8 @@ ALL_UNIX_SOCKETS_DENY_READ = (
 )
 
 # Paths inside a directory a shipped allowRead entry opens that still hold
-# credentials: gpg's secret keys under `~/.gnupg/`, git's second credential
-# file, uv's credentials store and the Hugging Face tokens. Each must be in
+# credentials: gpg's secret keys and revocation certificates under `~/.gnupg/`,
+# git's second credential file, uv's credentials store and the Hugging Face tokens. Each must be in
 # denyRead whenever an allowRead entry covers it, and no allowRead entry may
 # name it or a path inside it.
 CLOUD_CREDENTIAL_DIRS = (
@@ -480,6 +503,8 @@ CLOUD_CREDENTIAL_DIRS = (
 )
 NESTED_CREDENTIAL_DENY_READ = (
     "~/.gnupg/private-keys-v1.d",
+    "~/.gnupg/openpgp-revocs.d",
+    "~/.gnupg/secring.gpg",
     "~/.config/git/credentials",
     "~/.config/uv/uv.toml",
     "~/.local/share/uv/credentials",
@@ -1423,7 +1448,7 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                 )
                 if reached:
                     errors.append(
-                        f"sandbox.filesystem.{key}: {entry!r} is a pattern that matches {reached[0]!r} "
+                        f"sandbox.filesystem.{key}: {entry!r} is a pattern that matches {', '.join(map(repr, reached))} "
                         "(credential path); name the directories you need"
                     )
 

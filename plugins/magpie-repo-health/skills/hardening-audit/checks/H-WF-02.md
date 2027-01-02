@@ -24,6 +24,9 @@ The change is a workflow pull request and needs no admin rights.
 ## How it is checked
 
 - **Files** Check remote `uses` entries in workflows and composite actions for full commit SHAs with version comments, container and service images for digests, and downloads for checksum verification before use.
+  The same checks run on the workflow and action files of each confirmed release branch (a gap is prefixed with the branch name),
+  because a release branch's workflows run with your secrets too.
+  A release branch also needs an update bot that covers it (H-DP-01); without one the pins go stale there, and the check reports that.
   Review zizmor's `unpinned-uses`, `unpinned-images` and `impostor-commit` findings.
 
 **Pitfall** A full SHA can name a commit outside the intended upstream history.

@@ -537,7 +537,10 @@ def test_wave_uses_identifier_for_atr_and_records_component_rc_tags() -> None:
     staging = render.step3(wave)
     assert staging["staging_commands"][:2] == [
         "atr release start airflow 2026-12-21",
-        "atr release commit airflow 2026-12-21",
+        (
+            "rc_commit=$(git rev-parse --verify 'providers/2026-12-21^{commit}') && "
+            'atr release commit airflow 2026-12-21 "$rc_commit"'
+        ),
     ]
     comment = render.step4(wave)["comment"]
     assert "Release candidate `providers/2026-12-21`" in comment
@@ -873,7 +876,10 @@ def test_step3_svnpubsub_command_has_no_bare_placeholder() -> None:
     assert staging[0].startswith('svn import "<local-artefact-dir>/"')
 
 
-INSTALLED_REPRO = "uvx --from ~/.claude/magpie/security-tools/reproducible-archive repro-archive"
+INSTALLED_REPRO = (
+    'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/reproducible-archive/uv-cache" '
+    "uvx --from ~/.claude/magpie/security-tools/reproducible-archive repro-archive"
+)
 
 
 @pytest.mark.parametrize("method", ["git-archive", "custom"])
@@ -915,8 +921,9 @@ def test_repro_commands_quote_the_path_of_an_own_checkout() -> None:
     )
     build = render.step2(c)["section_2_build_command"]
     tool = '"/opt/magpie fw/tools/reproducible-archive"'
-    assert f"uv run --project {tool} repro-archive build" in build
-    assert f'export SOURCE_DATE_EPOCH="$(uv run --project {tool} repro-archive epoch' in build
+    cache = 'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/reproducible-archive/uv-cache"'
+    assert f"{cache} uv run --project {tool} repro-archive build" in build
+    assert f'export SOURCE_DATE_EPOCH="$({cache} uv run --project {tool} repro-archive epoch' in build
     check = render.step2b(c, epoch="1")
     assert all(tool in cmd for cmd in check["source_check_commands"] if "repro-archive" in cmd)
     assert "<framework>" not in build + check["text"]
@@ -1016,7 +1023,10 @@ def test_step3_atr_dist_backend_composes_in_atr_only() -> None:
     staging = out["staging_commands"]
     assert out["atr_project_check"] == "atr release list airflow"
     assert staging[0] == "atr release start airflow 2.12.0"
-    assert staging[1] == "atr release commit airflow 2.12.0"
+    assert staging[1] == (
+        "rc_commit=$(git rev-parse --verify '2.12.0-rc1^{commit}') && "
+        'atr release commit airflow 2.12.0 "$rc_commit"'
+    )
     for suffix in ("", ".asc", ".sha512", ".sha256"):
         name = f"apache_airflow-2.12.0.tar.gz{suffix}"
         assert f"atr upload airflow 2.12.0 {name} {name}" in staging

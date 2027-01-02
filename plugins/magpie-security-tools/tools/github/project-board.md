@@ -56,6 +56,9 @@ a setup without vetted-ops.
 - Writes: sync-style skills moving the tracker from one column to
   the next whenever a label / body state change warrants it.
 
+This page is about the security tracker's board.
+A project's public boards are kept current by [`issue-board-sync`](https://github.com/apache/magpie/blob/main/plugins/magpie-issue/skills/board-sync/SKILL.md).
+
 ## Auto-add workflow filter
 
 The board's built-in **"Auto-add to project"** workflow decides which
@@ -110,8 +113,9 @@ manifest:
    column of the `Status` field has an opaque `ProjectV2SingleSelectFieldOption`
    ID. **These regenerate whenever the column list is edited** —
    renaming a column, adding a new one, or re-ordering them all
-   invalidate every cached ID at once. Re-run the introspection
-   query (below) after any column edit.
+   invalidate every cached ID at once, unless each existing option is
+   sent back with its `id`. Re-run the introspection query (below)
+   after any column edit.
 
 For the adopting project (Airflow), all three values are
 declared in
@@ -216,8 +220,9 @@ mutation($project: ID!) {
 
 Record the field `id` as `board_area_field_id` (or `board_product_field_id`) and each option's `id` under
 `[values.board_areas]` (or `[values.board_products]`) in the vetted-ops policy.
-Adding an option later means `updateProjectV2Field` with the whole option list, which regenerates every option id,
-as for the `Status` columns: re-fetch them with the introspection query below (`field(name: "Area")`).
+Adding an option later means `updateProjectV2Field` with the whole option list.
+Send each existing option with its `id`: one sent without it gets a new id and is cleared from every item, as for the `Status` columns.
+Afterwards re-fetch them with the introspection query below (`field(name: "Area")`).
 
 **Show the labels on the cards.** The view's visible fields are settable through the API, as a whole ordered list:
 read the current ones, then add `Labels` and the new fields.
@@ -305,7 +310,8 @@ query($pid: ID!) {
 Update the project manifest's option-ID table with the returned
 values. The GraphQL `updateProjectV2Field` mutation replaces the whole
 option list rather than editing it in place, so a single column rename
-or add regenerates **every** option ID at once.
+or add regenerates **every** option ID at once, and clears the field on
+every item, unless each existing option is sent with its `id`.
 
 ## Write — move a tracker to a different column
 

@@ -25,7 +25,7 @@ first) message — the inbound report.
 
 Usage::
 
-    uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft \
+    UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft \
       oauth-draft-message-id <threadId> [<threadId> ...]
 
 Output is one TSV line per thread: ``<threadId>\\t<message-id>``. A thread

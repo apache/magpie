@@ -164,7 +164,7 @@ Before running its default behaviour, this skill consults
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/contributor-candidate-screen.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
+See [Project rules](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -208,8 +208,8 @@ Both files are personal configuration, read from the personal layer first and fr
 Contributors work across all of a project's repositories — its website, clients, CI actions — not only `<upstream>`, so the screen covers every repository of the project that was active in the window.
 
 - **ASF projects:** list the project's repositories from the people directory (`mcp__apache-projects__get_repositories(<project>)`), write their names to `<scratch>/candidate-screen/repo-names.txt`, and give the user this command to run in their own terminal, with absolute paths (it starts `gh`, which does not work inside the sandbox):
-  `uvx --from ~/.claude/magpie/security-tools/contributor-metrics contributor-metrics active-repos --owner <owner of <upstream>> --project <project> --names-file <that file> --end <end> --since <window start> --out <scratch>/candidate-screen/repos.json`.
-  Name the installed plugin's copy exactly as above; without that plugin, use the user's own checkout of the framework, never `<framework>`.
+  `UV_CACHE_DIR="$HOME/.local/share/apache-magpie/contributor-metrics/uv-cache" uvx --from ~/.claude/magpie/security-tools/contributor-metrics contributor-metrics active-repos --owner <owner of <upstream>> --project <project> --names-file <that file> --end <end> --since <window start> --out <scratch>/candidate-screen/repos.json`.
+  Keep `UV_CACHE_DIR` and the installed plugin's copy exactly as above; without that plugin, use the user's own checkout of the framework, never `<framework>`.
   It keeps only `<project>` and `<project>-*` names (the directory's search also returns other projects' repositories) and, of those, the ones with a PR merged or an issue or PR opened in the window.
 - **Other organizations:** there is no directory to discover them from, so the project lists them in `screen_extra_repos`.
 

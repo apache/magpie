@@ -180,7 +180,7 @@ acceptance:
     it — the derived wiring, verify, uninstall, unadopt — reads the lock's
     `plugins` list in floor order rather than a fixed count.
     A floor that lists any of `magpie-security`, `magpie-setup`, `magpie-pr-management`,
-    `magpie-release-management`, `magpie-contributor-growth`, `magpie-issue`, `magpie-repo-health` or `magpie-utilities`
+    `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health`, `magpie-issue` or `magpie-utilities`
     also lists `magpie-security-tools`, where the framework tools those families run ship,
     so the default floor carries five plugins (#1787, #2833).
   - >-
@@ -461,12 +461,14 @@ committed version with drift detection.
   its rules propose `/magpie-setup:upgrade` and never write the launcher;
   when the launcher is missing the pre-flight command cannot start at all,
   and the block's rules send the user to `/magpie-setup:upgrade` (#2477).
-  The shipped launcher is version 8 (`LAUNCHER_VERSION` in
+  The shipped launcher is version 9 (`LAUNCHER_VERSION` in
   `python_runtime.py`, kept equal to the script's
   `MAGPIE_PYTHON_LAUNCHER_VERSION` by a test): it asks uv with
   `--no-config --no-cache`, and when `uv python list` itself fails it prints
   uv's own error and exits 2 rather than reporting Python 3.14 as not
   installed (#2656); it resolves paths with the system's own `realpath`.
+  It refuses a uv found in the project or in a cache or temporary directory, even when it is a link out of it, and starts uv with a `PATH` without those directories;
+  the project the harness names (`CLAUDE_PROJECT_DIR`, `GROK_WORKSPACE_ROOT`) counts as the project too, wherever the launcher starts.
   Where a sandbox lets `cd -P` in but denies getcwd (macOS Seatbelt),
   it keeps every sandbox-writable directory on its list under the name it was given,
   prints no `pwd` error, and refuses with exit 2 when the launch directory itself does not resolve to an absolute path;
@@ -906,10 +908,18 @@ committed version with drift detection.
   the working directory or above makes it read `CLAUDE.md` files only. A root
   `CLAUDE.md` that only points at `AGENTS.md` is proposed for removal in the
   same commit; one with content of its own is left, and the user is told it
-  shadows `AGENTS.md`. The secure setup's `claude-code` floor is 2.1.281
-  (2.1.277 still read `CLAUDE.md` only on a third-party provider or with
-  telemetry off, and 2.1.277–2.1.280 reject Magpie's hook modules); verify
-  check 5 hard-fails below it.
+  shadows `AGENTS.md`. (2.1.277 still read `CLAUDE.md` only on a
+  third-party provider or with telemetry off, and 2.1.277–2.1.280 reject
+  Magpie's hook modules.)
+- **The committed default set recommends, it does not install.** Claude Code
+  2.1.349 and later does not load a plugin that only the project's
+  `enabledPlugins` names until the contributor installs it, so on a fresh
+  clone no Magpie skill runs and `magpie-agent-guard` checks nothing.
+  `adopt`'s report prints the per-clone commands (`claude plugin install
+  <plugin>@apache-magpie --scope project` for each floor plugin, then a new session or `/reload-plugins`),
+  suggests them for the project's contributing guide, and never says that no
+  install step is needed. The secure setup's `claude-code` floor is 2.1.349,
+  the first release with that behaviour; verify check 5 hard-fails below it.
 - **Commit attribution is a project choice** (#1385). `adopt` always asks
   the maintainer for the convention (`generated-by`, the default and the
   ASF convention; `assisted-by`; `co-authored-by`; `none`;
@@ -970,7 +980,8 @@ committed version with drift detection.
 2. Adoption commits only the bootstrap skill + lock/override scaffold.
 3. The committed lock re-installs the same version on a fresh clone on the
    snapshot methods, and on `method: marketplace` brings a fresh clone up to
-   the recorded floor without capping it there.
+   the recorded floor, once `magpie-setup` or another family is installed on
+   the machine, without capping it there.
 4. Drift between local and committed locks is surfaced with a remedy that
    fits it: a missing local lock proposes `/magpie-setup:setup`; a differing
    `ref` or `commit` proposes `/magpie-setup-upgrade`, which runs `setup update`; a differing `method`
@@ -1368,7 +1379,7 @@ committed version with drift detection.
     part of `vetted-op-read host-probes` first, which compares each checkout with
     `apache/comdev` `main` without a prompt (#3148). The operator runs the
     `comdev-mcp-check` tool (shipped in `magpie-security-tools`, run with
-    `uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check`) in their own
+    `UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check`) in their own
     terminal only to refresh a checkout that `differs`, or when an older
     vetted-ops refuses `host-probes`; it reads only `~/.claude.json`
     (#2199, #2202, #2765;

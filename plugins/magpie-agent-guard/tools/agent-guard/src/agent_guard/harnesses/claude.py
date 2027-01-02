@@ -29,6 +29,7 @@ from .. import (
     Segment,
     evaluate,
     find_repo_root,
+    set_project_dir,
     split_segments,
 )
 from .pretooluse import bash_event, emit_decision
@@ -177,6 +178,7 @@ def claude_event(event: object) -> int:
     if parsed is None:
         return ALLOW_EXIT
     command, cwd, tool_input = parsed
+    set_project_dir(os.environ.get("CLAUDE_PROJECT_DIR"))
     transcript = event.get("transcript_path") if isinstance(event, dict) else None
     verdict = evaluate(
         command,
