@@ -46,8 +46,8 @@ One page per supported agentic harness, each declaring
   `preToolUse`.
 - [**Local LLM**](harnesses/local-llm.md) — Ollama, llama.cpp, vLLM.
 - [**OpenCode**](harnesses/opencode.md) — guard plugin on `tool.execute.before`.
-- [**OpenHands**](harnesses/openhands.md) — guide only: skills load through the family plugins;
-  no action guard or isolation profile yet.
+- [**OpenHands**](harnesses/openhands.md) — skills load through the family plugins, and the guard
+  hooks `PreToolUse` on `terminal`; no isolation profile yet. Experimental.
 - [**Pi**](harnesses/pi.md) — one per-user package install: skills, action guard,
   permission rules and an OS sandbox for bash. Experimental.
 
@@ -70,13 +70,13 @@ the table below shows which ones the action guard reaches.
 | **Cursor** | `agent-iso cursor-agent` | Cursor's own policy | ❌ **none** |
 | **Goose** | `agent-iso goose` | sandbox-runtime around the whole Goose process, from the Claude baseline; approve mode | ✅ `PreToolUse` plugin hook |
 | **Aider** | `agent-iso aider` | Aider's own policy / git repository map | ❌ **none** |
-| **OpenHands** | `agent-iso` untested | ❌ **none** from Magpie (use one of OpenHands' container setups) | ❌ **none** |
+| **OpenHands** | `agent-iso` untested | ❌ **none** from Magpie (use one of OpenHands' container setups) | ✅ `PreToolUse` plugin hook |
 | **Copilot CLI** | `agent-iso copilot` | Copilot's own approval prompts | ✅ `preToolUse` |
 
 **What the last column costs.** The action guard is what deterministically
 refuses a command that would break a hard framework rule — pinging maintainers,
 a `Co-Authored-By` trailer, `--no-verify`, marking a PR ready prematurely,
-emptying a PR by force-push. On Cursor, Aider and OpenHands those rules are instructions
+emptying a PR by force-push. On Cursor and Aider those rules are instructions
 the model is asked to follow, not a gate that stops it. These harnesses have
 their own approval prompts, and none of them know Magpie's rules out of the box.
 

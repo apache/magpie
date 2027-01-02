@@ -23,6 +23,7 @@
     - [Grok](#grok)
     - [Junie CLI](#junie-cli)
     - [Freehand](#freehand)
+    - [OpenHands](#openhands)
     - [Harness-neutral path (any runtime)](#harness-neutral-path-any-runtime)
   - [Contributing guards](#contributing-guards)
   - [Tests](#tests)
@@ -36,7 +37,7 @@
 
 **Capability:** substrate:action-guard
 
-**Harness:** Claude Code, Codex, OpenCode, Pi, Goose, Kiro, Antigravity, Copilot, Grok, Junie, Freehand
+**Harness:** Claude Code, Codex, OpenCode, Pi, Goose, Kiro, Antigravity, Copilot, Grok, Junie, Freehand, OpenHands
 
 A deterministic pre-execution guard dispatcher. It inspects every shell command
 **before it runs** and **denies** the ones that would break a hard framework
@@ -82,6 +83,9 @@ so every wired harness enforces an identical rule set from one source of truth:
 - **Freehand** — the user-only `pre_bash` hook in `~/.freehand/config.json`,
   using `--freehand` (the OpenCode transport); a non-zero exit blocks the command.
   See [Freehand](#freehand).
+- **OpenHands** — the plugin's `PreToolUse` hook on the `terminal` matcher,
+  using `--openhands` (exit `2` plus a JSON deny decision on stdout).
+  See [OpenHands](#openhands).
 - **Any other runtime** — the `--check` and `--exec` CLI modes let any
   harness or shell wrapper enforce guard rules without a harness-specific hook
   adapter. See [Harness-neutral path (any runtime)](#harness-neutral-path-any-runtime).
@@ -804,6 +808,20 @@ If the launcher or staged engine is missing, `current` is invalid, or the engine
 the hook returns non-zero and Freehand refuses the command rather than run it unguarded.
 The hook covers only the bash tool, which is the only tool Freehand has; MCP servers are not covered.
 Run Freehand inside the isolation described in [the Freehand adapter](../../docs/adapters/harnesses/freehand.md).
+
+### OpenHands
+
+The `magpie-agent-guard` plugin's `hooks/hooks.json` has an entry for `terminal`, the OpenHands shell tool, that invokes `--openhands`.
+OpenHands names the plugin folder `PLUGIN_ROOT`, so that entry uses it in place of the Claude Code and Grok variables.
+
+The event has `tool_name`, `tool_input.command` and `working_dir`.
+On a guard hit the adapter prints `{"decision": "deny", "reason": …}` and exits `2`; an allowed command exits `0` with no output.
+The flag is required: without it the event goes to the Claude Code adapter, which ignores `terminal` and allows the command.
+
+Malformed events and other tools are allowed.
+OpenHands runs the command on any exit code other than `2`, so the hook command turns a missing launcher or a failed engine into `2`.
+The contract was checked with the plugin loader and hook manager of `openhands-sdk` 1.73.1, not in a live session.
+See [the OpenHands adapter](../../docs/adapters/harnesses/openhands.md#action-guard).
 
 ### Harness-neutral path (any runtime)
 

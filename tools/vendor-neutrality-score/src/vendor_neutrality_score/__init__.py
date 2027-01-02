@@ -233,6 +233,7 @@ HARNESS_VOCAB = {
     "Pi",
     "Goose",
     "Freehand",
+    "OpenHands",
 }
 AGNOSTIC_HARNESS = "agnostic"
 _HARNESS_RE = re.compile(r"^\*\*Harness:\*\*[ \t]+(.+?)[ \t]*$", re.MULTILINE)

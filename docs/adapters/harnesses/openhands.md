@@ -9,6 +9,7 @@
   - [Skill loading](#skill-loading)
     - [Project skills do not load](#project-skills-do-not-load)
     - [Family plugins load](#family-plugins-load)
+  - [Action guard](#action-guard)
   - [Trust and security boundary](#trust-and-security-boundary)
   - [Human confirmation](#human-confirmation)
   - [Privacy-LLM](#privacy-llm)
@@ -24,8 +25,8 @@
 [OpenHands](https://github.com/OpenHands/OpenHands) (formerly OpenDevin) is an open-source (MIT), model-agnostic agent platform.
 Its Agent Server runs the agent and its tools; Agent Canvas is the browser client.
 
-This integration is **guide only** ([#322](https://github.com/apache/magpie/issues/322)): Magpie ships no action guard, isolation profile or spec-loop runner for OpenHands yet.
-Skill loading was checked with the loader in the OpenHands SDK (`openhands-sdk` 1.73.1).
+This integration is **experimental** ([#322](https://github.com/apache/magpie/issues/322)): the skills and the action guard load through Magpie's plugins, and Magpie ships no isolation profile or spec-loop runner for OpenHands yet.
+Skill loading and the guard hook were checked with the plugin loader and hook manager in the OpenHands SDK (`openhands-sdk` 1.73.1).
 The rest of the OpenHands behavior below comes from its documentation, and nothing has been verified in a live session yet.
 
 ## Harness contract
@@ -35,7 +36,7 @@ The rest of the OpenHands behavior below comes from its documentation, and nothi
 | Instruction file | `AGENTS.md` at the repository root | repo root `AGENTS.md` |
 | Project skills | `.agents/skills/`, where a skill's `name` must match its directory | **Does not work**: Magpie's canonical links fail the name check |
 | Plugins | Claude Code plugin layout: skills, hooks, MCP servers | Family plugins under `plugins/` load with their skills |
-| Pre-tool hook | `PreToolUse` in `.openhands/hooks.json` | **Not wired yet** |
+| Pre-tool hook | `PreToolUse`, from a plugin or `.openhands/hooks.json` | `magpie-agent-guard` plugin, on the `terminal` tool |
 | Sandbox | Depends on the backend: none on a local backend, a container with Docker | Adopter-supplied; no Magpie profile |
 | Approval | Confirmation policy: always, never, or risky actions only | Require confirmation for every action |
 | Headless runner | SDK and Agent Server; the CLI is no longer actively maintained | **Not wired yet** |
@@ -63,6 +64,23 @@ Skills loaded this way appear under their short names, such as `triage`, without
 
 After installing or updating a plugin, start a new conversation and ask the agent to list its skills before relying on them.
 
+## Action guard
+
+The `magpie-agent-guard` plugin registers a `PreToolUse` hook on `terminal`, the OpenHands shell tool.
+The hook runs [`agent-guard --openhands`](../../../tools/agent-guard/README.md#openhands), which refuses a command that breaks a hard framework rule, such as `git commit --no-verify`, and returns the reason to the model.
+
+Install the plugin the same way as the family plugins.
+The hook starts Python through `~/.local/bin/magpie-python` ([launcher](../../../plugins/magpie-setup/skills/upgrade/launcher.md)), so install that wherever the agent runs: inside the container when you use one.
+Without it the hook blocks every `terminal` command and prints the install steps.
+
+To check the guard, ask the agent in a new conversation to run `git status`, which must be allowed, and `git commit --no-verify --dry-run`, which must be refused with an `agent-guard[no-verify]` reason.
+
+The guard is not a sandbox:
+
+- It checks `terminal` commands only, not the `file_editor` tool, MCP servers or other tools.
+- OpenHands runs the command when a hook exceeds its 30-second timeout; the guard denies on its own shorter deadline first.
+- A malformed hook event is allowed, as in most of Magpie's other adapters.
+
 ## Trust and security boundary
 
 **A local backend is not a sandbox.**
@@ -76,11 +94,7 @@ Both serve the same goal as Magpie's [secure agent setup](../../setup/secure-age
 They are not equivalent to it: the mounted workspace stays writable, and Magpie has not audited their network or credential exposure.
 Mount only the project you are working on, never your home directory or credential directories, and do not use `--privileged`.
 
-**The action guard does not run.**
-Installing the `magpie-agent-guard` plugin does not change that: it loads without an error, but its hook matches a tool named `Bash`, while the OpenHands shell tool is named `terminal`, so the hook never fires.
-Until an adapter exists, rules such as refusing `git commit --no-verify` are instructions the model is asked to follow, not a gate that stops it.
-OpenHands has a blocking `PreToolUse` hook, so an [`agent-guard`](../../../tools/agent-guard/README.md) adapter is possible.
-Such an adapter must exit with code `2` on every denial and on its own failures: OpenHands treats any other non-zero exit code as a non-blocking error and runs the command.
+The [action guard](#action-guard) refuses specific shell commands; it does not confine the agent.
 
 ## Human confirmation
 
@@ -98,7 +112,8 @@ The model it calls must be one approved in [`tools/privacy-llm/models.md`](../..
 
 ## Known limitations
 
-- No action guard, isolation profile, or spec-loop runner.
+- No isolation profile or spec-loop runner.
+- The action guard covers the `terminal` tool only and has not been verified in a live session.
 - Skills in `.agents/skills/` do not load; the family plugins are the only route that passed the loader check.
 - Plugin installation has not been verified in a live session.
 - Unattended and scheduled runs are not supported with Magpie skills.
