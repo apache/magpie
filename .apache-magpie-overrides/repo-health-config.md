@@ -172,4 +172,17 @@ repo_health:
     # Allowed values: flag (report as unknown), ignore.
     # Default: flag.
     unknown_license_action: flag
+
+  # ---------------------------------------------------------------------------
+  # hardening — repository hardening.  Consumed by: hardening-audit,
+  # hardening-apply.
+  # ---------------------------------------------------------------------------
+  hardening:
+
+    # Review-then-commit: every change is reviewed before it lands.
+    review_policy: rtc
+
+    # No workflow logs in to a cloud account.
+    cloud: none
+    cloud_answered: 2027-01-02
 ```

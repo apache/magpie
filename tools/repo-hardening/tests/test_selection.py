@@ -63,6 +63,11 @@ def _adopted_repo(tmp_path: Path, project_md: str | None) -> Path:
     [
         ("| Key | Value |\n|---|---|\n| organization | ASF |\n", "ASF"),
         ("| `organization` | `ASF` |\n", "ASF"),
+        ("| `organization` | `ASF` (derived: apache/ GitHub org) |\n", "ASF"),
+        ("| organization | ASF (derived: apache/ GitHub org) |\n", "ASF"),
+        ("| organization | independent (not `ASF`) |\n", "independent"),
+        ("| organization | TODO (e.g. `ASF`) |\n", None),
+        ("| organization | (e.g. `ASF`) |\n", None),
         ("organization: ASF\n", "ASF"),
         ("- organization: `asf`\n", "asf"),
         ("| organization | independent |\n", "independent"),

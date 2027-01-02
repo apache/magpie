@@ -14,6 +14,7 @@
   - [Digest set](#digest-set)
   - [Reproducibility checks](#reproducibility-checks)
   - [Binary-exclude list](#binary-exclude-list)
+  - [Apache RAT configuration](#apache-rat-configuration)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -127,3 +128,11 @@ The source artefact must contain no compiled or opaque binary content.
 (`.class`, `.jar`, `.so`, `.dylib`, `.dll`, `.exe`, `.pyc`,
 `__pycache__`). Magpie adds no project-specific globs and names no
 known-accepted exceptions.
+
+## Apache RAT configuration
+
+- **RAT excludes file:** `.rat-excludes`
+
+RAT has no separate configuration file:
+[`rat.yml`](../.github/workflows/rat.yml) pins the RAT version with its checksum and passes the options.
+`release-verify-rc` runs the same version with the same options on the unpacked source archive, which ships the excludes file.

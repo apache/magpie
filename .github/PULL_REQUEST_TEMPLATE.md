@@ -15,7 +15,7 @@ restating the diff.
 
 <!-- Tick all that apply. -->
 
-- [ ] Skill change (`.claude/skills/<name>/`) — eval fixtures updated below
+- [ ] Skill change (`plugins/magpie-<family>/skills/<alias>/`) — eval fixtures updated below
 - [ ] Tool / bridge contract (`tools/<system>/*.md`)
 - [ ] Python package (`tools/*/` with `pyproject.toml`)
 - [ ] Cross-cutting (RFC, AGENTS.md, sandbox, privacy-LLM)

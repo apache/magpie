@@ -176,14 +176,14 @@ Run the bundled script and present its output to the user
 verbatim:
 
 ```bash
-magpie-python .claude/skills/magpie-list-skills/scripts/list_skills.py
+magpie-python .agents/skills/magpie-list-skills/scripts/list_skills.py
 ```
 
 Run that command **literally**, as written — do not expand it to
 an absolute path. It is a repository-relative path that resolves
 under both install methods that put skills in the repository: a
 pinned snapshot install and the framework checkout both carry
-`.claude/skills/magpie-list-skills` as a symlink onto the real
+`.agents/skills/magpie-list-skills` as the canonical link to the
 skill directory.
 
 For a layout that puts each description on its own indented line
@@ -191,8 +191,8 @@ For a layout that puts each description on its own indented line
 inspect a repository other than the enclosing one, pass `--root`:
 
 ```bash
-magpie-python .claude/skills/magpie-list-skills/scripts/list_skills.py --verbose
-magpie-python .claude/skills/magpie-list-skills/scripts/list_skills.py --root /path/to/repo
+magpie-python .agents/skills/magpie-list-skills/scripts/list_skills.py --verbose
+magpie-python .agents/skills/magpie-list-skills/scripts/list_skills.py --root /path/to/repo
 ```
 
 **Marketplace installs are the one exception.** They write nothing
