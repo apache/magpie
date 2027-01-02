@@ -24,13 +24,13 @@
 
 **Vendor:** GitLab
 
-Client for the GitLab REST API v4.
+Client for the GitLab REST API v4 and the repository GraphQL API.
 
 This bridge implements a `partial` foundation for repository metadata context
 under `contract:source-control`, issue listing, fetching and writes (`create`,
 `edit`, `label`, `comment`, `close`) under `contract:tracker`, and merge
-request discovery, status, diffs, commits, discussions, and CI pipeline status under
-`contract:change-request`.
+request discovery, status, diffs, commits, discussions, CI pipeline status, and
+authored-commit activity under `contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
 Write operations for issues require explicit `--yes` confirmation and an
@@ -158,3 +158,27 @@ into one JSON array and pass it on standard input.
 ```bash
 uv run --project tools/gitlab magpie-gitlab mr normalize-discussions < discussions.json
 ```
+
+List commits authored by a GitLab username on the default branch:
+
+```bash
+uv run --project tools/gitlab magpie-gitlab commit list-authored <project> <username>
+```
+
+The command returns a JSON object with `items` and `capped`.
+`items` contains the newest commits whose GraphQL `Commit.author.username` matches the full username, ignoring case.
+The default limit is 30 matches. Use `--limit N` to request a different positive number.
+
+The search scans at most 10 pages of 100 commits each, even with `--limit`.
+`capped` is `true` only when more history remains after the last allowed page
+and the search found fewer matches than requested.
+For example, `{"items": [], "capped": true}` means older commits may still match.
+An empty repository returns `{"items": [], "capped": false}`.
+
+This operation uses GitLab's experimental
+[repository `commits` GraphQL field](https://docs.gitlab.com/api/graphql/reference/#repository),
+which was introduced in GitLab 18.4. `change_id` is `null` because the
+[GraphQL `Commit` type](https://docs.gitlab.com/api/graphql/reference/#commit)
+does not expose a merge-request association. `signed_off_by` is `true` only
+when the commit's trailing `Signed-off-by:` trailer matches both the commit
+author name and email.

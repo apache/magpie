@@ -20,7 +20,7 @@
   - [Contributor-activity queries (read-only)](#contributor-activity-queries-read-only)
     - [`list_authored(person, since, end, state) to {total, items: [change_ref]}`](#list_authoredperson-since-end-state-to-total-items-change_ref)
     - [`list_reviews_given(person, since, end) to {total, items: [review_ref]}`](#list_reviews_givenperson-since-end-to-total-items-review_ref)
-    - [`list_authored_commits(person, limit) to [commit_ref]`](#list_authored_commitsperson-limit-to-commit_ref)
+    - [`list_authored_commits(person, limit) to {items: [commit_ref], capped}`](#list_authored_commitsperson-limit-to-items-commit_ref-capped)
   - [Generic lifecycle verbs](#generic-lifecycle-verbs)
   - [Release-assignment operations](#release-assignment-operations)
     - [`get_release(id) to release | null`](#get_releaseid-to-release--null)
@@ -287,7 +287,7 @@ The concrete queries live in each adapter (GitHub: [`operations.md` § Contribut
 |---|---|---|---|
 | `list_authored` | shipping | follow-up | follow-up |
 | `list_reviews_given` | shipping | follow-up | follow-up |
-| `list_authored_commits` | shipping | follow-up | follow-up |
+| `list_authored_commits` | shipping | follow-up | shipping for GitLab; follow-up for Forgejo / Bitbucket |
 
 A backend that does not implement a verb raises `NotApplicable`; the consuming skill reports the stream as *not collected* rather than as zero.
 
@@ -310,14 +310,15 @@ Reviews one person gave — or everyone, when `person` is omitted — inside a w
 - **Output.** `review_ref`: `change_id`, `change_permalink`, `reviewer`, `first_review_at` (the reviewer's first review on that change inside the window), `body_length` (the longest review body, in characters), `inline_comment_count` (the most inline comments on one review), and `labels[]` of the change.
   The caller decides what is *substantive* from `body_length` and `inline_comment_count`; the adapter never returns the body itself.
 
-### `list_authored_commits(person, limit) to [commit_ref]`
+### `list_authored_commits(person, limit) to {items: [commit_ref], capped}`
 
 Commits authored by one person on the project's default branch.
 
 - **When it fires.** The DCO check in `committer-onboarding` (does every merged change carry `Signed-off-by:`?); the commit author name in [`real-names.md`](../../plugins/magpie-contributor-growth/skills/nomination/real-names.md); commit e-mail addresses as lookup keys in `contributor-identity-map`.
 - **Inputs.** `person`; `limit` (default 30, newest first).
-- **Output.** `commit_ref`: `sha`, `change_id` (or `null`), `author_name`, `author_email`, `signed_off_by` (`true` when the message carries a `Signed-off-by:` trailer for the author).
+- **Output.** `items` contains `commit_ref` records with `sha`, `change_id` (or `null`), `author_name`, `author_email`, `signed_off_by` (`true` when the message carries a `Signed-off-by:` trailer for the author).
   Addresses are lookup keys only; a skill never shows one in a draft or brief.
+- **Truncation.** Every adapter returns `capped` alongside `items`. Set `capped` to `true` only when a search cap leaves history unexamined before the requested `limit` is reached. Reaching `limit` or exhausting the history returns `capped: false`.
 
 ## Generic lifecycle verbs
 

@@ -50,6 +50,71 @@ def test_cli_repo_get(mock_urlopen, mock_env, monkeypatch, capsys):
     assert res["name"] == "repo-test"
 
 
+def test_cli_commit_list_authored(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.side_effect = [
+        build_mock_response({"data": {"project": {"repository": {"empty": False, "rootRef": "main"}}}}),
+        build_mock_response(
+            {
+                "data": {
+                    "project": {
+                        "repository": {
+                            "commits": {
+                                "nodes": [
+                                    {
+                                        "sha": "abc123",
+                                        "author": {"username": "alice"},
+                                        "authorName": "Alice",
+                                        "authorEmail": "alice@example.com",
+                                        "message": "feat: test\n\nSigned-off-by: Alice <alice@example.com>",
+                                        "webUrl": "https://gitlab.example.com/group/project/-/commit/abc123",
+                                    }
+                                ],
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            }
+                        }
+                    }
+                }
+            }
+        ),
+    ]
+    monkeypatch.setattr(
+        "sys.argv",
+        ["magpie-gitlab", "commit", "list-authored", "group/project", "alice"],
+    )
+
+    assert main() == 0
+
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert result["capped"] is False
+    assert result["items"] == [
+        {
+            "sha": "abc123",
+            "change_id": None,
+            "author_name": "Alice",
+            "author_email": "alice@example.com",
+            "signed_off_by": True,
+        }
+    ]
+
+
+def test_cli_commit_list_authored_reports_capped_empty_result(mock_urlopen, mock_env, monkeypatch, capsys):
+    monkeypatch.setattr("magpie_gitlab.commits.DEFAULT_MAX_PAGES", 1)
+    commits = {
+        "nodes": [{"author": {"username": "bob"}}],
+        "pageInfo": {"hasNextPage": True, "endCursor": "more"},
+    }
+    mock_urlopen.side_effect = [
+        build_mock_response({"data": {"project": {"repository": {"empty": False, "rootRef": "main"}}}}),
+        build_mock_response({"data": {"project": {"repository": {"commits": commits}}}}),
+    ]
+    monkeypatch.setattr("sys.argv", ["magpie-gitlab", "commit", "list-authored", "group/project", "alice"])
+
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out) == {"items": [], "capped": True}
+    assert mock_urlopen.call_count == 2
+
+
 def test_cli_mr_list_filters(mock_urlopen, mock_env, monkeypatch, capsys):
     mock_urlopen.return_value = build_mock_response([{"iid": 8}, {"iid": 3}])
     monkeypatch.setattr(

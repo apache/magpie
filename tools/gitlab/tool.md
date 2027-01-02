@@ -47,6 +47,7 @@ Standalone comments (`individual_note: true`) are excluded from that count.
 | Read `get_discussion(id)` | `magpie-gitlab mr discussions <project> <mr_iid> --normalized` |
 | Normalize saved MR discussions offline | `magpie-gitlab mr normalize-discussions < discussions.json` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
+| List authored commits | `magpie-gitlab commit list-authored <project> <username>` |
 | Activity: list filed issues | `magpie-gitlab activity list-filed <project> <person> --since <ISO> --end <ISO>` |
 | Activity: list triaged issues | `magpie-gitlab activity list-triaged <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
 | Activity: list commented issues | `magpie-gitlab activity list-commented <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
@@ -75,6 +76,9 @@ For `activity list-triaged`, GitLab counts the person's comments (not system not
 
 - `--limit <int>` caps the total number of items returned for paginated endpoints (`issue list`, `mr list`, `mr diff`, `mr commits`, `mr pipelines`, `mr discussions`).
   The bridge follows `X-Next-Page` until it reaches the limit or runs out of results.
+  For `commit list-authored`, `--limit` sets the maximum number of matching commits in `items` (default 30).
+  The query scans up to 10 GraphQL pages of 100 commits each.
+  It returns `capped: true` if the page cap stops the search before it finds the requested matches and more history remains.
 - `--state <choice>`: Filter items by state:
   - For `issue list`: `opened` (default), `closed`, `all`.
   - For `mr list`: `opened` (default), `closed`, `locked`, `merged`, `all`.

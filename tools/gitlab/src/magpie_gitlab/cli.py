@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 
 from .activity import first_reply, list_commented, list_created, list_filed, list_triaged
 from .client import get_project, load_config, require_confirmation
+from .commits import DEFAULT_COMMIT_LIMIT, list_authored_commits
 from .discussions import normalize_mr_discussions
 from .issues import (
     close_issue,
@@ -68,6 +69,14 @@ def main() -> int:
     repo_subs = repo_p.add_subparsers(dest="action", required=True)
     repo_get = repo_subs.add_parser("get")
     repo_get.add_argument("project")
+
+    # authored commits
+    commit_p = subparsers.add_parser("commit")
+    commit_subs = commit_p.add_subparsers(dest="action", required=True)
+    commit_authored = commit_subs.add_parser("list-authored")
+    commit_authored.add_argument("project")
+    commit_authored.add_argument("person")
+    commit_authored.add_argument("--limit", type=positive_int, default=DEFAULT_COMMIT_LIMIT)
 
     # issue
     issue_p = subparsers.add_parser("issue")
@@ -217,6 +226,8 @@ def main() -> int:
         res = None
         if args.command == "repo" and args.action == "get":
             res = get_project(args.project, config)
+        elif args.command == "commit" and args.action == "list-authored":
+            res = list_authored_commits(args.project, args.person, config, limit=args.limit)
         elif args.command == "issue":
             if args.action == "list":
                 res = list_issues(args.project, config, state=args.state, limit=args.limit)

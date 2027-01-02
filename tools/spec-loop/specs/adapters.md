@@ -374,7 +374,7 @@ by swapping the adapter, not the skill.
   a report built from a private source goes only to a `private` store, and otherwise stays a local file.
   The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
   the operations are in [vetted-command-surface.md](vetted-command-surface.md).
-- `tools/gitlab/` (`magpie-gitlab`) — partial GitLab REST API v4 bridge
+- `tools/gitlab/` (`magpie-gitlab`) — partial GitLab REST API v4 and GraphQL bridge
   (read-only for merge requests and source control), declared
   `contract:tracker + contract:source-control + contract:change-request` with
   `**Coverage:** partial`.
@@ -400,9 +400,15 @@ by swapping the adapter, not the skill.
   `https://gitlab.com` without a token.
   Redirects that change origin or downgrade HTTPS to HTTP are refused so
   the token cannot leak.
-  Paginated reads follow `X-Next-Page` until `--limit` items are collected
+  Paginated REST reads follow `X-Next-Page` until `--limit` items are collected
   (short pages keep paging), or, without `--limit`, stop at 10 pages and
   note the cap on stderr; `--limit` rejects values below 1.
+  `commit list-authored` matches `Commit.author.username` case-insensitively on the
+  default branch and returns up to `--limit` commits (default 30) in `items`.
+  It scans at most 10 GraphQL pages of 100 commits even with an explicit limit.
+  `capped` is true only when the page cap leaves more history to search
+  before the requested number of matches is found.
+  GraphQL POST requests refuse redirects.
   Merge requests and source control are read-only.
   Offline tests mock every HTTP response.
   `mr discussions --normalized` returns `get_discussion` for one MR by ID.
