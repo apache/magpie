@@ -27,7 +27,6 @@ import pytest
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "sync-forbidden-terms.py"
 REPO_ROOT = Path(__file__).resolve().parents[3]
-TARGET_TS = REPO_ROOT / "plugins" / "magpie-security" / "hooks" / "forbidden-terms.ts"
 
 
 def _load() -> ModuleType:
@@ -54,15 +53,14 @@ def test_terms_match_canonical_publication_terms() -> None:
     assert "use-after-free" in names
 
 
-def test_both_targets_carry_the_framework_exemption_data() -> None:
+def test_the_generated_module_carries_the_framework_exemption_data() -> None:
     mod = _load()
-    data = mod.generate_terms_data()
-    for content in (mod.generate_ts_content(data), mod.generate_py_content(data)):
-        assert 'FRAMEWORK_REPO = "apache/magpie"' in content
-        assert '"github-advisory.md",' in content
-        assert '"dependency-vulnerability-audit",' in content
-        assert "ALWAYS_SCANNED_TERMS" in content and '"CVE id", "security fix"' in content
-        assert "FRAMEWORK_ALLOWED_TERMS" in content
+    content = mod.generate_py_content(mod.generate_terms_data())
+    assert 'FRAMEWORK_REPO = "apache/magpie"' in content
+    assert '"github-advisory.md",' in content
+    assert '"dependency-vulnerability-audit",' in content
+    assert "ALWAYS_SCANNED_TERMS" in content and '"CVE id", "security fix"' in content
+    assert "FRAMEWORK_ALLOWED_TERMS" in content
 
 
 def test_generated_python_target_is_importable_and_matches_the_source(tmp_path: Path) -> None:
@@ -80,10 +78,10 @@ def test_generated_python_target_is_importable_and_matches_the_source(tmp_path: 
     assert generated.FRAMEWORK_ALLOWED_TERMS == mod.FRAMEWORK_ALLOWED_TERMS == ("CVE",)
 
 
-def test_framework_allowed_terms_reach_the_ts_target() -> None:
+def test_both_targets_hold_the_same_module() -> None:
     mod = _load()
-    content = mod.generate_ts_content(mod.generate_terms_data())
-    assert 'export const FRAMEWORK_ALLOWED_TERMS: ReadonlyArray<string> = ["CVE"];' in content
+    assert mod.TARGET_GUARD.read_text(encoding="utf-8") == mod.TARGET_PY.read_text(encoding="utf-8")
+    assert mod.TARGET_GUARD.parent.name == "agent_guard"
 
 
 def test_an_always_scanned_label_cannot_be_allowed(monkeypatch) -> None:
@@ -111,11 +109,12 @@ def test_sync_script_check_passes_on_current_tree() -> None:
     assert result.returncode == 0, f"sync-forbidden-terms --check failed: {result.stderr}"
 
 
-def test_sync_script_check_fails_on_ts_drift(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("target", ["TARGET_GUARD", "TARGET_PY"])
+def test_sync_script_check_fails_on_drift(tmp_path: Path, monkeypatch, target: str) -> None:
     mod = _load()
-    fake_ts = tmp_path / "forbidden-terms.ts"
-    fake_ts.write_text("// drifted\n", encoding="utf-8")
+    drifted = tmp_path / "forbidden_terms.py"
+    drifted.write_text("# drifted\n", encoding="utf-8")
 
-    monkeypatch.setattr(mod, "TARGET_TS", fake_ts)
+    monkeypatch.setattr(mod, target, drifted)
     monkeypatch.setattr(sys, "argv", [str(_SCRIPT), "--check"])
     assert mod.main() == 1

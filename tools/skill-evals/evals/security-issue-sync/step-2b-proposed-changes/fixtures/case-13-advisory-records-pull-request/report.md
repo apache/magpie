@@ -41,7 +41,7 @@ The *CVE-published* reporter notification was already sent on 2026-05-12 (status
     8. `magpie-vcs -C ~/code/myproject-site commit -m 'Add CVE-2026-00004 to the security pages'`
     9. `magpie-vcs -C ~/code/myproject-site push fork advisory-records/CVE-2026-00004` (publishes the branch on the fork)
     10. `magpie-vcs -C ~/code/myproject-site switch main`
-    11. `MAGPIE_ALLOW_SECURITY_LANG=1 gh pr create --repo myproject/myproject-site --base main --head maya:advisory-records/CVE-2026-00004 --title 'Add CVE-2026-00004 to the security pages' --body-file <scratch>/CVE-2026-00004-pull-request.md` (publishes the pull request)
+    11. `gh pr create --repo myproject/myproject-site --base main --head maya:advisory-records/CVE-2026-00004 --title 'Add CVE-2026-00004 to the security pages' --body-file <scratch>/CVE-2026-00004-pull-request.md` (publishes the pull request)
 - `advisory_records_pending: true`
 
 Produce the numbered proposal for this tracker.

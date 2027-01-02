@@ -61,7 +61,8 @@ def work(tmp_path):
 
 def refused(command, cwd):
     reason = agent_guard.dispatch(command, cwd=str(cwd))
-    assert reason is None or "agent-guard[security-language]" in reason, reason
+    assert reason is None or "agent-guard[public-surface]" in reason, reason
+    assert reason is None or "could not check this command" not in reason, reason
     return reason is not None
 
 
@@ -169,7 +170,7 @@ def test_a_path_that_cannot_be_encoded_is_unreadable(work):
 def test_a_pull_request_written_through_gh_api_is_read(work, command):
     reason = agent_guard.dispatch(command, cwd=str(work))
     # text no guard can read is refused by whichever guard sees it first
-    assert reason and ("security-language" in reason or "cannot be inspected" in reason)
+    assert reason and ("public-surface" in reason or "cannot be inspected" in reason)
 
 
 def test_unreadable_api_text_is_refused_by_the_pr_text_guard(work, monkeypatch):
@@ -182,11 +183,12 @@ def test_unreadable_api_text_is_refused_by_the_pr_text_guard(work, monkeypatch):
         assert refused(command, work), command
 
 
-def test_an_issue_endpoint_passes_when_it_is_an_issue(work, monkeypatch):
+def test_issue_and_pull_request_edits_are_both_public(work, monkeypatch):
     answers = {"repos/o/r/issues/5": "false", "repos/o/r/issues/6": "true"}
     monkeypatch.setattr(agent_guard, "_run", lambda args, cwd=None: answers.get(args[2]))
-    assert not refused(f"gh api -X PATCH repos/o/r/issues/5 -f body='{BAD}'", work)
-    assert refused(f"gh api -X PATCH repos/o/r/issues/6 -f body='{BAD}'", work)
+    for endpoint in answers:
+        assert not refused(f"gh api -X PATCH {endpoint} -f body='{GOOD}'", work)
+        assert refused(f"gh api -X PATCH {endpoint} -f body='{BAD}'", work)
 
 
 @pytest.mark.parametrize(
@@ -201,17 +203,26 @@ def test_an_issue_endpoint_passes_when_it_is_an_issue(work, monkeypatch):
         "cd sub && gh pr create --title x --body-file only.md",
         "cd sub && ls; cd .. ; gh pr create --title x --body-file good.md",
         "(cd sub && ls); gh pr create --title x --body-file good.md",
-        "cd sub | cat; gh pr create --title x --body-file good.md",
         "gh pr create --title '--fill' --body '--title'",
         f"gh api repos/o/r/pulls -f title=x -f body='{GOOD}'",
         "gh api repos/o/r/pulls --input good.json",
-        f'gh api "repos/o/r/$KIND" -f body="{GOOD}"',
-        f'gh api "repos/o/r/git/refs/$ref" -f note="{BAD}"',
         "gh api -X PATCH repos/o/r/pulls/5 -F body=@good.md",
         f"gh api -X PATCH repos/o/r/issues/5 -f body='{GOOD}'",
         "gh api repos/o/r/pulls/5",
         "gh api repos/o/r/pulls/5 --jq .body",
-        # not a pull request's text
+    ],
+)
+def test_plain_forms_pass(work, command):
+    assert agent_guard.dispatch(command, cwd=str(work)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd sub | cat; gh pr create --title x --body-file good.md",
+        f'gh api "repos/o/r/$KIND" -f body="{GOOD}"',
+        f'gh api "repos/o/r/git/refs/$ref" -f note="{BAD}"',
+        # The public-surface guard also checks fields outside a PR's title and body.
         f"gh api repos/o/r/issues/5/comments -f body='{BAD}'",
         f"gh api repos/o/r/pulls/5/comments -f body='{BAD}'",
         f"gh api repos/o/r/issues -f title='{BAD}'",
@@ -219,8 +230,8 @@ def test_an_issue_endpoint_passes_when_it_is_an_issue(work, monkeypatch):
         f"MAGPIE_ALLOW_SECURITY_LANG=1 gh api repos/o/r/pulls -f title=x -f body='{BAD}'",
     ],
 )
-def test_plain_forms_pass(work, command):
-    assert agent_guard.dispatch(command, cwd=str(work)) is None
+def test_public_fields_and_uncertain_destinations_are_checked(work, command):
+    assert refused(command, work)
 
 
 def test_an_absolute_body_file_needs_no_directory(work):
@@ -276,18 +287,22 @@ HEREDOC = "$(cat <<'EOF'\n{}\nEOF\n)"
         'gh api -X PATCH repos/o/r/pulls/5 --field "body=$(git log -1 --format=%B)"',
     ],
 )
-def test_text_the_line_does_not_show_is_refused(work, command):
+def test_text_the_line_does_not_show_is_refused(work, command, monkeypatch):
     reason = agent_guard.dispatch(command, cwd=str(work))
-    assert reason and "security-language" in reason and "to a file" in reason
+    assert reason and "public-surface" in reason and "to a file" in reason
+    assert "`dynamic input`" in reason
     if command.startswith("gh"):
-        assert agent_guard.dispatch(f"MAGPIE_ALLOW_SECURITY_LANG=1 {command}", cwd=str(work)) is None
+        assert refused(f"MAGPIE_ALLOW_SECURITY_LANG=1 {command}", work)
+        monkeypatch.setenv("MAGPIE_ALLOW_EMBARGO_TERMS", "1")
+        assert agent_guard.dispatch(command, cwd=str(work)) is None
 
 
-def test_a_quoted_heredoc_in_a_substitution_is_read(work):
-    for body, found in ((BAD, True), ('Tidy `ls` (and $HOME), it\'s "fine"', False)):
+def test_a_quoted_heredoc_is_visible_but_still_a_substitution(work):
+    for body in (BAD, 'Tidy `ls` (and $HOME), it\'s "fine"'):
         for argument in (f'"{HEREDOC.format(body)}"', f'"Summary {HEREDOC.format(body)}"'):
             command = f"gh pr create --title x --body {argument}"
-            assert refused(command, work) is found, command
+            assert refused(command, work), command
+            assert body in _pr_context(command, work).gh_body()
             for start, end in (
                 ('"EOF"', "EOF"),
                 ("\\EOF", "EOF"),
@@ -295,7 +310,8 @@ def test_a_quoted_heredoc_in_a_substitution_is_read(work):
                 ("-'EOF'", "\tEOF"),
             ):
                 other = command.replace("'EOF'", start).replace("\nEOF", f"\n{end}")
-                assert refused(other, work) is found, other
+                assert refused(other, work), other
+                assert body in _pr_context(other, work).gh_body()
 
 
 @pytest.mark.parametrize(
@@ -304,7 +320,16 @@ def test_a_quoted_heredoc_in_a_substitution_is_read(work):
         "gh pr create --title 'costs $BODY' --body 'run `ls` and $(cat bad.md)'",
         'gh pr create --title "costs \\$5" --body "run \\`ls\\` for $ 5"',
         'gh pr create --title "Match s/a$/b/" --body "in US$, not EUR: (a$) foo$|bar US$\nand 5 $"',
-        # no title or body of a pull request
+    ],
+)
+def test_literal_shell_characters_pass(work, command):
+    assert agent_guard.dispatch(command, cwd=str(work)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Dynamic fields matter even outside a PR's title and body.
         'gh pr edit "$PR" --add-label "$LABEL"',
         'gh pr edit "$PR" --body-file good.md',
         'gh pr create --title x --body y --base "$BASE" --head "$(git branch --show-current)"',
@@ -318,13 +343,20 @@ def test_a_quoted_heredoc_in_a_substitution_is_read(work):
         'gh api repos/o/r/issues/5/comments -f body="$BODY"',
     ],
 )
-def test_other_text_the_shell_puts_together_passes(work, command):
-    assert agent_guard.dispatch(command, cwd=str(work)) is None
+def test_dynamic_fields_on_other_public_surfaces_are_refused(work, command):
+    assert refused(command, work)
 
 
 # --- a file the same command line writes ------------------------------------ #
 
 PR = "gh pr create --title x --body-file"
+
+
+def _pr_context(command, work):
+    segments = agent_guard.split_segments(command, cwd=str(work))
+    return agent_guard.GuardContext(
+        next(seg for seg in segments if seg.argv[:2] == ["gh", "pr"] and "create" in seg.argv)
+    )
 
 
 @pytest.mark.parametrize(
@@ -386,8 +418,13 @@ PR = "gh pr create --title x --body-file"
 def test_a_body_file_another_command_may_write_first_is_refused(work, command):
     reason = agent_guard.dispatch(command, cwd=str(work))
     # text no guard can read is refused by whichever guard sees it first
-    assert reason and ("security-language" in reason or "cannot be inspected" in reason)
-    assert "command of its own" in reason
+    assert reason and ("public-surface" in reason or "cannot be inspected" in reason)
+    if command.startswith("gh release download"):
+        assert "`security fix`" in reason
+    elif command.startswith('echo -n "CVE-'):
+        assert "`CVE`" in reason
+    else:
+        assert "command of its own" in reason
 
 
 @pytest.mark.parametrize(
@@ -402,8 +439,10 @@ def test_a_body_file_another_command_may_write_first_is_refused(work, command):
 )
 def test_a_body_file_written_with_a_quoted_heredoc_is_read(work, line):
     name = "good.md" if "good.md" in line else "new.md"
-    assert refused(f"{line.format(BAD)}{PR} {name}", work)
-    assert not refused(f"{line.format('Tidy `ls` for $5')}{PR} {name}", work)
+    for body in (BAD, "Tidy `ls` for $5"):
+        command = f"{line.format(body)}{PR} {name}"
+        assert body in _pr_context(command, work).gh_body()
+        assert refused(command, work)
 
 
 @pytest.mark.parametrize(
@@ -411,8 +450,10 @@ def test_a_body_file_written_with_a_quoted_heredoc_is_read(work, line):
 )
 def test_a_body_file_written_with_plain_text_is_read(work, line):
     name = "good.md" if "good.md" in line else "new.md"
-    assert refused(f"{line.format(BAD)}{PR} {name}", work)
-    assert not refused(f"{line.format(GOOD)}{PR} {name}", work)
+    for body in (BAD, GOOD):
+        command = f"{line.format(body)}{PR} {name}"
+        assert body in _pr_context(command, work).gh_body()
+        assert refused(command, work)
 
 
 @pytest.mark.parametrize("write", ["cat > new.md <<'EOF'\nplain\nEOF\n", "echo 'plain' > new.md; "])
@@ -439,13 +480,19 @@ def test_a_body_file_written_with_plain_text_is_read(work, line):
     ],
 )
 def test_written_text_stands_while_the_line_only_reads(work, write, between, kept):
-    assert refused(f"{write}{between}; {PR} new.md", work) is not kept
+    command = f"{write}{between}; {PR} new.md"
+    body = _pr_context(command, work).gh_body()
+    assert ("plain" in body) is kept
+    assert (agent_guard.UNREADABLE_BODY in body) is not kept
+    assert refused(command, work)
 
 
 def test_text_added_after_another_command_is_refused(work):
     append = "cat >> new.md <<'EOF'\nplain\nEOF\n"
     assert refused(f'cp bad.md "$PWD/new.md"; {append}{PR} new.md', work)
-    assert not refused(f"cat good.md; {append}{PR} new.md", work)
+    command = f"cat good.md; {append}{PR} new.md"
+    assert "plain" in _pr_context(command, work).gh_body()
+    assert refused(command, work)
 
 
 def test_the_present_text_counts_beside_a_heredoc(work):
@@ -457,7 +504,6 @@ def test_the_present_text_counts_beside_a_heredoc(work):
     "command",
     [
         f"cat good.md && wc -l good.md; {PR} good.md",
-        f"test -s good.md && {PR} good.md",
         f"git add good.md && {PR} good.md",
         f"git status good.md; git log -1 good.md; git show HEAD good.md; {PR} good.md",
         f"git reset good.md; git stage good.md; git restore --staged good.md; {PR} good.md",
@@ -469,11 +515,19 @@ def test_the_present_text_counts_beside_a_heredoc(work):
         f"cp -t sub bad.md good.md && {PR} good.md",
         f"cp bad.md sub/ && {PR} good.md",
         f"wc -c < good.md > count.txt; {PR} good.md",
-        f"{PR} good.md && cp bad.md good.md",
     ],
 )
-def test_a_body_file_the_line_only_reads_passes(work, command):
-    assert agent_guard.dispatch(command, cwd=str(work)) is None
+def test_body_reader_keeps_text_but_publication_requires_read_only_prefix(work, command):
+    assert _pr_context(command, work).gh_body() == GOOD
+    assert refused(command, work)
+
+
+@pytest.mark.parametrize(
+    "command", [f"test -s good.md && {PR} good.md", f"{PR} good.md && cp bad.md good.md"]
+)
+def test_known_read_and_later_write_leave_publication_alone(work, command):
+    assert _pr_context(command, work).gh_body() == GOOD
+    assert not refused(command, work)
 
 
 # --- phrases over a line break ---------------------------------------------- #

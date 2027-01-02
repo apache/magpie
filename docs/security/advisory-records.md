@@ -161,7 +161,7 @@ The operator adds the fork as a remote of the working copy once (`git remote add
 | 8 | `commit -m "<message>"` | local |
 | 9 | `push <fork remote> <pull-request branch>` | publishes the branch on the operator's fork |
 | 10 | `switch <base branch>` | local only: the next run starts from the base branch again |
-| 11 | `MAGPIE_ALLOW_SECURITY_LANG=1 gh pr create --repo <site repo> --base <base> --head <fork owner>:<branch> --title "<title>" --body-file <file>` | publishes the pull request |
+| 11 | `gh pr create --repo <site repo> --base <base> --head <fork owner>:<branch> --title "<title>" --body-file <file>` | publishes the pull request |
 
 Steps 1 to 10 are [`magpie-vcs`](../../tools/vcs/README.md) commands; step 11 is a plain `gh` command.
 Between steps 8 and 9 sync runs the configured [adversarial review](../../tools/adversarial-review/README.md), as every pull-request-opening skill does;
@@ -266,24 +266,23 @@ Until both are there, `vetted-op-git` refuses and sync hands over the `magpie-vc
 ### The publication guards
 
 The pull request is opened only after the planner's gate (cve.org `PUBLISHED` and a `vendor-advisory` reference, the confirmed announcement URL when one is given), so naming the CVE is right.
-Four guards look at publishing commands; each was checked against the commands above:
+These guards look at publishing commands; each was checked against the commands above:
 
-- **agent-guard's `security-language` guard** refuses a CVE ID in the title or body of any `gh pr create`, whatever the repository, except a private destination (`tracker_repo` or `private_repos`), which a site repository is not.
-  Its documented exemption for a disclosure that is already public is the inline `MAGPIE_ALLOW_SECURITY_LANG=1`,
-  so the planner puts it on step 11, where the user sees it in the command they confirm.
-  Without it the default title (`Add {cve_id} to the security pages`) is refused.
-- **The `public-surface-scrub` hook** (the `magpie-security` plugin's mod) scrubs only commands aimed at the project's `upstream_repo`, a repository of the same name, or an undetermined one.
+- **agent-guard's public-surface scrub** (the `public-surface` guard of the `magpie-security` plugin) refuses the CVE in the title or body of step 11
+  unless the command is aimed at a private destination (`tracker_repo` or `private_repos`), which a site repository is not,
+  or at a repository unrelated to the project's `upstream_repo`.
   `gh pr create --repo <site repo>` names its target, so a site repository named differently from the source repository passes,
-  once the hook confirms the upstream from the tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the tracker named by the manifest at `HEAD`, naming itself `tracker_repo`, and private on GitHub);
+  once the guard confirms the upstream from the tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the tracker named by the manifest at `HEAD`, naming itself `tracker_repo`, and private on GitHub);
   and GitHub gives the site repository no name (after a rename redirect, or as a fork's parent or source) that is the upstream or a fork of it;
   a local manifest or `user.md` can add an upstream but never make a repository unrelated.
-  A project whose site lives in the source repository itself, whose tracker's GitHub manifest names no `upstream_repo`, or where that lookup fails, is refused (`CVE`, `CVE id`);
-  that hook honours only `MAGPIE_ALLOW_EMBARGO_TERMS=1` set before the session starts, never an inline one, so such a project should keep the direct mode or have a maintainer open the pull request.
+  A project whose site lives in the source repository itself, whose tracker's GitHub manifest names no `upstream_repo`, or where that lookup fails, is refused (`CVE`, `CVE id`).
+  The guard honours only `MAGPIE_ALLOW_EMBARGO_TERMS=1` in the environment the agent starts with, never an assignment on the command,
+  so such a project should keep the direct mode or have a maintainer open the pull request.
 - **`magpie-vcs`** scrubs a commit message or a branch name only with `--scrub`, which the planner does not pass,
-  and the hook does not inspect `magpie-vcs` commands, so the commit message and the `advisory-records/<CVE-ID>` branch name are not refused.
+  and the scrub does not inspect `magpie-vcs` commands, so the commit message and the `advisory-records/<CVE-ID>` branch name are not refused.
 - **`vetted-op-git git-pr-create`** refuses every never-publish term in the title and body, except those its policy's `[git] published_terms` names.
   The site policy names the record's identifier only (`CVE id`, `CVE`), so the default title and the body pass, and a body that strayed into any other term
-  (`vulnerability`, `advisory`, a vulnerability class) is still refused. Neither agent-guard nor the hook inspects `vetted-op-git` commands,
+  (`vulnerability`, `advisory`, a vulnerability class) is still refused. agent-guard does not inspect `vetted-op-git` commands,
   and a project whose site lives in the source repository cannot use this route either: its one policy must not let the identifier through.
 
 ## Backfilling records published earlier
@@ -318,4 +317,4 @@ For one pull request per record instead, run the planner once per record.
   the release date (only to create a section), the date the report arrived, and fix commits when no `patch` reference is a commit URL.
 - The default *Affects* text is the record's version range (`>= 9.0.0, < 9.0.99`); a project that writes it differently passes `--affects`.
 - Pull-request mode opens the pull request with `gh`, so the site repository has to be on GitHub; it needs a Git working copy with the operator's fork as a remote.
-- A site that lives in the source repository itself cannot use pull-request mode from an agent session: the `public-surface-scrub` hook refuses the pull request's text there (see [The publication guards](#the-publication-guards)).
+- A site that lives in the source repository itself cannot use pull-request mode from an agent session: agent-guard's public-surface scrub refuses the pull request's text there (see [The publication guards](#the-publication-guards)).

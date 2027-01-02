@@ -1,23 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Licensed to the Apache Software Foundation (ASF) under one
-// or more contributor license agreements.  See the NOTICE file
-// distributed with this work for additional information
-// regarding copyright ownership.  The ASF licenses this file
-// to you under the Apache License, Version 2.0 (the
-// "License"); you may not use this file except in compliance
-// with the License.  You may obtain a copy of the License at
-//
-//   http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing,
-// software distributed under the License is distributed on an
-// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-// KIND, either express or implied.  See the License for the
-// specific language governing permissions and limitations
-// under the License.
-
-export default [
+[
   {
     "name": "a framework PR may name the framework identifiers",
     "command": "gh pr create --repo apache/magpie --title \"fix(security-cve-allocate): grant rollup-amend-latest\" --body \"Touches generate-cve-json\"",
@@ -4173,7 +4154,7 @@ export default [
     }
   },
   {
-    "name": "preserves virtualCwd across brace group { cd ...; } so subsequent command runs in tracker",
+    "name": "a cd inside a brace group leaves the directory unknown, so the tracker is not exempt",
     "command": "{ cd ../tracker; gh issue view 1; }; git commit -m \"Fix CVE-2026-1234 SSRF\"",
     "cwd": "/home/dev/upstream-airflow",
     "files": {
@@ -4189,7 +4170,11 @@ export default [
       "git show HEAD:.apache-magpie-overrides/project.md @ /home/dev/tracker": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n"
     },
     "expect": {
-      "blocked": false
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
     }
   },
   {
@@ -4750,7 +4735,7 @@ export default [
     }
   },
   {
-    "name": "3. pushd and builtin cd track directory changes across sequential operators [3: pushd should be safe read-only and allow neutral -F file read]",
+    "name": "3. pushd leaves the directory unknown, so a relative message file cannot be read",
     "command": "pushd /home/dev/upstream && git commit -F msg.txt",
     "cwd": "/tracker",
     "files": {
@@ -4759,7 +4744,7 @@ export default [
       "/home/dev/upstream/msg.txt": "Clean commit description"
     },
     "expect": {
-      "blocked": false
+      "blocked": true
     }
   },
   {
@@ -8935,5 +8920,2452 @@ export default [
     "expect": {
       "blocked": true
     }
+  },
+  {
+    "name": "input the hook cannot read > the command's own input, named as a file, is dynamic input [1]",
+    "command": "printf 'Fix CVE-2026-1234 SSRF' | git commit -F /dev/stdin",
+    "cwd": "/home/dev/airflow",
+    "files": {},
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "input the hook cannot read > the command's own input, named as a file, is dynamic input [2]",
+    "command": "git commit -F /dev/stdin < msg.txt",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/home/dev/airflow/msg.txt": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "input the hook cannot read > the command's own input, named as a file, is dynamic input [3]",
+    "command": "git commit --file=/dev/fd/0 < msg.txt",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/home/dev/airflow/msg.txt": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "input the hook cannot read > the command's own input, named as a file, is dynamic input [4]",
+    "command": "git commit -F /proc/self/fd/0 < msg.txt",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/home/dev/airflow/msg.txt": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "input the hook cannot read > the command's own input, named as a file, is dynamic input [5]",
+    "command": "git commit -F /dev/./stdin < msg.txt",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/home/dev/airflow/msg.txt": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "input the hook cannot read > the command's own input, named as a file, is dynamic input [6]",
+    "command": "gh pr create -R apache/airflow -t x --body-file /dev/stdin < body.md",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/home/dev/airflow/body.md": "Fix CVE-2026-1234"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "input the hook cannot read > the command's own input, named as a file, is dynamic input [7]",
+    "command": "gh api repos/apache/airflow/issues/1/comments -F body=@/dev/stdin < body.md",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/home/dev/airflow/body.md": "Fix CVE-2026-1234"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "input the hook cannot read > the command's own input, named as a file, is dynamic input [8]",
+    "command": "gh release edit v1 -R apache/airflow --notes-file=/dev/fd/3 3< notes.md",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/home/dev/airflow/notes.md": "Fix CVE-2026-1234"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "input the hook cannot read > a device is not a file the hook reads",
+    "command": "git commit -F /dev/zero",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "input the hook cannot read > a file under /proc is not one the hook reads",
+    "command": "gh pr comment 5 -R apache/airflow --body-file /proc/1/environ",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "gh pr merge > the -t short form of --subject is scanned",
+    "command": "gh pr merge 5 -R apache/airflow --squash -t \"Fix CVE-2026-1234 SSRF\"",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "gh pr merge > a clustered -t subject is scanned",
+    "command": "gh pr merge 5 -R apache/airflow --squash \"-tFix CVE-2026-1234\"",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "gh pr merge > a neutral -t subject passes",
+    "command": "gh pr merge 5 -R apache/airflow --squash -t \"Tidy the parser\"",
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a file an earlier command may have written > a redirection anywhere in it, a leading one included, makes the file dynamic input [1]",
+    "command": ">/tmp/msg cat draft.md; git commit -F /tmp/msg",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/tmp/msg": "Tidy the parser",
+      "/home/dev/airflow/draft.md": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "a file an earlier command may have written > a redirection anywhere in it, a leading one included, makes the file dynamic input [2]",
+    "command": "> /tmp/msg cat draft.md && git commit -F /tmp/msg",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/tmp/msg": "Tidy the parser",
+      "/home/dev/airflow/draft.md": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "a file an earlier command may have written > a redirection anywhere in it, a leading one included, makes the file dynamic input [3]",
+    "command": "cat draft.md 2>/tmp/msg; git commit -F /tmp/msg",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/tmp/msg": "Tidy the parser",
+      "/home/dev/airflow/draft.md": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "a file an earlier command may have written > a redirection anywhere in it, a leading one included, makes the file dynamic input [4]",
+    "command": "cat draft.md 3>/tmp/msg; git commit -F /tmp/msg",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/tmp/msg": "Tidy the parser",
+      "/home/dev/airflow/draft.md": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "a file an earlier command may have written > a redirection anywhere in it, a leading one included, makes the file dynamic input [5]",
+    "command": "cat draft.md &>/tmp/msg; git commit -F /tmp/msg",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/tmp/msg": "Tidy the parser",
+      "/home/dev/airflow/draft.md": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "a file an earlier command may have written > a redirection anywhere in it, a leading one included, makes the file dynamic input [6]",
+    "command": "cat draft.md >|/tmp/msg; git commit -F /tmp/msg",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/tmp/msg": "Tidy the parser",
+      "/home/dev/airflow/draft.md": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "a file an earlier command may have written > a redirection anywhere in it, a leading one included, makes the file dynamic input [7]",
+    "command": "cat draft.md >&/tmp/msg; git commit -F /tmp/msg",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/tmp/msg": "Tidy the parser",
+      "/home/dev/airflow/draft.md": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "a file an earlier command may have written > duplicating a descriptor or a quoted > writes no file [1]",
+    "command": "printf 'ready' 2>&1; git commit -F /tmp/msg",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/tmp/msg": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a file an earlier command may have written > duplicating a descriptor or a quoted > writes no file [2]",
+    "command": "echo '>/tmp/msg'; git commit -F /tmp/msg",
+    "cwd": "/home/dev/airflow",
+    "files": {
+      "/tmp/msg": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "the override > MAGPIE_ALLOW_EMBARGO_TERMS=0 does not turn the scrub off",
+    "command": "git commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "env": {
+      "MAGPIE_ALLOW_EMBARGO_TERMS": "0"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the override > MAGPIE_ALLOW_EMBARGO_TERMS=no does not turn the scrub off",
+    "command": "git commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "env": {
+      "MAGPIE_ALLOW_EMBARGO_TERMS": "no"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the override > MAGPIE_ALLOW_EMBARGO_TERMS=true does not turn the scrub off",
+    "command": "git commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "env": {
+      "MAGPIE_ALLOW_EMBARGO_TERMS": "true"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the override > MAGPIE_ALLOW_EMBARGO_TERMS=yes does not turn the scrub off",
+    "command": "git commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "env": {
+      "MAGPIE_ALLOW_EMBARGO_TERMS": "yes"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the override > MAGPIE_ALLOW_EMBARGO_TERMS=1 in the hook's environment turns the scrub off",
+    "command": "git commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "env": {
+      "MAGPIE_ALLOW_EMBARGO_TERMS": "1"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "command names in another letter case > a case-insensitive filesystem runs them as git and gh, so they are scanned [1]",
+    "command": "GIT commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "command names in another letter case > a case-insensitive filesystem runs them as git and gh, so they are scanned [2]",
+    "command": "Git -C . commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "command names in another letter case > a case-insensitive filesystem runs them as git and gh, so they are scanned [3]",
+    "command": "Gh pr create -R apache/airflow -t \"Fix CVE-2026-1234\" -b x",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "command names in another letter case > a case-insensitive filesystem runs them as git and gh, so they are scanned [4]",
+    "command": "/usr/local/bin/GH issue comment 5 -R apache/airflow -b \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "command names in another letter case > a case-insensitive filesystem runs them as git and gh, so they are scanned [5]",
+    "command": "SUDO git commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "wrappers the engine does not look through > a git or gh command behind one is blocked as wrapped [1]",
+    "command": "ionice -c3 git commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "wrappers the engine does not look through > a git or gh command behind one is blocked as wrapped [2]",
+    "command": "flock /tmp/lock git commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "wrappers the engine does not look through > a git or gh command behind one is blocked as wrapped [3]",
+    "command": "unbuffer gh pr create -R apache/airflow -t \"Fix CVE-2026-1234\" -b x",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "wrappers the engine does not look through > a git or gh command behind one is blocked as wrapped [4]",
+    "command": "chrt -i 0 git commit -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "wrappers the engine does not look through > a git or gh command behind one is blocked as wrapped [5]",
+    "command": "taskset -c 0 gh issue comment 5 -R apache/airflow -b \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "wrappers the engine does not look through > a git or gh command behind one is blocked as wrapped [6]",
+    "command": "find . -maxdepth 0 -exec git commit -m \"Fix CVE-2026-1234\" \\;",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "wrappers the engine does not look through > a git or gh command behind one is blocked as wrapped [7]",
+    "command": "parallel git commit -m {} ::: \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "wrappers the engine does not look through > a git command behind one is blocked as wrapped whatever it says",
+    "command": "ionice -c3 git commit -m \"Tidy the parser\"",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "wrapped command",
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "wrappers the engine does not look through > one running no publishing command passes",
+    "command": "find . -name '*.git' -print",
+    "cwd": "/home/dev/airflow",
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a disclosure term next to a CJK letter is found",
+    "command": "git commit -m \"修复CVE-2026-1234漏洞\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "a disclosure term next to a Hangul letter is found",
+    "command": "gh issue comment 5 -R apache/airflow --body \"SSRF를 막음\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a disclosure term next to a kana letter is found",
+    "command": "gh pr create -R apache/airflow --title \"XSS対策\" --body \"x\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "XSS"
+      ]
+    }
+  },
+  {
+    "name": "a disclosure phrase next to a Hangul letter is found",
+    "command": "git commit -m \"path traversal을 수정\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "path traversal"
+      ]
+    }
+  },
+  {
+    "name": "a disclosure term next to an accented letter is found",
+    "command": "git commit -m \"Correctif CVE-2026-1234é\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "a file gh uploads after pushd cannot be read, so the command blocks",
+    "command": "pushd /home/dev/up && gh gist create --public notes.md",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads inside a brace group cannot be read, so the command blocks",
+    "command": "{ cd /home/dev/up; gh gist create --public notes.md; }",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads after a cd that may not run cannot be read, so the command blocks",
+    "command": "cd /home/dev/up || exit; gh gist create --public notes.md",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads under a -f name, in an unknown directory, blocks",
+    "command": "pushd /home/dev/up && gh gist create --public -f notes.md notes.md",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh gist edit uploads, in an unknown directory, blocks",
+    "command": "pushd /home/dev/up && gh gist edit abc notes.md",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh gist edit --add uploads, in an unknown directory, blocks",
+    "command": "pushd /home/dev/up && gh gist edit abc --add notes.md",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads by its absolute path is read in an unknown directory",
+    "command": "pushd /home/dev/up && gh gist create -d tidy /home/dev/up/notes.md",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a clean file gh uploads by its absolute path passes in an unknown directory",
+    "command": "pushd /home/dev/up && gh gist create -d tidy /home/dev/up/clean.md",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a file gh uploads that exists but cannot be read blocks",
+    "command": "gh gist create --public big.log",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/big.log": null
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a release asset that exists but cannot be read blocks",
+    "command": "gh release upload v1 big.log -R apache/airflow",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/big.log": null
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a release asset is read without its #label",
+    "command": "gh release upload v1 \"notes.md#Build notes\" -R apache/airflow",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a release create asset is read",
+    "command": "gh release create v1 notes.md -R apache/airflow --notes \"Tidy\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a release create asset that exists but cannot be read blocks",
+    "command": "gh release create v1 big.log -R apache/airflow --notes \"Tidy\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/big.log": null
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a word of a scanned gh command that names a file that cannot be read blocks",
+    "command": "gh issue develop 5 -R apache/airflow big.log",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/big.log": null
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads after a command on the line that may write it is dynamic",
+    "command": "touch notes.md; gh gist create notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "gh uploading /dev/stdin is dynamic",
+    "command": "gh gist create /dev/stdin",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh gist new uploads after pushd cannot be read, so the command blocks",
+    "command": "pushd /home/dev/up && gh gist new --public notes.md",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh gist new uploads inside a brace group cannot be read, so the command blocks",
+    "command": "{ cd /home/dev/up; gh gist new --public notes.md; }",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "an asset gh release new uploads after pushd cannot be read, so the command blocks",
+    "command": "pushd /home/dev/up && gh release new v1 notes.md -R apache/airflow",
+    "cwd": "/home/dev",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "gh release new reads its asset without its #label",
+    "command": "gh release new v1 \"notes.md#Build notes\" -R apache/airflow",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "gh pr new --fill reuses the commit messages, which is dynamic",
+    "command": "gh pr new --fill",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads under a quoted pattern gh expands cannot be read, so the command blocks",
+    "command": "gh gist create --public 'note*'",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads under a shell pattern cannot be read, so the command blocks [1: *]",
+    "command": "gh gist create --public *.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads under a shell pattern cannot be read, so the command blocks [2: ?]",
+    "command": "gh release create v1 notes.?d -R apache/airflow",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads under a shell pattern cannot be read, so the command blocks [3: []",
+    "command": "gh release upload v1 note[s].md -R apache/airflow",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads under a ~ name cannot be read, so the command blocks [1: gist create]",
+    "command": "gh gist create --public ~/notes.md",
+    "cwd": "/home/dev/up",
+    "env": {
+      "HOME": "/home/x"
+    },
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/x/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "a file gh uploads under a ~ name cannot be read, so the command blocks [2: gist edit --add]",
+    "command": "gh gist edit abc -a ~/notes.md",
+    "cwd": "/home/dev/up",
+    "env": {
+      "HOME": "/home/x"
+    },
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/x/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "gh gist create naming no file uploads its input, which is dynamic [1: a pipe]",
+    "command": "cat notes.md | gh gist create --public",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "gh gist create naming no file uploads its input, which is dynamic [2: inherited]",
+    "command": "gh gist new --public -d tidy",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "gh gist create naming no file uploads its input, which is dynamic [3: another descriptor]",
+    "command": "gh gist create --public <&3",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "gh gist create naming no file uploads its input, which is dynamic [4: an output redirection names no file]",
+    "command": "cat notes.md | gh gist create --public 2>/dev/null",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "gh gist create naming no file uploads its input, which is dynamic [5: a named descriptor]",
+    "command": "cat notes.md | gh gist create --public {fd}<clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "gh gist create naming no file uploads the file its input is redirected from [1: separate word]",
+    "command": "gh gist create --public < notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "gh gist create naming no file uploads the file its input is redirected from [2: one word]",
+    "command": "gh gist create --public <notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "gh gist create naming no file uploads the file its input is redirected from [3: after --]",
+    "command": "gh gist create -- <notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "gh gist create naming no file uploads the file its input is redirected from [4: a clean file passes]",
+    "command": "gh gist create --public < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [1: gist create -pd with a pipe]",
+    "command": "cat notes.md | gh gist create -pd \"Session notes\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [2: gist create -pf with a pipe]",
+    "command": "cat notes.md | gh gist create -pf session.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [3: gist create -wd with a pipe]",
+    "command": "cat notes.md | gh gist create -wd \"Session notes\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [4: the description is no file]",
+    "command": "gh gist create -pd 'what?' clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [5: the description is no file, the file is read]",
+    "command": "gh gist create -pd 'what?' notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [6: pr create -dt]",
+    "command": "gh pr create -dt \"Fix CVE-2026-1234\" -b ok",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [7: pr create -db]",
+    "command": "gh pr create -db \"Fix CVE-2026-1234\" -t ok",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [8: pr create -dF]",
+    "command": "gh pr create -dF notes.md -t ok",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [9: pr create -df reuses the commit messages]",
+    "command": "gh pr create -df -t ok -b ok",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [10: pr merge -st]",
+    "command": "gh pr merge 1 -st \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [11: pr close -dc]",
+    "command": "gh pr close 1 -dc \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [12: issue comment -wb]",
+    "command": "gh issue comment 1 -wb \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [13: api -if]",
+    "command": "gh api repos/apache/airflow/issues -if title=\"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [14: pr create -Hfeat -t]",
+    "command": "gh pr create -Hfeat -t \"Fix CVE-2026-1234\" -b ok",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [15: pr create -lfeat -b]",
+    "command": "gh pr create -lfeat -b \"Fix CVE-2026-1234\" -t ok",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "short flags in one word are read as gh reads them, the first that takes a value taking the rest of the word or the next word [16: issue edit -mnext -t]",
+    "command": "gh issue edit 1 -mnext -t \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [1: a quoted > before a release asset]",
+    "command": "gh release create v1 '>' notes.md -R apache/airflow",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [2: a quoted 2> before a release asset]",
+    "command": "gh release new v1 '2>' notes.md -R apache/airflow",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [3: between a flag and its value]",
+    "command": "cat notes.md | gh gist create -d 2>/dev/null x.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [4: between -b and its value]",
+    "command": "gh pr create -t ok -b 2>/dev/null \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [5: before the gh group]",
+    "command": "gh 2>/dev/null pr create -t \"Fix CVE-2026-1234\" -b ok",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [6: between -m and its value]",
+    "command": "git commit -m 2>/dev/null \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [7: between -f and its value]",
+    "command": "gh api repos/apache/airflow/issues -f 2>/dev/null title=\"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [8: a body that starts with >]",
+    "command": "gh pr comment 1 -R apache/airflow -b \"> Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [9: < /dev/null where gh reads no input]",
+    "command": "gh release create v1 clean.md -R apache/airflow < /dev/null",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/dev/null": null
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [10: 0</dev/null where gh reads no input]",
+    "command": "gh release upload v1 clean.md -R apache/airflow 0</dev/null",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/dev/null": null
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [11: a body that starts with an HTML comment]",
+    "command": "gh pr edit 1 -R apache/airflow --body \"<!-- x -->\" --title \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [12: a message that starts with >]",
+    "command": "git commit -m \"> q\" -m \"Fix CVE-2026-1234\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [13: a quoted < as the title]",
+    "command": "gh pr create -R apache/airflow -t \"<\" -F notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [14: the pr-triage marker before a title]",
+    "command": "gh pr edit 1 --body \"<!-- pr-triage --> rebased\" --title \"Fix CVE-2026-1234\" --repo=apache/airflow",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [15: the pr-triage marker before a body file]",
+    "command": "gh pr comment 1 --body \"<!-- pr-triage --> thanks\" --body-file notes.md --repo=apache/airflow",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [16: a body that starts with > keeps a second --repo= from being swallowed]",
+    "command": "gh issue comment 5 --repo=org/proj-s --body \"> Fix CVE-2026-1234 SSRF\" --repo=org/proj",
+    "cwd": "/home/dev/proj-s",
+    "files": {
+      "/home/dev/proj-s/.apache-magpie-overrides/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "/home/dev/proj-s/.git/config": "[remote \"origin\"]\nurl = https://github.com/org/proj-s.git\n"
+    },
+    "lookups": {
+      "gh api repos/org/proj-internal --jq .visibility": "private\n",
+      "gh api repos/org/proj-internal --jq [.full_name, .parent.full_name, .source.full_name]": "[\"org/proj-internal\",null,null]\n",
+      "gh api repos/org/proj-s --jq .visibility": "private\n",
+      "gh api repos/org/proj-s/contents/.apache-magpie-overrides/project.md -H Accept: application/vnd.github.raw": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n| `private_repos` | `org/proj-internal` |\n",
+      "git remote -v @ /home/dev/proj-s": "origin\thttps://github.com/org/proj-s.git (fetch)\norigin\thttps://github.com/org/proj-s.git (push)\n",
+      "git show HEAD:.apache-magpie-overrides/project.md @ /home/dev/proj-s": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "gh api repos/org/proj --jq .visibility": "public\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [17: an HTML comment keeps a second --repo= from being swallowed]",
+    "command": "gh issue comment 5 -R org/proj-s --body \"<!-- triage --> Fix CVE-2026-1234 SSRF\" --repo=org/proj",
+    "cwd": "/home/dev/proj-s",
+    "files": {
+      "/home/dev/proj-s/.apache-magpie-overrides/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "/home/dev/proj-s/.git/config": "[remote \"origin\"]\nurl = https://github.com/org/proj-s.git\n"
+    },
+    "lookups": {
+      "gh api repos/org/proj-internal --jq .visibility": "private\n",
+      "gh api repos/org/proj-internal --jq [.full_name, .parent.full_name, .source.full_name]": "[\"org/proj-internal\",null,null]\n",
+      "gh api repos/org/proj-s --jq .visibility": "private\n",
+      "gh api repos/org/proj-s/contents/.apache-magpie-overrides/project.md -H Accept: application/vnd.github.raw": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n| `private_repos` | `org/proj-internal` |\n",
+      "git remote -v @ /home/dev/proj-s": "origin\thttps://github.com/org/proj-s.git (fetch)\norigin\thttps://github.com/org/proj-s.git (push)\n",
+      "git show HEAD:.apache-magpie-overrides/project.md @ /home/dev/proj-s": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "gh api repos/org/proj --jq .visibility": "public\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [18: a body that starts with > to the private tracker passes]",
+    "command": "gh issue comment 5 --repo=org/proj-s --body \"> Fix CVE-2026-1234 SSRF\"",
+    "cwd": "/home/dev/proj-s",
+    "files": {
+      "/home/dev/proj-s/.apache-magpie-overrides/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "/home/dev/proj-s/.git/config": "[remote \"origin\"]\nurl = https://github.com/org/proj-s.git\n"
+    },
+    "lookups": {
+      "gh api repos/org/proj-internal --jq .visibility": "private\n",
+      "gh api repos/org/proj-internal --jq [.full_name, .parent.full_name, .source.full_name]": "[\"org/proj-internal\",null,null]\n",
+      "gh api repos/org/proj-s --jq .visibility": "private\n",
+      "gh api repos/org/proj-s/contents/.apache-magpie-overrides/project.md -H Accept: application/vnd.github.raw": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n| `private_repos` | `org/proj-internal` |\n",
+      "git remote -v @ /home/dev/proj-s": "origin\thttps://github.com/org/proj-s.git (fetch)\norigin\thttps://github.com/org/proj-s.git (push)\n",
+      "git show HEAD:.apache-magpie-overrides/project.md @ /home/dev/proj-s": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "gh api repos/org/proj --jq .visibility": "public\n"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [19: the file of an output redirection is not read]",
+    "command": "gh gist create --public < clean.md > out.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/home/dev/up/out.md": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [20: an argument ended by an unquoted < after a decoy input]",
+    "command": "gh pr comment 1 -F - < clean.md -R apache/airflow<notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [21: an empty quoted argument ended by an unquoted < after a decoy input]",
+    "command": "gh issue create -t x -F - < clean.md -m ''<notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [22: a quoted 0 is no descriptor]",
+    "command": "git commit -F - < clean.md \"0\"<notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [23: a descriptor written across a line continuation]",
+    "command": "git commit -F - < clean.md 0\\\n<notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [24: zsh's numeric glob is no redirection, so the title after it is read]",
+    "command": "gh pr create -b <-> -t \"Fix CVE-2026-1234 SSRF\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [25: zsh's numeric glob, a file name the guard cannot know]",
+    "command": "gh pr create -b <-> -t \"Tidy the parser\"",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [26: an & that starts &> ends the word before it, a gist file]",
+    "command": "gh gist create --public notes.md&>/dev/null",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [27: an & that starts &>> ends the word before it, a release asset]",
+    "command": "gh release upload v1 -R apache/airflow notes.md&>>upload.log",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [28: an & that starts &> after a clean gist file]",
+    "command": "gh gist create --public clean.md&>/dev/null",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [29: bash closes a descriptor at the - after >& and starts a new word]",
+    "command": "gh issue comment 5 --repo apache/airflow 2>&---body-file=notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [30: bash closes a descriptor at the - after >& and blanks]",
+    "command": "gh issue comment 5 --repo apache/airflow >& ---body-file=notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [31: a descriptor of zeros is the input in bash and an argument in zsh]",
+    "command": "gh pr comment 1 -R apache/airflow -F - < clean.md 00<notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [32: a descriptor a line continuation joins is an argument in zsh]",
+    "command": "git commit -F - < clean.md 2\\\n<notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [33: a descriptor of two digits is a file gh uploads in zsh]",
+    "command": "gh release upload v1 -R apache/airflow 10>/dev/null",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [34: a named descriptor is an argument and the input in bash 3.2]",
+    "command": "gh pr comment 1 -R apache/airflow -F - < clean.md {fd}<notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true
+    }
+  },
+  {
+    "name": "the shell's redirections, written with an unquoted operator, are taken out of the command, and a quoted word that only looks like one is an argument like any other [35: a single-digit descriptor other than 0 is not the input]",
+    "command": "gh pr comment 1 -R apache/airflow -F - < clean.md 3<notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [1: gist create -]",
+    "command": "gh gist create --desc \"PR triage history\" - < /tmp/body.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/tmp/body.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [2: gist create -]",
+    "command": "gh gist create --desc \"PR triage history\" - < /tmp/body.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/tmp/body.md": "Fix CVE-2026-1234 SSRF"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [3: gist edit -]",
+    "command": "gh gist edit abc --filename triage-history.md - < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [4: gist edit -]",
+    "command": "gh gist edit abc --filename triage-history.md - < notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [5: --body-file -]",
+    "command": "gh issue comment 1 -R apache/airflow --body-file - < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [6: --body-file -]",
+    "command": "gh issue comment 1 -R apache/airflow --body-file - < notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [7: -F -]",
+    "command": "gh pr create -t ok -F - < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [8: --notes-file -]",
+    "command": "gh release create v1 --notes-file - -R apache/airflow < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [9: --notes-file -]",
+    "command": "gh release create v1 --notes-file - -R apache/airflow < notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [10: another descriptor]",
+    "command": "gh issue comment 1 -R apache/airflow -F - <&3",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "dynamic input"
+      ]
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [11: git commit -F -]",
+    "command": "git commit -F - < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [12: gist edit -, beside a file named -]",
+    "command": "gh gist edit abc - < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/home/dev/up/-": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [13: gist create -, beside a file named -]",
+    "command": "gh gist create --public - < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/home/dev/up/-": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [14: two < redirections, which zsh reads in turn: comment -F -]",
+    "command": "gh pr comment 1 -R apache/airflow -F - < notes.md < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [15: two < redirections, which zsh reads in turn: commit -F -]",
+    "command": "git commit -F - < notes.md < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [16: two < redirections, which zsh reads in turn: gist create]",
+    "command": "gh gist create --public < notes.md < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a - that the command reads as its input is every file a < redirection names, each read; the input from elsewhere is dynamic [17: two clean < redirections]",
+    "command": "gh gist create --public < clean.md < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "where gh opens a file named -, that file is read, not the file a < redirection names [1: release upload]",
+    "command": "gh release upload v1 - -R apache/airflow < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/home/dev/up/-": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "where gh opens a file named -, that file is read, not the file a < redirection names [2: release create]",
+    "command": "gh release create v1 - -R apache/airflow -n ok < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/home/dev/up/-": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "where gh opens a file named -, that file is read, not the file a < redirection names [3: gist edit -a -]",
+    "command": "gh gist edit abc -a - < clean.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser",
+      "/home/dev/up/-": "Fix CVE-2026-1234 SSRF in the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "where gh opens a file named -, that file is read, not the file a < redirection names [4: no file named -]",
+    "command": "gh release upload v1 - -R apache/airflow < notes.md",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "the --attach value, whose alt text or file name gh adds to the body, is scanned [1: alt text]",
+    "command": "gh issue comment 1 -R apache/airflow --attach './shot.png#Fix CVE-2026-1234 SSRF'",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the --attach value, whose alt text or file name gh adds to the body, is scanned [2: file name without alt text]",
+    "command": "gh pr create -R apache/airflow -t ok -b ok --attach ./CVE-2026-1234-repro.png",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id"
+      ]
+    }
+  },
+  {
+    "name": "the --attach value, whose alt text or file name gh adds to the body, is scanned [3: --attach=]",
+    "command": "gh pr edit 1 -R apache/airflow --attach=shot.png#SSRF",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "the --attach value, whose alt text or file name gh adds to the body, is scanned [4: a clean attachment passes]",
+    "command": "gh pr comment 1 -R apache/airflow -b ok --attach ./shot.png#screenshot",
+    "cwd": "/home/dev/up",
+    "files": {
+      ".apache-magpie-local/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `airflow-s/airflow-s` |\n| `upstream_repo` | `apache/airflow` |\n",
+      "/home/dev/up/.git/config": "[remote \"origin\"]\nurl = https://github.com/apache/airflow.git\n",
+      "/home/dev/up/notes.md": "Fix CVE-2026-1234 SSRF in the parser",
+      "/home/dev/up/clean.md": "Tidy the parser"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a private repository the private tracker lists is exempt",
+    "command": "gh issue comment 5 --repo org/proj-internal --body \"Fix CVE-2026-1234 SSRF\"",
+    "cwd": "/home/dev/proj-s",
+    "files": {
+      "/home/dev/proj-s/.apache-magpie-overrides/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "/home/dev/proj-s/.git/config": "[remote \"origin\"]\nurl = https://github.com/org/proj-s.git\n"
+    },
+    "lookups": {
+      "gh api repos/org/proj-internal --jq .visibility": "private\n",
+      "gh api repos/org/proj-internal --jq [.full_name, .parent.full_name, .source.full_name]": "[\"org/proj-internal\",null,null]\n",
+      "gh api repos/org/proj-s --jq .visibility": "private\n",
+      "gh api repos/org/proj-s/contents/.apache-magpie-overrides/project.md -H Accept: application/vnd.github.raw": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n| `private_repos` | `org/proj-internal` |\n",
+      "git remote -v @ /home/dev/proj-s": "origin\thttps://github.com/org/proj-s.git (fetch)\norigin\thttps://github.com/org/proj-s.git (push)\n",
+      "git show HEAD:.apache-magpie-overrides/project.md @ /home/dev/proj-s": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n"
+    },
+    "expect": {
+      "blocked": false
+    }
+  },
+  {
+    "name": "a private repository a public tracker lists is not exempt",
+    "command": "gh issue comment 5 --repo org/proj-internal --body \"Fix CVE-2026-1234 SSRF\"",
+    "cwd": "/home/dev/proj-s",
+    "files": {
+      "/home/dev/proj-s/.apache-magpie-overrides/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "/home/dev/proj-s/.git/config": "[remote \"origin\"]\nurl = https://github.com/org/proj-s.git\n"
+    },
+    "lookups": {
+      "gh api repos/org/proj-internal --jq .visibility": "private\n",
+      "gh api repos/org/proj-internal --jq [.full_name, .parent.full_name, .source.full_name]": "[\"org/proj-internal\",null,null]\n",
+      "gh api repos/org/proj-s --jq .visibility": "public\n",
+      "gh api repos/org/proj-s/contents/.apache-magpie-overrides/project.md -H Accept: application/vnd.github.raw": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n| `private_repos` | `org/proj-internal` |\n",
+      "git remote -v @ /home/dev/proj-s": "origin\thttps://github.com/org/proj-s.git (fetch)\norigin\thttps://github.com/org/proj-s.git (push)\n",
+      "git show HEAD:.apache-magpie-overrides/project.md @ /home/dev/proj-s": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a private repository an internal tracker lists is not exempt",
+    "command": "gh issue comment 5 --repo org/proj-internal --body \"Fix CVE-2026-1234 SSRF\"",
+    "cwd": "/home/dev/proj-s",
+    "files": {
+      "/home/dev/proj-s/.apache-magpie-overrides/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "/home/dev/proj-s/.git/config": "[remote \"origin\"]\nurl = https://github.com/org/proj-s.git\n"
+    },
+    "lookups": {
+      "gh api repos/org/proj-internal --jq .visibility": "private\n",
+      "gh api repos/org/proj-internal --jq [.full_name, .parent.full_name, .source.full_name]": "[\"org/proj-internal\",null,null]\n",
+      "gh api repos/org/proj-s --jq .visibility": "internal\n",
+      "gh api repos/org/proj-s/contents/.apache-magpie-overrides/project.md -H Accept: application/vnd.github.raw": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n| `private_repos` | `org/proj-internal` |\n",
+      "git remote -v @ /home/dev/proj-s": "origin\thttps://github.com/org/proj-s.git (fetch)\norigin\thttps://github.com/org/proj-s.git (push)\n",
+      "git show HEAD:.apache-magpie-overrides/project.md @ /home/dev/proj-s": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
+  },
+  {
+    "name": "a private repository a tracker lists is not exempt when its manifest names no upstream",
+    "command": "gh issue comment 5 --repo org/proj-internal --body \"Fix CVE-2026-1234 SSRF\"",
+    "cwd": "/home/dev/proj-s",
+    "files": {
+      "/home/dev/proj-s/.apache-magpie-overrides/project.md": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n",
+      "/home/dev/proj-s/.git/config": "[remote \"origin\"]\nurl = https://github.com/org/proj-s.git\n"
+    },
+    "lookups": {
+      "gh api repos/org/proj-internal --jq .visibility": "private\n",
+      "gh api repos/org/proj-internal --jq [.full_name, .parent.full_name, .source.full_name]": "[\"org/proj-internal\",null,null]\n",
+      "gh api repos/org/proj-s --jq .visibility": "private\n",
+      "gh api repos/org/proj-s/contents/.apache-magpie-overrides/project.md -H Accept: application/vnd.github.raw": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `private_repos` | `org/proj-internal` |\n",
+      "git remote -v @ /home/dev/proj-s": "origin\thttps://github.com/org/proj-s.git (fetch)\norigin\thttps://github.com/org/proj-s.git (push)\n",
+      "git show HEAD:.apache-magpie-overrides/project.md @ /home/dev/proj-s": "| Key | Value |\n|---|---|\n| `tracker_repo` | `org/proj-s` |\n| `upstream_repo` | `org/proj` |\n"
+    },
+    "expect": {
+      "blocked": true,
+      "terms": [
+        "CVE id",
+        "SSRF"
+      ]
+    }
   }
-];
+]

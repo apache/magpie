@@ -31,7 +31,7 @@ import sys
 
 import pytest
 
-from agent_guard import ALLOW_EXIT, DENY_EXIT, cli, dispatch, opencode_main, write_reason
+from agent_guard import ALLOW_EXIT, DENY_EXIT, cli, dispatch, emit, opencode_main
 
 
 def _feed(monkeypatch: pytest.MonkeyPatch, payload: object) -> None:
@@ -148,10 +148,10 @@ def test_stderr_harnesses_still_deny_when_reason_is_not_text(flag: str, word: st
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "ascii"])
-def test_write_reason_escapes_what_the_stream_cannot_hold(encoding: str) -> None:
+def test_emit_escapes_what_the_stream_cannot_hold(monkeypatch: pytest.MonkeyPatch, encoding: str) -> None:
     raw = io.BytesIO()
     stream = io.TextIOWrapper(raw, encoding=encoding, errors="strict", newline="\n")
-    write_reason(stream, "denied \udcff \u2013")
-    stream.flush()
+    monkeypatch.setattr(sys, "stdout", stream)
+    assert emit("stdout", "denied \udcff \u2013\n")
     dash = "\u2013" if encoding == "utf-8" else "\\u2013"
     assert raw.getvalue().decode(encoding) == f"denied \\udcff {dash}\n"

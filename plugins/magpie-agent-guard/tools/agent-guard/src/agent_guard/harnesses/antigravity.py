@@ -19,7 +19,7 @@
 import json
 import sys
 
-from .. import ALLOW_EXIT, evaluate
+from .. import ALLOW_EXIT, DENY_EXIT, emit, evaluate, writable
 
 
 def antigravity_main() -> int:
@@ -60,7 +60,9 @@ def antigravity_main() -> int:
     verdict = evaluate(command, cwd, can_ask=False)
     reason = verdict.reason if verdict else None
     if reason:
-        sys.stdout.write(json.dumps({"decision": "deny", "reason": reason}) + "\n")
-        return ALLOW_EXIT
+        written = emit("stdout", json.dumps({"decision": "deny", "reason": writable(reason)}) + "\n")
+        # Antigravity blocks only on exit 0; a deny that did not get out exits
+        # DENY_EXIT, which it logs, rather than passing as a clean allow.
+        return ALLOW_EXIT if written else DENY_EXIT
     sys.stdout.write(allow + "\n")
     return ALLOW_EXIT

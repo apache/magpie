@@ -16,7 +16,7 @@
 # under the License.
 
 """Engine + bundled-guard tests. The relocated skill-owned guards (mention,
-mark-ready, security-language) are tested in test_skill_guards.py through the
+mark-ready, public-surface) are tested in test_skill_guards.py through the
 same discovery path a real adopter uses."""
 
 import json
@@ -41,10 +41,28 @@ def _clear_env(monkeypatch):
         "MAGPIE_ALLOW_NO_VERIFY",
         "MAGPIE_ALLOW_MENTIONS",
         "MAGPIE_ALLOW_MARK_READY",
-        "MAGPIE_ALLOW_SECURITY_LANG",
+        "MAGPIE_ALLOW_EMBARGO_TERMS",
         "MAGPIE_ALLOW_VETTED_PATH",
     ):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def bundled_only(monkeypatch):
+    """Only the bundled guards: the skill-owned ones the framework checkout also
+    discovers (the public-surface scrub refuses a commit message it cannot read
+    ahead, for one) are tested in test_skill_guards.py."""
+    monkeypatch.setattr(agent_guard, "discover_guards", lambda: [])
+
+
+@pytest.fixture
+def without_public_surface(monkeypatch):
+    """Every discovered guard but the public-surface scrub, which refuses a
+    commit in an `eval` string as dynamic input before a later guard reads it."""
+    found = [
+        g for g in agent_guard.discover_guards() if "public_surface" not in getattr(g[0], "__module__", "")
+    ]
+    monkeypatch.setattr(agent_guard, "discover_guards", lambda: found)
 
 
 def fake_run(handler):
@@ -54,6 +72,22 @@ def fake_run(handler):
         return handler(args)
 
     return _stub
+
+
+def _commit_trailer_reason(command, cwd=None):
+    """Run the bundled commit-trailer guard alone on this line's commit."""
+    commits = []
+    for seg in agent_guard.split_segments(command, cwd=cwd):
+        idx = agent_guard.git_subcommand_index(seg.argv, seg.redirections)
+        if idx is not None and seg.argv[idx] == "commit":
+            commits.append(seg)
+    assert len(commits) == 1, command
+    return agent_guard.guard_commit_trailer(commits[0], commits[0].cwd)
+
+
+def _assert_public_surface_refusal(reason, detail):
+    assert reason and reason.startswith("agent-guard[public-surface]"), reason
+    assert detail in reason, reason
 
 
 # --------------------------------------------------------------------------- #
@@ -362,7 +396,9 @@ def test_gh_jq_filter_the_shell_builds_denied(command):
     ],
 )
 def test_gh_jq_literal_filter_allowed(command):
-    assert dispatch(command) is None
+    # The public-surface guard refuses text built by the shell; `gh-jq-env` never fires.
+    reason = dispatch(command)
+    assert reason is None or "gh-jq-env" not in reason
 
 
 def test_gh_jq_env_global_switch(monkeypatch):
@@ -437,22 +473,36 @@ def test_commit_coauthor_in_every_trailer_and_input_form_denied(tmp_path, comman
         "git commit -m x --trailer 'Note: Co-Authored-By is not used'",
         "git commit -m x --trailer Co-Authored-By-Policy=none",
         "git commit -m 'explain the Co-Authored-By trailer'",
-        "printf 'x\\n' | git commit -F -",
-        "sed '/^Co-Authored-By:/d' msg.txt | git commit -F -",
-        "grep -v 'Co-Authored-By:' msg.txt | git commit -F -",
-        "echo 'Co-Authored-By: C'; printf x | git commit -F -",
-        "echo 'Co-Authored-By: C' | cat && git commit -F -",
         "echo 'Co-Authored-By: C' | git commit -m x",
         "git commit -F - < clean.txt",
-        "git commit -F - < missing.txt",
-        'printf "%s" "$m" | git commit -F -',
     ],
 )
 def test_commit_without_a_coauthor_trailer_allowed(tmp_path, command):
     repo = _attribution_repo(tmp_path)
     (repo / "msg.txt").write_text("subject\n\nCo-Authored-By: a <x@y.z>\n")
     (repo / "clean.txt").write_text("subject\n\nGenerated-by: x\n")
+    assert _commit_trailer_reason(command, cwd=str(repo)) is None
     assert dispatch(command, cwd=str(repo)) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "surface_detail"),
+    [
+        ("printf 'x\\n' | git commit -F -", "`dynamic input`"),
+        ("sed '/^Co-Authored-By:/d' msg.txt | git commit -F -", "`dynamic input`"),
+        ("grep -v 'Co-Authored-By:' msg.txt | git commit -F -", "`dynamic input`"),
+        ("echo 'Co-Authored-By: C'; printf x | git commit -F -", "`dynamic input`"),
+        ("echo 'Co-Authored-By: C' | cat && git commit -F -", "`dynamic input`"),
+        ("git commit -F - < missing.txt", "the file it publishes, `missing.txt`, cannot be read"),
+        ('printf "%s" "$m" | git commit -F -', "`dynamic input`"),
+    ],
+)
+def test_commit_without_a_coauthor_trailer_has_unreadable_input(tmp_path, command, surface_detail):
+    repo = _attribution_repo(tmp_path)
+    (repo / "msg.txt").write_text("subject\n\nCo-Authored-By: a <x@y.z>\n")
+    (repo / "clean.txt").write_text("subject\n\nGenerated-by: x\n")
+    assert _commit_trailer_reason(command, cwd=str(repo)) is None
+    _assert_public_surface_refusal(dispatch(command, cwd=str(repo)), surface_detail)
 
 
 def test_commit_trailer_key_from_the_repository_configuration(tmp_path):
@@ -487,7 +537,7 @@ def test_commit_message_file_follows_the_convention(tmp_path):
         "git commit -F -",  # stdin: nothing to read ahead of time
     ],
 )
-def test_commit_message_file_without_coauthor_allowed(tmp_path, command):
+def test_commit_message_file_without_coauthor_allowed(bundled_only, tmp_path, command):
     repo = _attribution_repo(tmp_path)
     (repo / "msg.txt").write_text("subject\n\nGenerated-by: Claude Code\n")
     assert dispatch(command, cwd=str(repo)) is None
@@ -505,12 +555,20 @@ def test_commit_message_file_without_coauthor_allowed(tmp_path, command):
         "cat > new.txt <<'EOF'\n{}\nEOF\ngit commit -F - < new.txt",
     ],
 )
-def test_commit_message_file_written_with_a_quoted_heredoc_is_read(tmp_path, line):
+def test_commit_message_file_written_with_a_quoted_heredoc_is_read(tmp_path, monkeypatch, line):
     repo = _attribution_repo(tmp_path)
     (repo / "sub").mkdir()
-    reason = dispatch(line.format("subject\n\nCo-Authored-By: a <x@y.z>"), cwd=str(repo))
+    coauthored = line.format("subject\n\nCo-Authored-By: a <x@y.z>")
+    clean = line.format("subject\n\nit's the body")
+    reason = _commit_trailer_reason(coauthored, cwd=str(repo))
     assert reason and "agent-guard[commit-trailer]" in reason and "carries" in reason
-    assert dispatch(line.format("subject\n\nit's the body"), cwd=str(repo)) is None
+    assert _commit_trailer_reason(clean, cwd=str(repo)) is None
+
+    # The trailer guard has its own read-ahead contract; the public-surface
+    # guard independently refuses same-line file writes as dynamic input.
+    monkeypatch.setenv("MAGPIE_ALLOW_COAUTHOR", "1")
+    _assert_public_surface_refusal(dispatch(coauthored, cwd=str(repo)), "`dynamic input`")
+    _assert_public_surface_refusal(dispatch(clean, cwd=str(repo)), "`dynamic input`")
 
 
 @pytest.mark.parametrize(
@@ -523,29 +581,36 @@ def test_commit_message_file_written_with_a_quoted_heredoc_is_read(tmp_path, lin
         "git log -1 | tee clean.txt",
     ],
 )
-def test_commit_message_file_another_command_may_write_first_is_refused(tmp_path, writer):
+def test_commit_message_file_another_command_may_write_first_is_refused(tmp_path, monkeypatch, writer):
     repo = _attribution_repo(tmp_path)
     (repo / "clean.txt").write_text("subject\n")
     command = f"{writer} && git commit -F clean.txt"
-    reason = dispatch(command, cwd=str(repo))
+    reason = _commit_trailer_reason(command, cwd=str(repo))
     assert reason and "agent-guard[commit-trailer]" in reason and "command of its own" in reason
-    assert dispatch(f"{writer} && MAGPIE_ALLOW_COAUTHOR=1 git commit -F clean.txt", cwd=str(repo)) is None
+
+    with monkeypatch.context() as override:
+        override.setenv("MAGPIE_ALLOW_COAUTHOR", "1")
+        assert _commit_trailer_reason(command, cwd=str(repo)) is None
+        _assert_public_surface_refusal(dispatch(command, cwd=str(repo)), "`dynamic input`")
+
     other = _attribution_repo(tmp_path / "other", 'convention = "co-authored-by"\n')
-    assert dispatch(command, cwd=str(other)) is None
+    assert _commit_trailer_reason(command, cwd=str(other)) is None
+    _assert_public_surface_refusal(dispatch(command, cwd=str(other)), "`dynamic input`")
 
 
 @pytest.mark.parametrize(
-    "command",
+    ("command", "surface_detail"),
     [
-        "git diff --stat > stat.txt; git commit -F clean.txt",
-        "cat clean.txt; git add clean.txt; git commit -F clean.txt; rm clean.txt",
-        "git commit -F missing.txt",
+        ("git diff --stat > stat.txt; git commit -F clean.txt", "`dynamic input`"),
+        ("cat clean.txt; git add clean.txt; git commit -F clean.txt; rm clean.txt", "`dynamic input`"),
+        ("git commit -F missing.txt", "the file it publishes, `missing.txt`, cannot be read"),
     ],
 )
-def test_commit_message_file_the_line_only_reads_allowed(tmp_path, command):
+def test_commit_message_file_the_line_only_reads_allowed(tmp_path, command, surface_detail):
     repo = _attribution_repo(tmp_path)
     (repo / "clean.txt").write_text("subject\n")
-    assert dispatch(command, cwd=str(repo)) is None
+    assert _commit_trailer_reason(command, cwd=str(repo)) is None
+    _assert_public_surface_refusal(dispatch(command, cwd=str(repo)), surface_detail)
 
 
 @pytest.mark.parametrize(
@@ -565,6 +630,11 @@ def test_a_word_that_is_no_path_does_not_stop_the_check(tmp_path):
     repo = _attribution_repo(tmp_path)
     command = "tr $'\\ud800' x; git commit -F msg.txt --trailer 'Co-Authored-By: a <x@y.z>'"
     reason = dispatch(command, cwd=str(repo))
+    assert reason and "agent-guard[parse]" in reason
+    # Also exercise the file check directly: the lexer now rejects the surrogate first.
+    segments = agent_guard.split_segments(command.replace(r"$'\ud800'", "bad"), cwd=str(repo))
+    segments[0].argv[1] = chr(0xD800)
+    reason = agent_guard.guard_commit_trailer(segments[-1], str(repo))
     assert reason and "agent-guard[commit-trailer]" in reason and "carries" in reason
 
 
@@ -710,16 +780,48 @@ def test_empty_rebase_still_denied_in_the_repository_git_c_names(monkeypatch):
 @pytest.mark.parametrize(
     "command",
     [
-        # The guard cannot tell these apart from the segments alone: the first
-        # pushes from /wt, the second from the hook's directory.
-        "cd /wt && git push --force origin HEAD:mybranch",
-        "(cd /wt); git push --force origin HEAD:mybranch",
+        "cd {wt} && git push --force origin HEAD:mybranch",
+        "cd wt\ngit push --force origin HEAD:mybranch",
+        "cd {wt}; git -C . push --force origin HEAD:mybranch",
+        # the push runs only if the `cd` did
+        "git fetch && cd ./wt && git push --force origin HEAD:mybranch",
     ],
 )
-def test_empty_rebase_does_not_follow_cd_and_names_git_c(monkeypatch, command):
-    _two_checkouts(monkeypatch, main="/", worktree="/wt")
-    reason = dispatch(command, cwd="/")
+def test_empty_rebase_follows_a_cd_earlier_on_the_line(monkeypatch, tmp_path, command):
+    (tmp_path / "wt").mkdir()
+    seen = _two_checkouts(monkeypatch, main=str(tmp_path), worktree=str(tmp_path / "wt"))
+    assert dispatch(command.format(wt=tmp_path / "wt"), cwd=str(tmp_path)) is None
+    assert seen and all(Path(c) == tmp_path / "wt" for c in seen)
+
+
+def test_empty_rebase_reads_the_hook_directory_after_a_subshell_cd(monkeypatch, tmp_path):
+    # The `cd` runs in a subshell: the push runs from where the line started.
+    (tmp_path / "wt").mkdir()
+    _two_checkouts(monkeypatch, main=str(tmp_path), worktree=str(tmp_path / "wt"))
+    reason = dispatch("(cd wt); git push --force origin HEAD:mybranch", cwd=str(tmp_path))
     assert reason and "0 commits" in reason and "git -C <dir> push" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # a `cd` to a directory that does not exist fails: the push runs here
+        "cd wt-typo\ngit push --force origin HEAD:mybranch",
+        "cd wt-typo; git push --force origin HEAD:mybranch",
+        # the directory is unknown: the guard only refuses, so it reads the
+        # one the line starts in
+        "cd $WT && git push --force origin HEAD:mybranch",
+        "cd wt | cat; git push --force origin HEAD:mybranch",
+        "source .venv/bin/activate && git push --force origin HEAD:mybranch",
+        "false || cd wt; git push --force origin HEAD:mybranch",
+    ],
+)
+def test_empty_rebase_reads_the_line_directory_where_its_own_is_unknown(monkeypatch, tmp_path, command):
+    (tmp_path / "wt").mkdir()
+    seen = _two_checkouts(monkeypatch, main=str(tmp_path), worktree=str(tmp_path / "wt"))
+    reason = dispatch(command, cwd=str(tmp_path))
+    assert reason and "0 commits" in reason
+    assert seen and all(Path(c) == tmp_path for c in seen)
 
 
 def test_plain_refspec_push_not_guarded_as_force(monkeypatch):
@@ -755,6 +857,41 @@ def test_plain_commit_not_blocked_by_no_verify_guard():
         "-anm x",
         "-an -m x",
         "-sn -m x",
+        "-m x --no-verif",
+        "-m x --no-veri",
+        "-m x -{n,q}",
+        "-{q,n} -m x",
+        "{-m,x,-n}",
+        "-m x --no-{edit,verify}",
+        "-m x {,-n}",
+        "-{q,{n,s}}m x",
+    ],
+)
+def test_no_verify_guard_reads_combined_and_shortened_options(options):
+    reason = dispatch(f"git commit {options}")
+    assert reason and "agent-guard[no-verify]" in reason
+
+
+def test_no_verify_guard_refusal_does_not_hide_an_unreadable_message_file(monkeypatch, tmp_path):
+    repo = _attribution_repo(tmp_path)
+    monkeypatch.setenv("MAGPIE_ALLOW_NO_VERIFY", "1")
+    reason = dispatch("git commit -vnF msg", cwd=str(repo))
+    _assert_public_surface_refusal(reason, "the file it publishes, `msg`, cannot be read")
+
+
+def test_no_verify_guard_refuses_an_unexpandable_brace_list():
+    reason = dispatch("git commit -m x f{1..5000}")
+    assert reason and reason.startswith("agent-guard[wrapper]")
+    assert "brace list is too long to expand" in reason
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        "-nm x",
+        "-anm x",
+        "-an -m x",
+        "-sn -m x",
         "-vnF msg",
         "-m x --no-verif",
         "-m x --no-veri",
@@ -764,12 +901,15 @@ def test_plain_commit_not_blocked_by_no_verify_guard():
         "-m x --no-{edit,verify}",
         "-m x {,-n}",
         "-{q,{n,s}}m x",
-        "-m x f{1..5000}",  # more words than the guards expand
     ],
 )
-def test_no_verify_guard_reads_combined_and_shortened_options(options):
-    reason = dispatch(f"git commit {options}")
-    assert reason and ("agent-guard[no-verify]" in reason or "5000" in options)
+def test_no_verify_guard_itself_reads_combined_and_shortened_options(options):
+    # the guard itself: the public-surface scrub refuses `-F msg` it cannot read
+    guard = runpy.run_path(str(Path(agent_guard.__file__).parent / "guards.d" / "no_verify_commit.py"))[
+        "guard"
+    ]
+    reason = guard(agent_guard.GuardContext(agent_guard.split_segments(f"git commit {options}")[-1]))
+    assert reason and "agent-guard[no-verify]" in reason
 
 
 @pytest.mark.parametrize(
@@ -817,13 +957,13 @@ def test_no_verify_guard_denied_past_a_global_flag():
     ],
 )
 def test_no_verify_guard_sees_the_words_the_shell_passes(command):
-    # the guard itself, so no other guard refusing the command hides a miss
+    # the guard itself: the public-surface scrub refuses some of these too
     guard = runpy.run_path(str(Path(agent_guard.__file__).parent / "guards.d" / "no_verify_commit.py"))[
         "guard"
     ]
     seg = agent_guard.split_segments(command)[-1]
     assert "git:commit" in agent_guard.command_kinds(seg)
-    reason = guard(agent_guard.GuardContext(seg, None))
+    reason = guard(agent_guard.GuardContext(seg))
     assert reason and "no-verify" in reason
     assert dispatch(command) is not None
 
@@ -1035,10 +1175,11 @@ _TRAILER_COMMIT = 'git commit -m "x\nCo-Authored-By: a"'
         f"! time -p -- {{ {_TRAILER_COMMIT}; }}",
         f"coproc {{ {_TRAILER_COMMIT}; }}",
         f"coproc c {{ {_TRAILER_COMMIT}; }}",
-        # ANSI-C escapes decode as bash decodes them.
+        # ANSI-C escapes every shell reads alike decode as they do.
         """$'\\x67it' commit -m "x\nCo-Authored-By: a\"""",
         """$'\\147it' commit -m "x\nCo-Authored-By: a\"""",
-        """$'\\u0067it' commit -m "x\nCo-Authored-By: a\"""",
+        f"eval $'true \\x3b {_TRAILER_COMMIT}'",
+        f"eval $'true \\73 {_TRAILER_COMMIT}'",
         # A brace is a group only in command position; elsewhere it is a word
         # and does not move a command boundary.
         f"echo {{ x\n{_TRAILER_COMMIT}\n}}",
@@ -1048,7 +1189,6 @@ _TRAILER_COMMIT = 'git commit -m "x\nCo-Authored-By: a"'
         # A NUL from a `$'…'` escape truncates the word in bash.
         """$'git\\0x' commit -m "x\nCo-Authored-By: a\"""",
         """$'git\\x00x' commit -m "x\nCo-Authored-By: a\"""",
-        """$'git\\u0000x' commit -m "x\nCo-Authored-By: a\"""",
         # `case` behind any prefix inside a substitution.
         f'echo "$(time case x in x) echo;; esac; {_TRAILER_COMMIT})"',
         f'echo "$(time -p case x in x) echo;; esac; {_TRAILER_COMMIT})"',
@@ -1074,6 +1214,7 @@ def test_every_command_of_a_line_is_checked(command):
         "cat <<'EOF' > notes.md\ngit commit -m x\nCo-Authored-By: a\nEOF",
         "echo hi # git commit -m x Co-Authored-By: a",
         "for f in a b; do echo $f; done",
+        r"""echo $'a\tb\n\x41\101\\ \' \" \? \e \E \a \b \f \r \v \x7f'""",
     ],
 )
 def test_quoted_and_redirection_text_is_not_a_command(command):
@@ -1113,11 +1254,72 @@ def test_heredoc_body_stays_on_the_commit_it_feeds():
         "/usr/bin/g*t push --force ; echo 'oops",
         "/usr/bin/g[i]t push --force ; echo 'oops",
         "/usr/bin/g{i,}t push --force ; echo 'oops",
+        # A `$'…'` escape outside those the guard decodes, which bash 3.2,
+        # bash 5 and zsh read differently, or one decoding to NUL or to
+        # bytes that are not UTF-8.
+        *(
+            f"eval $'true {escape} git commit --no-verify -m x'"
+            for escape in (
+                "\\x{3b}",
+                "\\u003b",
+                "\\U0000003b",
+                "\\;",
+                "\\ ",
+                "\\$",
+                "\\z",
+                "\\x",
+                "\\xg",
+                "\\0",
+                "\\08",
+                "\\400",
+                "\\x00",
+                "\\M-a",
+                "\\C-a",
+                "\\cA",
+                "\\xff",
+                "\\377",
+                "\\xc3",
+                "\\xc3\\x28",
+            )
+        ),
+        "$'\\xff'git commit --no-verify -m x",
+        "git push --force origin $'\\xffb'",
+        "git commit -m $'\\xc3'$'\\xa9'",
+        "$'\udcffgit' commit --no-verify -m x",  # a lone surrogate from a JSON escape
+        """$'\\u0067it' commit -m x""",
+        """$'git\\u0000x' commit -m x""",
     ],
 )
 def test_untokenisable_command_naming_a_guarded_head_is_refused(command):
     reason = dispatch(command)
     assert reason and "agent-guard[parse]" in reason
+
+
+def test_the_parse_refusal_names_bytes_that_are_not_utf8():
+    reason = dispatch("git commit -m $'\\xff'")
+    assert reason and "decodes to bytes that are not UTF-8" in reason
+
+
+@pytest.mark.parametrize("escape", ["\\073", "\\x3b", "\\473"])
+def test_an_ansi_c_octal_or_hex_escape_is_decoded(without_public_surface, escape):
+    # `\0nn` octal and values past `\377` (their low byte) read alike in
+    # bash 3.2, bash 5 and zsh
+    reason = dispatch(f"eval $'true {escape} git commit --no-verify -m x'")
+    assert reason and "agent-guard[no-verify]" in reason
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("$'\\033[1m'", "\x1b[1m"),
+        ("$'\\01\\0101\\0377'", "\x01\x081\x1f7"),
+        ("$'\\xc3\\xa9t\\xc3\\xa9 \\303\\251t\\303\\251 été'", "été été été"),
+    ],
+)
+def test_an_ansi_c_string_decodes_to_the_bytes_the_shells_produce(source, expected):
+    segments = agent_guard.split_segments(f"printf %s {source}; git status")
+    assert segments[0].argv == ["printf", "%s", expected]
+    assert dispatch(f"printf {source}; git status") is None
 
 
 @pytest.mark.parametrize(
@@ -2416,11 +2618,11 @@ def test_shell_dash_c_string_reaches_the_bundled_guards(command):
         "nohup ./build.sh",
     ],
 )
-def test_wrappers_and_shells_still_allow_clean_commands(command):
+def test_wrappers_and_shells_still_allow_clean_commands(bundled_only, command):
     assert agent_guard.dispatch(command) is None
 
 
-def test_shell_dash_c_inherits_inline_per_guard_overrides():
+def test_shell_dash_c_inherits_inline_per_guard_overrides(bundled_only):
     command = "MAGPIE_ALLOW_COAUTHOR=1 bash -c 'git commit -m \"x\n\nCo-Authored-By: a\"'"
     assert agent_guard.dispatch(command) is None
 

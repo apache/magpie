@@ -20,7 +20,7 @@ import json
 import os
 import sys
 
-from .. import ALLOW_EXIT, DENY_EXIT, evaluate, set_project_dir
+from .. import ALLOW_EXIT, DENY_EXIT, emit, evaluate, set_project_dir, writable
 
 #: Grok's tools that run a shell command from ``toolInput.command``.
 #: ``monitor`` runs a script in the background and streams its lines (Grok Build 1.0.106).
@@ -45,8 +45,7 @@ def grok_event(event: object) -> int:
     verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
     reason = verdict.reason if verdict else None
     if reason:
-        json.dump({"decision": "deny", "reason": reason}, sys.stdout)
-        sys.stdout.write("\n")
+        emit("stdout", json.dumps({"decision": "deny", "reason": writable(reason)}) + "\n")
         return DENY_EXIT
 
     return ALLOW_EXIT

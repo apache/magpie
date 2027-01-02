@@ -236,9 +236,9 @@ its repeated model turns, and the markdown fallback that must remain.
   [`review-findings.ts`](../../../magpie-pr-management/hooks/review-findings.ts),
   [`verify-rc-pane.ts`](../../../magpie-release-management/hooks/verify-rc-pane.ts), and
   [`multi-agent-review-pane.ts`](../../../magpie-pairing/hooks/multi-agent-review-pane.ts).
-- **Deterministic guards and advisory toasts**: `tool.call` in
-  [`public-surface-scrub.ts`](../../../magpie-security/hooks/public-surface-scrub.ts)
-  and the setup module's signing-wait toast in
+- **Advisory toasts and progress bands**: `tool.call` in
+  [`security-panes.ts`](../../../magpie-security/hooks/security-panes.ts)
+  (the import-md progress band) and the setup module's signing-wait toast in
   [`drift-check.ts`](../../../magpie-setup/hooks/drift-check.ts), using
   [`signing-wait-toast.ts`](../../../magpie-setup/hooks/signing-wait-toast.ts).
 
