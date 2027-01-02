@@ -121,6 +121,34 @@ class TestSweep:
         assert not out["handoff_required"]
         assert out["handoff_reasons"] == []
 
+    def test_date_releases_count_for_retention(self) -> None:
+        versions = ["2026-11-03", "2026-10-06"]
+        out = run("2026-11-03/\n2026-10-06/\n", [{"label": "providers", "versions": versions}])
+        assert out["latest_of_each_line"] == {"providers": "2026-11-03"}
+        assert out["past_retention"] == ["2026-10-06"]
+        assert out["prereleases"] == []
+
+    def test_mixed_dotted_and_date_releases(self) -> None:
+        versions = ["2026.11.0", "2026-10-06", "2026.9.0", "2026-11-03"]
+        out = retention.sweep(
+            versions,
+            [{"label": "2026.x", "pattern": "2026.x"}, {"label": "providers", "versions": ["2026-10-06"]}],
+        )
+        assert out["releases_found"] == ["2026.9.0", "2026-10-06", "2026.11.0", "2026-11-03"]
+        assert out["latest_of_each_line"] == {"2026.x": "2026.11.0", "providers": "2026-10-06"}
+        assert out["past_retention"] == ["2026.9.0"]
+        assert out["orphans"] == ["2026-11-03"]
+
+    def test_train_mixing_date_and_dotted_releases_goes_unmapped(self) -> None:
+        versions = ["2026-10-06", "1.0.0"]
+        trains = [{"label": "all", "versions": versions}, {"label": "later", "pattern": "later"}]
+        out = retention.sweep([*versions, "2.0.0"], trains)
+        assert out["latest_of_each_line"] == {}
+        assert out["past_retention"] == []
+        assert [u["version"] for u in out["unmapped"]] == ["1.0.0", "2.0.0", "2026-10-06"]
+        assert not out["mapping_complete"]
+        assert "mixes date and dotted versions" in out["unmapped"][0]["reason"]
+
     def test_multi_line(self) -> None:
         trains = [*TWO_X, {"label": "3.x", "pattern": "3.x"}]
         out = retention.sweep(["2.9.0", "2.10.0", "2.11.0", "3.0.0", "3.0.1"], trains)
@@ -207,6 +235,15 @@ class TestPrerelease:
         assert out["past_retention"] == ["2.10.4"]
         assert "2.10.5" not in out["past_retention"]
         assert "2.11.0-rc1" not in out["past_retention"]
+
+    @pytest.mark.parametrize("suffix", ["-rc1", "-incubating-rc1", "-rc1-incubating"])
+    def test_date_rc_never_displaces_an_incubating_release(self, suffix: str) -> None:
+        rc = f"2026-12-01{suffix}"
+        versions = [rc, "2026-10-06-incubating", "2026-11-03-incubating"]
+        out = retention.sweep(versions, [{"label": "providers", "versions": versions}])
+        assert out["latest_of_each_line"] == {"providers": "2026-11-03-incubating"}
+        assert out["past_retention"] == ["2026-10-06-incubating"]
+        assert out["prereleases"] == [rc]
 
     def test_prerelease_is_handed_to_the_rm(self) -> None:
         out = retention.sweep(["2.10.5", "2.11.0rc1"], TWO_X)

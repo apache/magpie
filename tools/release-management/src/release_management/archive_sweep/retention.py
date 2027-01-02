@@ -35,6 +35,10 @@ is past retention. ``keep`` below 1 would archive the latest release of a
 supported train: that is a ``retention-rule-error`` — ``past_retention`` is
 emptied and nothing may be archived. Versions mapped to no train are orphans
 and are never archived. All lists are in ascending version order.
+The leading ``YYYY-MM-DD`` shape is the release part for date versions, which
+need explicit train membership via ``versions``. When a train has both date and
+dotted final releases, they are ``unmapped``: nothing orders one against the
+other.
 
 Moved from ``archive-sweep/scripts/retention.py``; it now runs as
 ``release-management archive-sweep retention``.
@@ -43,7 +47,7 @@ Moved from ``archive-sweep/scripts/retention.py``; it now runs as
 import re
 from typing import Any
 
-VERSION_RE = re.compile(r"^v?(\d+(?:\.\d+)*)(.*)$")
+VERSION_RE = re.compile(r"^v?(\d{4}-\d{2}-\d{2}(?!\d)|\d+(?:\.\d+)*)(.*)$")
 STRICT_PATTERN_RE = re.compile(r"^(\d+(?:\.\d+)*)\.x$")
 INCUBATING_RE = re.compile(r"-incubating(?=$|[.-])", re.IGNORECASE)
 
@@ -56,7 +60,7 @@ def version_key(version: str) -> tuple[Any, ...]:
     match = VERSION_RE.match(version)
     if not match:
         raise InputError(f"not a version: {version!r}")
-    release = [int(p) for p in match.group(1).split(".")]
+    release = [int(p) for p in re.split(r"[.-]", match.group(1))]
     while len(release) > 1 and release[-1] == 0:
         release.pop()
     # An ASF podling's `-incubating` is a release qualifier, not a pre-release marker:
@@ -77,10 +81,16 @@ def is_prerelease(version: str) -> bool:
     return version_key(version)[1][0] == 0
 
 
+def is_date_version(version: str) -> bool:
+    match = VERSION_RE.match(version)
+    return bool(match and "-" in match.group(1))
+
+
 def release_parts(version: str) -> list[int]:
+    """Numeric parts eligible for strict dotted train matching."""
     match = VERSION_RE.match(version)
     assert match
-    return [int(p) for p in match.group(1).split(".")]
+    return [] if is_date_version(version) else [int(p) for p in match.group(1).split(".")]
 
 
 def parse_listing(text: str, prefix: str = "", suffix: str = "") -> tuple[list[str], list[str]]:
@@ -172,8 +182,19 @@ def sweep(listing: list[str], trains: list[dict[str, Any]]) -> dict[str, Any]:
     for label in members:
         finals = [v for v in members[label] if not is_prerelease(v)]
         prereleases += [v for v in members[label] if is_prerelease(v)]
+        if len({is_date_version(v) for v in finals}) > 1:
+            # No order between the two: the newest release cannot be told by version.
+            unmapped += [
+                {
+                    "version": v,
+                    "reason": f"train {label!r} mixes date and dotted versions; list them in separate trains",
+                }
+                for v in finals
+            ]
+            finals = []
         members[label] = finals
     prereleases.sort(key=version_key)
+    unmapped.sort(key=lambda entry: version_key(entry["version"]))
     latest = {label: vs[-1] for label, vs in members.items() if vs}
     rule_errors = [
         f"train {label!r} keeps {keeps[label]} version(s); the latest of every supported train must stay"
