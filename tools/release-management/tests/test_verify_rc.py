@@ -1175,6 +1175,102 @@ def test_rebuild_stops_before_any_command_if_checkout_is_missing(tmp_path: Path)
     assert not result.stdout
 
 
+@pytest.mark.parametrize("custom", [False, True])
+@pytest.mark.parametrize(
+    ("clone_name", "dirty"),
+    [("source clone", False), ("source $clone", False), ("clone", True), ("source clone", True)],
+)
+def test_project_build_and_comparisons_require_successful_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, custom: bool, clone_name: str, dirty: bool
+) -> None:
+    clone = tmp_path / clone_name
+    clone.mkdir()
+    # Keep the fixture independent of user-level signing and hook settings.
+    config = tmp_path / "gitconfig"
+    config.touch()
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(clone), "-c", "user.name=Test", "-c", "user.email=test@example.org", *args],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    tracked = clone / "revision.txt"
+    tracked.write_text("tagged\n")
+    git("add", "revision.txt")
+    git("commit", "-qm", "target revision")
+    git("tag", "1.0.0-rc1")
+    tracked.write_text("previous\n")
+    git("commit", "-qam", "previous revision")
+    if dirty:
+        tracked.write_text("dirty\n")
+
+    source = vrc().source_artefact
+    for name in (source, "foo.whl", "foo.tar.gz", "docs.zip"):
+        (tmp_path / name).write_text("tagged\n")
+    (tmp_path / "compare.sh").write_text('echo compared >> comparisons.log\ncmp "$1" "$2"\n')
+    (tmp_path / "repro.sh").write_text(
+        'if [ "$1" = compare ]; then\n  echo source >> comparisons.log\n  cmp "$3" "$4"\nfi\n'
+    )
+    monkeypatch.setattr(repro, "REPRO", "sh repro.sh")
+    v = vrc(
+        source_archive_method="custom",
+        reproducibility_source="on" if custom else "off",
+        build_command=(
+            "echo built >> ../builds.log\nmkdir -p dist\n"
+            f"cp revision.txt dist/{source}\n"
+            "cp revision.txt dist/foo.whl\ncp revision.txt dist/foo.tar.gz"
+        ),
+        convenience=[
+            {
+                "name": "foo.whl",
+                "build": "source",
+                "reproducibility": "documented-divergence",
+                "verification_command": "sh compare.sh",
+            },
+            {"name": "foo.tar.gz", "build": "source", "reproducibility": "byte-identical"},
+            {
+                "name": "docs.zip",
+                "build_command": "echo docs >> ../builds.log\nmkdir -p dist\ncp revision.txt dist/docs.zip",
+                "reproducibility": "byte-identical",
+            },
+        ],
+    )
+    recipe = repro.recipe(
+        v, clone=clone_name, remote=".", staged_dir=".", mandatory=False, source_enabled=custom
+    )
+    result = subprocess.run(
+        [
+            "sh",
+            "-c",
+            recipe.replace("<build-output>", "dist") + '\nstatus=$?\necho shell-survived\nexit "$status"',
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert "shell-survived" in result.stdout
+    if dirty:
+        assert result.returncode != 0
+        assert not (tmp_path / "builds.log").exists()
+        assert not (tmp_path / "comparisons.log").exists()
+        assert not (tmp_path / "rebuilt").exists()
+        assert "identical:" not in result.stdout and "DIFFERS:" not in result.stdout
+        assert tracked.read_text() == "dirty\n"
+    else:
+        assert result.returncode == 0, result.stderr
+        assert tracked.read_text() == "tagged\n"
+        assert (tmp_path / "builds.log").read_text() == "built\ndocs\n"
+        assert (tmp_path / "comparisons.log").read_text() == ("source\n" if custom else "") + "compared\n"
+        assert "identical: foo.tar.gz" in result.stdout
+        assert "identical: docs.zip" in result.stdout
+        assert "DIFFERS:" not in result.stdout
+
+
 def test_custom_source_rebuild_lands_where_compare_reads_it() -> None:
     v = vrc(source_archive_method="custom", build_command="mvn -Papache-release package")
     out = run_repro(v, clone="/src/foo", compare=compare("identical"))
