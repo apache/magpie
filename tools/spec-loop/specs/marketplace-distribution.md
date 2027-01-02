@@ -229,6 +229,16 @@ adopter-facing page.
   the `stable`, `vX` and `vX-Y` branches, exact release tags without a `v` prefix, and `main`.
   The release refs move forward only, after a release vote passes (#3209, #3243).
 
+- **Local AP1 convenience ZIP.** `tools/dev/package-family-plugins.py --epoch EPOCH -o ZIP` packages that same
+  output in a fresh staging directory, with the source LICENSE and NOTICE.
+  It uses the reproducible archive writer and the recorded source epoch,
+  requires manifest/version parity, refuses symlinks and existing output,
+  and keeps the versioned AP1 convenience ZIP outside the source tree. The
+  extracted directory retains the local catalogue and its installation policy.
+  This local build does not change the canonical source artefact or release
+  vote and does not publish a marketplace. Publishing and live AP1 client
+  installation stay tracked in #1087.
+
 - **Family membership comes from `family:` frontmatter, never from a skill's
   name prefix.** A family plugin's `skills/` directory must contain exactly the
   skills declaring that family — several do not carry the family's name

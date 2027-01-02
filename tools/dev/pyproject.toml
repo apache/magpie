@@ -73,6 +73,10 @@ ignore = [
             # no non-ASCII identifiers, which is what the rule guards
 ]
 
+[tool.ty.environment]
+# The packaging helper imports the archive writer directly from this source snapshot.
+extra-paths = ["../reproducible-archive/src"]
+
 [tool.pytest.ini_options]
 minversion = "8.0"
 addopts = "-ra -q"
@@ -88,7 +92,12 @@ markers = [
 # change; a wide pattern here would run the whole suite on every docs edit.
 reads = [
   ".pre-commit-config.yaml",
+  "LICENSE",
+  "NOTICE",
+  "plugin.json",
+  "pyproject.toml",
   "plugins/magpie-security/hooks/public-surface-corpus.ts",
+  "tools/reproducible-archive/src/reproducible_archive/**/*.py",
   "plugins/magpie-setup/skills/setup/setup_preflight/**/*.md",
   "tools/agent-isolation/shipped-hashes.json",
 ]
