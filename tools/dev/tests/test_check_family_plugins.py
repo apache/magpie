@@ -1031,6 +1031,8 @@ def test_detect_harness_with_only_the_setup_plugin(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
     hook = _hook_env(tmp_path, plugin)
+    # uv needs a directory for its temporary files, and a sandbox can deny /tmp.
+    tmpdir = {"TMPDIR": os.environ["TMPDIR"]} if "TMPDIR" in os.environ else {}
     output = subprocess.check_output(
         ["sh", (skill / launcher).resolve(), "-I", (skill / helper).resolve()],
         cwd=project,
@@ -1039,6 +1041,7 @@ def test_detect_harness_with_only_the_setup_plugin(tmp_path):
             "PATH": os.environ["PATH"],
             "UV_PYTHON_INSTALL_DIR": hook["UV_PYTHON_INSTALL_DIR"],
             "CODEX_THREAD_ID": "session",
+            **tmpdir,
         },
     )
     assert json.loads(output) == {"harness": "codex", "source": "session"}

@@ -69,8 +69,9 @@ def _lock(requests: str = "2.0", root: str = "1.0.dev1") -> str:
 
 
 def _git(root: Path, *args: str) -> str:
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
     return subprocess.run(
-        ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+        ["git", "-C", str(root), *identity, *args],
         check=True,
         capture_output=True,
         text=True,

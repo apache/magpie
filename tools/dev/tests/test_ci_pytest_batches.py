@@ -406,7 +406,8 @@ def repo(tmp_path):
     (tmp_path / "uv.lock").write_text(_lock(_BASE_LOCK))
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "add", "-A")
-    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base")
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    _git(tmp_path, *identity, "commit", "-q", "-m", "base")
     return tmp_path
 
 
