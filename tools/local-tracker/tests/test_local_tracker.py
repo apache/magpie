@@ -97,6 +97,28 @@ def test_front_matter_block_lists() -> None:
     assert "  - one" in md.render(meta, "x\n")
 
 
+def test_an_unterminated_front_matter_block_keeps_its_keys() -> None:
+    """A block that never closes is still read; it is the body that cannot be told from it."""
+    meta, _body = md.split("---\ntitle: Broken report\nstate: closed\n")
+    assert meta.style == "front-matter"
+    assert meta.values == {"title": "Broken report", "state": "closed"}
+    assert meta.unsupported
+
+
+def test_an_unterminated_front_matter_block_stops_at_its_leading_block() -> None:
+    """Only the leading block is metadata; a body line that reads like a key is not."""
+    meta, body = md.split("---\ntitle: Broken report\nstate: closed\n\nSee https://example.com\n")
+    assert meta.values == {"title": "Broken report", "state": "closed"}
+    assert body == "See https://example.com\n"
+
+
+def test_an_unterminated_front_matter_block_does_not_read_a_url_as_a_key() -> None:
+    """A bare URL in the body looks like a key; it must stay in the body."""
+    meta, body = md.split("---\ntitle: Broken report\n\nhttps://example.com\n")
+    assert meta.values == {"title": "Broken report"}
+    assert body == "https://example.com\n"
+
+
 def test_bold_fields_with_h1() -> None:
     meta, body = md.split("# Title here\n\n**Status:** Open\n**Labels:** a, b\n\n## Details\n\ntext\n")
     assert meta.style == "bold-fields"
@@ -683,6 +705,24 @@ def test_unround_trippable_front_matter_is_never_rewritten(
 ) -> None:
     root = tmp_path / "m"
     original = "---\ntitle: a\nstate: open\nnotes: |\n  line one\n  line two\n---\n\nbody\n"
+    write(root / "VULN-1" / "report.md", original)
+    write(root / "VULN-2" / "report.md", "---\ntitle: b\nstate: open\n---\n\nbody\n")
+    run(capsys, root, "detect", "--write", "--access-restricted")
+    assert main(["--root", str(root), "edit", "1", "--add-label", "x"]) == 4
+    assert "cannot rewrite" in capsys.readouterr().err
+    assert (root / "VULN-1" / "report.md").read_text() == original
+
+
+def test_an_unterminated_front_matter_block_is_never_rewritten(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A report whose front matter block was never closed keeps its own bytes.
+
+    The block cannot be told from the body, so rewriting it would lose the
+    keys it holds; the tracker refuses instead of corrupting the report.
+    """
+    root = tmp_path / "m"
+    original = "---\ntitle: Broken report\nstate: closed\n"
     write(root / "VULN-1" / "report.md", original)
     write(root / "VULN-2" / "report.md", "---\ntitle: b\nstate: open\n---\n\nbody\n")
     run(capsys, root, "detect", "--write", "--access-restricted")
