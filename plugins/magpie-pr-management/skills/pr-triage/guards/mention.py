@@ -190,7 +190,11 @@ def _check_post(ctx, body, view, target, repo_flag, is_pr_body_edit):
     # Resolve the author from the target PR/issue number.
     author = None
     lookup = _lookup_target(target, repo_flag) if target else None
-    if lookup:
+    named = bool(repo_flag) or (target or "").lower().startswith(("https://", "http://"))
+    # Without `--repo` or a URL, `gh` resolves the number in the command's
+    # working directory. If that directory is unknown or was redirected, the
+    # author may be from another PR and is unverifiable.
+    if lookup and (named or (ctx.cwd is not None and not ctx.repository_redirected)):
         author = ctx.run(["gh", view, "view", *lookup, "--json", "author", "--jq", ".author.login"])
     surface = "folded triage note" if is_pr_body_edit else "triage comment"
     if not author:
@@ -198,7 +202,7 @@ def _check_post(ctx, body, view, target, repo_flag, is_pr_body_edit):
             f"agent-guard[mention]: this {surface} @-mentions "
             f"{sorted(set(mentions))} but the PR/issue author could not be verified, "
             "so the guard cannot confirm they are not a maintainer. Re-run once the "
-            "author is known, drop the @-mentions (use backticked `login`), or override "
+            "author is known (name the repository with `--repo`), drop the @-mentions (use backticked `login`), or override "
             "with MAGPIE_ALLOW_MENTIONS=1 if the mention is intentional."
         )
     # Operator's own PR/issue: when the target's author is the authenticated gh

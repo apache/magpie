@@ -101,9 +101,7 @@ def codex_event(event: object) -> int:
         transcript_path=transcript if isinstance(transcript, str) else None,
         extra_vetted_read_roots=codex_stable_roots(),
     )
-    if verdict:
-        emit_decision("deny", verdict.reason)
-    return ALLOW_EXIT
+    return emit_decision("deny", verdict.reason) if verdict else ALLOW_EXIT
 
 
 def codex_main() -> int:
