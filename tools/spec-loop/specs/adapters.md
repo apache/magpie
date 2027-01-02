@@ -352,10 +352,13 @@ by swapping the adapter, not the skill.
   Cloud editing fails closed, before the body file is read,
   pending verification of preservation and concurrency guarantees.
   Data Center reviewer/draft round-trip behavior still requires verification.
-  An additional Cloud-only write is `pr merge --strategy
+  Cloud and Data Center support `pr merge --strategy
   {merge,squash,rebase} --expected-source-commit <sha>`, which re-checks the
   head commit immediately before the merge POST so a moved head fails closed
   (#1471); it does not enforce approval or build gates itself.
+  On Data Center the merge also carries the pull request version,
+  uses only a strategy the repository allows,
+  and is reported as done only when the response confirms the pinned commit as merged.
   Atlassian fully removed the native Bitbucket Cloud Issue Tracker API on
   2026-08-20, so the historical `issue` CLI commands now fail closed before
   any request and direct callers toward linked Jira coverage.
@@ -366,7 +369,7 @@ by swapping the adapter, not the skill.
   upper-cased and de-duplicated (#1727).
   It is not a complete `contract:change-request` or `contract:tracker`
   backend yet; broader Jira handoff, Data Center
-  post-review/merge writes, broader repository permissions, and fuller Pipelines
+  post-review writes, broader repository permissions, and fuller Pipelines
   run/log/retry coverage remain tracked in #606.
 - `tools/report-store/` — the `contract:report-store` specification (documentation only) for the summary reports a skill writes for the team.
   `report_store.backend` in `project.md` picks `local` (the default), `github-wiki` or `gist`.
@@ -732,7 +735,7 @@ uv run --all-packages --group dev pytest tools/github-rollup/tests
   request-changes/remove-request-changes, decline, and backend-neutral `reject`, plus
   Bitbucket Cloud-only backend-neutral `post_review` through
   comment/approve/request-changes, and
-  strategy-aware merge actions pinned to a caller-confirmed source commit
+  Cloud and Data Center strategy-aware merge actions pinned to a caller-confirmed source commit
   (7–40 hex characters); gate checks before a merge are the caller's
   responsibility via `pr merge-checks`.
   <!-- gap-closes-when: none (narrative) -->

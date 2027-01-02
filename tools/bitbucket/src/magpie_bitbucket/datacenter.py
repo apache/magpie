@@ -33,6 +33,11 @@ from magpie_bitbucket.client import (
     write_request,
     write_request_with_metadata,
 )
+from magpie_bitbucket.cloud import (
+    parse_source_commit_pin,
+    require_source_commit,
+    source_commit_matches,
+)
 
 
 def _api_base(config: BitbucketConfig) -> str:
@@ -794,17 +799,81 @@ def decline_pull_request(
     }
 
 
+# Data Center strategy IDs for each contract strategy, in order of preference.
+# An administrator chooses which of them a repository allows.
+_MERGE_STRATEGIES: dict[str, tuple[str, ...]] = {
+    "merge": ("no-ff",),
+    "squash": ("squash", "squash-ff-only"),
+    "rebase": ("rebase-ff-only", "rebase-no-ff"),
+}
+
+
+def _enabled_merge_strategy(config: BitbucketConfig, strategy: str) -> str:
+    """Return the enabled Data Center strategy that serves a contract strategy."""
+    if strategy not in _MERGE_STRATEGIES:
+        raise BitbucketError(f"Unsupported pull request merge strategy: {strategy}")
+
+    project_key = quote_path(require(config.project_key, "BITBUCKET_PROJECT_KEY"))
+    repo_slug = quote_path(require(config.repo_slug, "BITBUCKET_REPO_SLUG"))
+    settings = get_json(
+        f"{_api_base(config)}/projects/{project_key}/repos/{repo_slug}/settings/pull-requests", config
+    )
+    merge_config = settings.get("mergeConfig")
+    strategies = merge_config.get("strategies") if isinstance(merge_config, dict) else None
+    if not isinstance(strategies, list):
+        raise BitbucketError("Bitbucket Data Center did not report the repository's merge strategies")
+
+    enabled = [str(item.get("id")) for item in strategies if isinstance(item, dict) and item.get("enabled")]
+    for strategy_id in _MERGE_STRATEGIES[strategy]:
+        if strategy_id in enabled:
+            return strategy_id
+
+    raise BitbucketError(
+        f"This repository does not allow the {strategy} strategy; it allows: {', '.join(enabled) or 'none'}"
+    )
+
+
 def merge_pull_request(
     config: BitbucketConfig,
     pull_request_id: str,
     strategy: str,
     expected_source_commit: str,
 ) -> dict[str, Any]:
-    """Reject pull-request merge writes for Data Center for now."""
-    _ = (config, pull_request_id, strategy, expected_source_commit)
-    raise BitbucketError(
-        "Bitbucket Data Center pull request merge writes are not supported by this command yet"
+    """Merge one open Data Center pull request at the source commit the caller confirmed."""
+    expected = parse_source_commit_pin(expected_source_commit)
+    backend_strategy = _enabled_merge_strategy(config, strategy)
+
+    pull_request, version = _open_pull_request(config, pull_request_id)
+    source_commit = _pull_request_source_commit(pull_request)
+    require_source_commit(expected, source_commit)
+
+    merged, http_status = _post_pull_request_transition(
+        config, pull_request_id, "merge", version, {"strategyId": backend_strategy}
     )
+
+    # The version pin should refuse a merge after a push. Confirm it from the
+    # response, so a server that let one through is reported, not trusted.
+    from_ref = merged.get("fromRef")
+    merged_commit = str(from_ref.get("latestCommit") or "") if isinstance(from_ref, dict) else ""
+    if (
+        merged.get("state") != "MERGED"
+        or not merged_commit
+        or not source_commit_matches(expected, merged_commit)
+    ):
+        raise BitbucketError(
+            f"Data Center answered the merge with state {merged.get('state')} at {merged_commit or 'an unknown commit'}, "
+            f"not MERGED at {source_commit}; inspect `pr get {pull_request_id}` before doing anything else"
+        )
+
+    return {
+        "pull_request_id": pull_request_id,
+        "strategy": strategy,
+        "backend_strategy": backend_strategy,
+        "source_commit": source_commit,
+        "http_status": http_status,
+        "task_url": None,
+        "result": merged,
+    }
 
 
 def get_pull_request_merge_task_status(

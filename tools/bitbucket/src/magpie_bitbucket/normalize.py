@@ -732,6 +732,10 @@ def merged_pull_request(
 
     merge_commit_data = merge_commit if isinstance(merge_commit, dict) else {}
     landed_ref = _string(merge_commit_data.get("hash"))
+    if kind != "cloud":
+        properties = result_data.get("properties")
+        merge_commit = properties.get("mergeCommit") if isinstance(properties, dict) else None
+        landed_ref = _string(merge_commit.get("id")) if isinstance(merge_commit, dict) else None
 
     task_status = _string(result_data.get("task_status"))
     state = _string(result_data.get("state"))

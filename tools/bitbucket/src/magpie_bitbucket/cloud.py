@@ -39,6 +39,34 @@ CLOUD_API_BASE = "https://api.bitbucket.org/2.0"
 _SHA_PREFIX_RE = re.compile(r"[0-9a-f]{7,40}")
 
 
+def parse_source_commit_pin(expected_source_commit: str) -> str:
+    """Return the normalized pin, or refuse one too weak to identify a commit.
+
+    A one- or two-character prefix would match a large share of heads, so the
+    guard could pass by accident.
+    """
+    expected = expected_source_commit.strip().lower()
+    if not _SHA_PREFIX_RE.fullmatch(expected):
+        raise BitbucketError(
+            f"Expected source commit must be 7 to 40 hexadecimal characters, got {expected_source_commit!r}"
+        )
+    return expected
+
+
+def source_commit_matches(expected: str, source_commit: str) -> bool:
+    """True when the pin and the commit name the same commit; either may be shortened."""
+    actual = source_commit.lower()
+    return actual.startswith(expected) or expected.startswith(actual)
+
+
+def require_source_commit(expected: str, source_commit: str) -> None:
+    """Refuse a source commit other than the one the caller confirmed."""
+    if not source_commit_matches(expected, source_commit):
+        raise BitbucketError(
+            f"Bitbucket pull request source commit changed: expected {expected}, found {source_commit}"
+        )
+
+
 def _is_timeout(exc: BaseException) -> bool:
     """True when ``exc`` was raised because a request timed out."""
     cause = exc.__cause__
@@ -426,13 +454,7 @@ def merge_pull_request(
     pr_id = quote_path(pull_request_id)
     url = f"{CLOUD_API_BASE}/repositories/{workspace}/{repo_slug}/pullrequests/{pr_id}/merge"
 
-    # Validate the pin before any request: a one- or two-character prefix
-    # would match a large share of heads, so the guard could pass by accident.
-    expected = expected_source_commit.strip().lower()
-    if not _SHA_PREFIX_RE.fullmatch(expected):
-        raise BitbucketError(
-            f"Expected source commit must be 7 to 40 hexadecimal characters, got {expected_source_commit!r}"
-        )
+    expected = parse_source_commit_pin(expected_source_commit)
 
     pull_request = get_pull_request(config, pull_request_id)
     source = pull_request.get("source")
@@ -444,13 +466,7 @@ def merge_pull_request(
     if not isinstance(source_commit, str) or not source_commit:
         raise BitbucketError("Bitbucket pull request response did not contain a source commit hash")
 
-    actual = source_commit.lower()
-
-    if not (actual.startswith(expected) or expected.startswith(actual)):
-        raise BitbucketError(
-            "Bitbucket pull request source commit changed: "
-            f"expected {expected_source_commit}, found {source_commit}"
-        )
+    require_source_commit(expected, source_commit)
 
     strategy_map = {
         "merge": "merge_commit",

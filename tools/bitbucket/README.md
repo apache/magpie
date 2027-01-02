@@ -89,7 +89,7 @@ Implemented commands and compatibility stubs:
 - `magpie-bitbucket pr remove-request-changes <id>` (Cloud and Data Center write)
 - `magpie-bitbucket pr decline <id>` (Cloud and Data Center write)
 - `magpie-bitbucket pr reject <id> --reason-file <path>` (Cloud and Data Center write)
-- `magpie-bitbucket pr merge <id> --strategy {merge,squash,rebase} --expected-source-commit <sha>` (Cloud-only write)
+- `magpie-bitbucket pr merge <id> --strategy {merge,squash,rebase} --expected-source-commit <sha>` (Cloud and Data Center write)
 - `magpie-bitbucket pr merge-task-status <id> <task-id>` (Cloud-only read)
 - `magpie-bitbucket pr tasks <id>`
 - `magpie-bitbucket pr task <id> <task-id>`
@@ -112,8 +112,7 @@ fails closed pending stronger API guarantees. The bridge supports confirmed
 same-repository pull-request creation and top-level pull-request comment creation
 on Bitbucket Cloud and Data Center. Additional confirmed Cloud and Data Center
 writes cover pull-request approve/unapprove and
-request-changes/remove-request-changes, decline, and backend-neutral reject. Cloud-only writes
-cover merge actions after the calling
+request-changes/remove-request-changes, decline, backend-neutral reject, and merges after the calling
 skill has obtained explicit user confirmation. Native Bitbucket Cloud issue writes
 are unavailable because Atlassian removed the native Issue Tracker API.
 Other writes, such as editing/deleting pull-request comments, changing
@@ -188,7 +187,7 @@ surface:
 | Change requests | `pr decline <id>` | Partial write | Declines one Bitbucket Cloud or Data Center pull request after explicit caller-side confirmation. On Data Center the request carries the pull request version read just before it, so the server refuses the decline when the pull request has changed in between; an ambiguous failure is reported as "outcome unknown" and never retried. |
 | Change requests | `merge_checks` supplement / `pr merge-checks <id>` | Partial read-only | Fetches known read-only merge-check context, including Data Center merge-test results, reported mergeability/conflict fields, status checks, review decision, and normalized blockers. Unknown backend signals remain unknown. This does not merge or mutate PR state. |
 | Change requests | `post_review` / `pr review <id> --verdict {comment,approve,request-changes} --body-file <path>` | Partial write, Cloud only | Implements the backend-neutral review contract for Bitbucket Cloud after explicit caller-side confirmation. `comment` posts the review body only. `approve` and `request-changes` post the body first and then apply the corresponding Bitbucket verdict. If the second mutation fails after the body was posted, the command fails with an explicit partial-outcome warning so callers inspect the PR before retrying. Data Center post-review writes remain unsupported. |
-| Change requests | `land` / `pr merge <id> --strategy {merge,squash,rebase} --expected-source-commit <sha>` | Partial write, Cloud only | Submits a Bitbucket Cloud pull-request merge after explicit caller-side confirmation. The caller must run and inspect `pr merge-checks <id>` before invoking this command; `pr merge` does not independently enforce approval, build-status, or merge-check gates. The expected source commit (7–40 hexadecimal characters, rejected before any request otherwise) is checked immediately before the merge POST so a changed PR head fails closed. The requested strategy is mapped to Bitbucket's merge strategy (reported as `backend_strategy`) and the resulting merge commit is returned as `landed_ref` when available. An asynchronous merge may be accepted before a `landed_ref` is available; `merge_status` is then `submitted`, with Bitbucket's own task state in `task_status` and the task URL in `task_url`. A timeout on the merge POST is reported as "outcome unknown" — check `pr get <id>` before retrying, since the merge may already be running. Data Center merge writes remain unsupported. |
+| Change requests | `land` / `pr merge <id> --strategy {merge,squash,rebase} --expected-source-commit <sha>` | Partial write | Submits a Bitbucket Cloud or Data Center pull-request merge after explicit caller-side confirmation. The caller must run and inspect `pr merge-checks <id>` before invoking this command; `pr merge` does not independently enforce approval, build-status, or merge-check gates. The expected source commit (7–40 hexadecimal characters, rejected before any request otherwise) is checked immediately before the merge POST so a changed PR head fails closed. The requested strategy is mapped to Bitbucket's merge strategy (reported as `backend_strategy`) and the resulting merge commit is returned as `landed_ref` when available. An asynchronous merge may be accepted before a `landed_ref` is available; `merge_status` is then `submitted`, with Bitbucket's own task state in `task_status` and the task URL in `task_url`. A timeout on the merge POST is reported as "outcome unknown" — check `pr get <id>` before retrying, since the merge may already be running. On Data Center the bridge reads which strategies the repository allows and refuses one that is disabled: `merge` uses `no-ff`, `squash` uses `squash` or else `squash-ff-only`, and `rebase` uses `rebase-ff-only` or else `rebase-no-ff`. The request carries the pull request version read with the source commit, and the response must confirm that commit as merged. `landed_ref` is null when the server reports no merge commit. |
 | Change requests | `pr merge-task-status <id> <task-id>` | Partial read-only, Cloud only | Fetches the status of an asynchronous Bitbucket Cloud pull-request merge task. Pending tasks normalize to `merge_status=submitted`; successful tasks expose `merge_result.merge_commit.hash` as `landed_ref`; failed tasks normalize to `merge_status=failed`. Data Center merge task-status reads remain unsupported. |
 | Change requests | `reject` / `pr reject <id> --reason-file <path>` | Partial write | Implements the backend-neutral reject contract for Bitbucket Cloud and Data Center after explicit caller-side confirmation. Posts the confirmed rejection reason as a pull-request comment, then declines the pull request. If the decline fails after the reason was posted, the command reports the partial outcome and directs the caller to inspect the PR before retrying to avoid duplicating the rejection comment. On Data Center a pull request that is not open is refused before the reason is posted. |
 | Tracker | `issue list-open` / `issue get <id>` / `issue comments <id>` / `issue comment <id> --body-file <path>` / `issue attachments <id>` | Removed upstream / fail-closed | Atlassian fully removed the native Bitbucket Cloud Issue Tracker API on 2026-08-20. These commands remain as compatibility stubs and fail before any HTTP request, directing callers toward linked Jira coverage. Bitbucket Data Center native issue operations are also unsupported. |
@@ -307,7 +306,7 @@ injected by the caller as `BITBUCKET_TOKEN` / `BITBUCKET_CLOUD_USER`.
 | Variable | Required for | Description |
 |---|---|---|
 | `BITBUCKET_KIND` | all commands | `cloud` or `datacenter`. Defaults to `cloud`. |
-| `BITBUCKET_TOKEN` | authenticated API calls | API token or personal access token accepted by the selected backend. Read-only PR/repository commands should use minimum read scopes. Pull-request comment, approve/unapprove, request-changes/remove-request-changes, and decline writes on Cloud or Data Center, plus Cloud merge writes require credentials permitted to write pull requests. `repo restrictions` needs elevated repository-admin scope on Bitbucket Cloud and may require `REPO_ADMIN` on Data Center. |
+| `BITBUCKET_TOKEN` | authenticated API calls | API token or personal access token accepted by the selected backend. Read-only PR/repository commands should use minimum read scopes. Pull-request comment, approve/unapprove, request-changes/remove-request-changes, decline, and merge writes on Cloud or Data Center require credentials permitted to write pull requests. `repo restrictions` needs elevated repository-admin scope on Bitbucket Cloud and may require `REPO_ADMIN` on Data Center. |
 | `BITBUCKET_AUTH_SCHEME` | all commands | Authentication scheme. Defaults to `Basic` for Cloud and `Bearer` for Data Center. |
 | `BITBUCKET_CLOUD_USER` | Cloud Basic auth | Atlassian account email/user used with `BITBUCKET_TOKEN`. |
 | `BITBUCKET_WORKSPACE` | Cloud | Bitbucket Cloud workspace slug. |
@@ -359,7 +358,7 @@ issue writes were removed upstream and fail closed):
 - pull-request approval and approval withdrawal on Cloud and Data Center
 - pull-request change-request creation and removal on Cloud and Data Center
 - pull-request decline, alone or with a posted reason (`pr reject`), on Cloud and Data Center
-- Cloud-only pull-request merge with source-commit pinning
+- pull-request merge with source-commit pinning on Cloud and Data Center
 
 For Data Center `pr edit`, the caller passes `--expected-version`, the `version` it read from `pr get <id>` (under `raw`) when it built the confirmed preview.
 The bridge refuses the edit before writing if the pull request has changed since, so it never overwrites a title or description the maintainer did not see.
@@ -371,7 +370,7 @@ For pull-request merge, the calling skill must run and inspect
 `pr merge-checks <id>` before invoking `pr merge`; the merge command itself
 does not independently enforce approval, build-status, or merge-check gates.
 
-Bitbucket Data Center issue-comment, post-review, and merge
+Bitbucket Data Center issue-comment and post-review
 writes remain unsupported by these commands.
 
 All other Bitbucket mutations remain out of scope for the current bridge and
