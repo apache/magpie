@@ -260,6 +260,18 @@ def pr_list(prs: list[dict[str, Any]]) -> str:
     return "\n".join(out)
 
 
+def _check_plan_fields(cut_date: str, rm_login: str) -> None:
+    """The RM's cut date as a calendar `YYYY-MM-DD` and their GitHub login; a refusal never repeats the value."""
+    try:
+        if not PLAN_DATE.fullmatch(cut_date):
+            raise ValueError
+        datetime.strptime(cut_date, "%Y-%m-%d")
+    except ValueError:
+        raise RenderError("--cut-date must be a calendar date as YYYY-MM-DD") from None
+    if not PLAN_LOGIN.fullmatch(rm_login):
+        raise RenderError("--rm-login must be a GitHub login, not a display name")
+
+
 def plan_block(cut_date: str | None, rm_login: str | None) -> str | None:
     """
     The `release-plan` block of a public planning issue, or ``None`` when neither field is given.
@@ -271,15 +283,68 @@ def plan_block(cut_date: str | None, rm_login: str | None) -> str | None:
         return None
     if cut_date is None or rm_login is None:
         raise RenderError("--cut-date and --rm-login go together: the release-plan block needs both")
+    _check_plan_fields(cut_date, rm_login)
+    return f"```release-plan\ncut_date: {cut_date}\nrelease_manager: {rm_login}\n```"
+
+
+#: As `vetted_ops/release_plan.py` and the sync's `release-plan-add` (copied: the tools do not import each other).
+PLAN_HASH = re.compile(r"^[0-9a-f]{64}$")
+MAX_ISSUE = 999_999_999
+
+
+def _current_plan(current: Any) -> tuple[dict[str, str], list[int], str]:
+    """`cut_date` / `release_manager`, sorted trackers and `block_hash` of what `release-plan-get` printed."""
+    if not isinstance(current, dict):
+        raise RenderError("--current must be the JSON object release-plan-get printed")
+    cut_date, manager = current.get("cut_date"), current.get("release_manager")
+    trackers, block_hash = current.get("trackers"), current.get("block_hash")
     try:
-        if not PLAN_DATE.fullmatch(cut_date):
+        if not (isinstance(cut_date, str) and PLAN_DATE.fullmatch(cut_date)):
             raise ValueError
         datetime.strptime(cut_date, "%Y-%m-%d")
     except ValueError:
-        raise RenderError("--cut-date must be a calendar date as YYYY-MM-DD") from None
-    if not PLAN_LOGIN.fullmatch(rm_login):
-        raise RenderError("--rm-login must be a GitHub login, not a display name")
-    return f"```release-plan\ncut_date: {cut_date}\nrelease_manager: {rm_login}\n```"
+        raise RenderError("--current cut_date must be a calendar date as YYYY-MM-DD") from None
+    if not (isinstance(manager, str) and PLAN_LOGIN.fullmatch(manager)):
+        raise RenderError("--current release_manager must be a GitHub login")
+    if not (
+        isinstance(trackers, list)
+        and all(isinstance(n, int) and not isinstance(n, bool) and 0 < n <= MAX_ISSUE for n in trackers)
+    ):
+        raise RenderError("--current trackers must be a list of positive issue numbers")
+    if not (isinstance(block_hash, str) and PLAN_HASH.fullmatch(block_hash)):
+        raise RenderError("--current block_hash must be the SHA-256 release-plan-get printed")
+    return {"cut_date": cut_date, "release_manager": manager}, sorted(set(trackers)), block_hash
+
+
+def wiki_plan_block(cut_date: str, rm_login: str, current: Any = None) -> dict[str, Any]:
+    """
+    1c: the `release-plan` block for the private `github-wiki` store, or no block when nothing changes.
+
+    `current` is what `release-plan-get` printed when the plan exists: its trackers are kept
+    (the page's notes stay too, since the store replaces only the block), and only the cut date
+    and release manager change. A new plan starts with no trackers; `security-issue-sync` adds them.
+    A plan is data from a wiki page, so a refusal names the field, never its value.
+    """
+    _check_plan_fields(cut_date, rm_login)
+    after = {"cut_date": cut_date, "release_manager": rm_login}
+    out: dict[str, Any] = {
+        "new": current is None,
+        "changed": True,
+        "before": None,
+        "after": after,
+        "trackers": [],
+        "block": None,
+        "expected_block_hash": None,
+    }
+    if current is not None:
+        before, trackers, block_hash = _current_plan(current)
+        out |= {"before": before, "trackers": trackers}
+        if before == after:
+            return out | {"changed": False}
+        out["expected_block_hash"] = block_hash
+    listed = f"trackers: {', '.join(map(str, out['trackers']))}".rstrip()
+    out["block"] = f"```release-plan\ncut_date: {cut_date}\nrelease_manager: {rm_login}\n{listed}\n```\n"
+    return out
 
 
 def _default_body(

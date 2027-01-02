@@ -39,7 +39,7 @@ A skill PR that violates a cross-cutting commitment below is a review-blocker, n
 ## Where it lives
 
 - Skills: `plugins/magpie-release-management/skills/`, reached as `skills/release-<name>` symlinks.
-- Skills: `release-prepare`, `release-keys-sync`, `release-rc-cut`, `release-verify-rc`, `release-vote-draft`, `release-vote-tally`, `release-promote`, `release-announce-draft`, `release-archive-sweep`, `release-audit-report`.
+- Skills: `release-prepare`, `release-keys-sync`, `release-rc-cut`, `release-verify-rc`, `release-vote-draft`, `release-vote-tally`, `release-promote`, `release-announce-draft`, `release-archive-sweep`, `release-audit-report`, `release-backport-sync`.
 - Family docs: `docs/release-management/` (overview, process, runbooks, reproducibility).
 - Adopter contract scaffold: `plugins/magpie-setup/templates/release-management-config.md`.
 - Deterministic helpers: `tools/release-management/`, `tools/release-config/`, `tools/release-verify/`.
@@ -352,7 +352,7 @@ is the logged override.
 - A second markdown block with the backend-shaped staging command
   sequence. For `svnpubsub` (ASF default): `svn import` into
   `dist/dev/<project>/<version>-rcN/`. For `github-releases`:
-  `gh release create <version>-rcN --draft` plus
+  `gh release create <version>-rcN --draft --verify-tag` plus
   `gh release upload <version>-rcN <artefact>` per artefact. For
   `s3`: `aws s3 cp --recursive <local> s3://<bucket>/<version>-rcN/`.
   For `self-hosted`: the command template at
@@ -625,7 +625,8 @@ classification is the agent's; the decision is the RM's.
 **Scope.** Emit the backend-shaped promotion command set after a
 passing vote. For `svnpubsub` (ASF): `svn mv dist/dev → dist/release`
 plus commit message. For `github-releases`:
-`gh release edit <version> --draft=false`. For `s3`:
+the signed final tag on the RC commit, pushed, then
+`gh release edit <version>-rcN --draft=false --tag <version> --verify-tag`. For `s3`:
 `aws s3 mv --recursive s3://<bucket>/<version>-rcN/ s3://<bucket>/<version>/`.
 For `self-hosted`: the promote half of `release_publish_command_template`.
 
@@ -849,6 +850,54 @@ decide whether to widen the audit-log scope.
 **Hand-off conditions.** None expected, the skill is informational.
 If a required input is missing, the report includes a `MISSING`
 flag for that field and continues.
+
+#### `release-backport-sync`
+
+**Mode:** Agentic Drafting. **Steps owned:** none of the numbered steps; it runs before Step 1 and `release-prepare prep` starts with one.
+
+**Scope.** Bring every merged `<upstream>` PR of the milestone of a line's next release to that line's `vX-Y-test` branch in one sync PR,
+one `git cherry-pick -x` commit per change, landed by a CI-gated fast-forward.
+It is the standard way to backport; the `backport-to-vX-Y-test` label and its automatic cherry-pick PRs stay for a change that cannot wait.
+One line per run.
+
+**Triggers.**
+
+- "sync the backports", "backport the 0.9.0 milestone", "bring v0-9-test up to date".
+- Periodically, when a change is a must-have on the line, and before `release-prepare prep`.
+
+**Inputs.**
+
+- `<branch>` (optional): the release test branch; default the line in `release-trains.md` that has a `vX-Y-test` branch.
+- `<milestone>` (optional): the milestone of the line's next release; default the branch's version without `.dev`.
+  The resolved pair is confirmed before Step 1.
+- `<project-config>/release-management-config.md` and `release-trains.md`.
+- The vetted-ops policy's grants for the `release-backport-sync` caller, its `fast_forward_bases` and its milestones.
+
+**Steps.**
+
+1. Find the candidates: the milestone's merged PRs (`pr-list-milestone`), what `release-management backport-sync candidates` finds already on the branch, the open backport PRs and the labelled PRs without a milestone.
+2. Decide what goes in: the user approves the list, with prerequisite changes added.
+3. Build the branch: a `backport-sync-<milestone>` worktree at the branch's upstream tip, one `git-backport-pick` per change in merge order, conflicts and fixes committed through the checks.
+4. Check it: the project's checks against the branch.
+5. Open the PR: push to the fork, a PR against `<branch>` with the milestone.
+6. Fast-forward and clean up: `git-fast-forward-pr` once every required check is green on the head, then the replaced backport PRs closed with a comment the user approved.
+
+**Outputs.** The sync PR; the hand-back lists what was picked, left out, landed and closed.
+
+**State-change boundary.** Every state change is a proposal the user confirms one call at a time.
+All git and forge writes go through `vetted-op-git`, and the agent never edits the vetted-ops policy.
+The sync PR lands by `git-fast-forward-pr` and by nothing else: never a squash, rebase-merge or merge commit.
+Never a fast-forward over a head whose required checks are not all green, and never a change to `.github/workflows/`, `.github/actions/`, `.asf.yaml` or a harness path inside the sync.
+
+**Stops.**
+
+- The policy does not grant the caller, lists the milestone or the base: name the missing line and hand off.
+- The user's git does not sign commits.
+- A pick conflicts and the user declines the prerequisite or the fix.
+- `git-fast-forward-pr` names a failing, pending or missing check, an unsigned commit, or a workflow or harness path.
+- The branch moved: rebuild on the new tip, with the user's approval.
+
+**Adopter knobs.** `release-trains.md` for the line, the branch and the next milestone; the vetted-ops policy for the grants.
 
 ### Adopter contract
 

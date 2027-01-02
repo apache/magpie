@@ -213,7 +213,7 @@ Before running its default behaviour, this skill consults
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/release-audit-report.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
+See [Project rules](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -257,7 +257,7 @@ It covers the version format, `audit_log_path`, and the roster at `release_appro
 Then check what the tool cannot see:
 
 1. **Planning issue found.** Either `--planning-issue <url>` was passed or the skill can find a planning issue on `<upstream>` matching `<version>` in its title.
-   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
+   An issue found by its title counts only when a committer opened it, decided by the [committer check](../../planning-issue-authors.md); otherwise show it to the RM and ask for `--planning-issue`.
    Any issue state (open, closed) is accepted — the audit report is useful even when the issue is still open during a sweep.
 2. **Drift check** — the generated pre-flight block reports snapshot drift.
 3. **Override consultation** — see *Adopter overrides* above.
@@ -304,7 +304,7 @@ uv run --project <framework>/tools/release-config release-config load --skill au
 
 `gather` prints `product_name` (the resolved `<product-name>`), for each lifecycle URL the subject, search query and lists to search,
 the permalink shape, the `promote_revision` lookup for the backend, and `required_fields`.
-Read [`gather.md`](gather.md), then read the following from the planning issue body, its comments by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`; list, never read, one by anyone else),
+Read [`gather.md`](gather.md), then read the following from the planning issue body, its comments by a committer ([committer check](../../planning-issue-authors.md); list, never read, one by anyone else),
 the configured archive backend, and `<project-config>/release-management-config.md`:
 
 | Field | Source | Fallback |

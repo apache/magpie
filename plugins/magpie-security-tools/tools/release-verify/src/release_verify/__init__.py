@@ -59,6 +59,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -89,6 +90,8 @@ STEP_ORDER = (
     "version-consistency",
     "reproducibility",
 )
+#: Steps other tools run: a `--status` alone can record them. Every other step needs its own result.
+EXTERNAL_STEPS = frozenset({"rat-license-headers", "jvm-artefacts", "nexus-staging", "reproducibility"})
 
 
 class InputError(Exception):
@@ -749,6 +752,78 @@ def _first_group(pattern: str, text: str, flags: int = re.MULTILINE) -> str | No
     return (m.group(1) if m.groups() else m.group(0)).strip()
 
 
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    data: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in data:
+            raise ValueError(f"duplicate key {key!r}")
+        data[key] = value
+    return data
+
+
+def _table(data: dict[str, Any], key: str) -> dict[str, Any]:
+    value = data.get(key, {})
+    if not isinstance(value, dict):
+        raise ValueError(f"{key} is not a table")
+    return value
+
+
+def _json_object(text: str) -> dict[str, Any]:
+    data = json.loads(text, object_pairs_hook=_unique_keys)
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    return data
+
+
+def _marketplace_version(text: str) -> tuple[str | None, str | None]:
+    """The one version a plugin marketplace holds: every `version` present has to be the same."""
+    data = _json_object(text)
+    metadata, plugins = data.get("metadata", {}), data.get("plugins", [])
+    if not isinstance(metadata, dict):
+        raise ValueError("metadata is not an object")
+    if not isinstance(plugins, list) or not all(isinstance(p, dict) for p in plugins):
+        raise ValueError("plugins is not a list of objects")
+    holders = [("top level", data), ("metadata", metadata)]
+    holders += [(f"plugin {p.get('name', n)}", p) for n, p in enumerate(plugins)]
+    places: dict[str, list[str]] = {}
+    for place, holder in holders:
+        if "version" not in holder:
+            continue
+        if not isinstance(holder["version"], str):
+            return None, f"the version of {place} is not a string"
+        places.setdefault(holder["version"], []).append(place)
+    if len(places) > 1:
+        return None, "versions differ: " + "; ".join(f"{v} ({', '.join(where)})" for v, where in places.items())
+    without = [f"plugin {p.get('name', n)}" for n, p in enumerate(plugins) if "version" not in p]
+    if without and len(without) < len(plugins):
+        return None, f"no version for {', '.join(without)}, while other plugins have one"
+    return (next(iter(places)), None) if places else (None, "no version key")
+
+
+def _uv_lock_version(path: Path, text: str) -> tuple[str | None, str | None]:
+    """The version `uv.lock` holds for the project it stands beside, not for a dependency or a workspace member."""
+    packages = tomllib.loads(text).get("package", [])
+    if not isinstance(packages, list) or not all(isinstance(p, dict) for p in packages):
+        raise ValueError("package is not a list of tables")
+    sources = [(p, p.get("source")) for p in packages]
+    own = [p for p, s in sources if isinstance(s, dict) and "." in (s.get("virtual"), s.get("editable"))]
+    beside = path.parent / "pyproject.toml"
+    if not own and beside.is_file() and not beside.is_symlink():
+        name = _table(tomllib.loads(beside.read_text(errors="replace")), "project").get("name")
+        own = [p for p in packages if name and _package_name(p.get("name")) == _package_name(name)]
+    if not own:
+        return None, "no package for this project"
+    versions = {p.get("version") if isinstance(p.get("version"), str) else None for p in own}
+    if len(versions) > 1:
+        return None, f"versions differ: {', '.join(sorted(map(str, versions)))}"
+    value = versions.pop()
+    return (value, None) if isinstance(value, str) else (None, f"no version for {own[0].get('name')}")
+
+
+def _package_name(name: object) -> str:
+    return re.sub(r"[-_.]+", "-", str(name)).lower()
+
+
 def extract_version(path: Path, regex: str | None = None) -> tuple[str | None, str | None]:
     """(version, detail) for one manifest file; version is None when not found."""
     if not path.is_file():
@@ -768,12 +843,15 @@ def extract_version(path: Path, regex: str | None = None) -> tuple[str | None, s
     if name in ("pyproject.toml", "Cargo.toml"):
         data = tomllib.loads(text)
         if name == "Cargo.toml":
-            value = data.get("package", {}).get("version")
+            value = _table(data, "package").get("version")
         else:
-            project = data.get("project", {})
-            if "version" in project.get("dynamic", []):
+            project = _table(data, "project")
+            dynamic = project.get("dynamic", [])
+            if not isinstance(dynamic, list):
+                raise ValueError("dynamic is not a list")
+            if "version" in dynamic:
                 return None, "dynamic version ([project] dynamic)"
-            value = project.get("version") or data.get("tool", {}).get("poetry", {}).get("version")
+            value = project.get("version") or _table(_table(data, "tool"), "poetry").get("version")
         return (value, None) if isinstance(value, str) else (None, "no version key")
     if name == "pom.xml":
         if "<!DOCTYPE" in text or "<!ENTITY" in text:
@@ -782,8 +860,12 @@ def extract_version(path: Path, regex: str | None = None) -> tuple[str | None, s
         ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
         node = root.find(f"{ns}version")
         return (node.text.strip(), None) if node is not None and node.text else (None, "no <project><version> (inherited from parent?)")
-    if name == "package.json":
-        value = json.loads(text).get("version")
+    if name == "marketplace.json":
+        return _marketplace_version(text)
+    if name == "uv.lock":
+        return _uv_lock_version(path, text)
+    if name in ("package.json", "plugin.json"):
+        value = _json_object(text).get("version")
         return (value, None) if isinstance(value, str) else (None, "no version key")
     if name.endswith(".py"):
         pattern = r"""^\s*version\s*=\s*['"]([^'"]+)['"]""" if name == "setup.py" else r"""^__version__\s*(?::\s*[\w.]+\s*)?=\s*['"]([^'"]+)['"]"""
@@ -820,26 +902,102 @@ def _is_outside_tree(path: Path, tree: Path) -> bool:
     return True
 
 
+_ANY_NAME = re.compile(r"<[^<>/]+>")
+
+
+def _pattern(path: str) -> re.Pattern[str]:
+    return re.compile("[^/]+".join(re.escape(piece) for piece in _ANY_NAME.split(path)))
+
+
+def _not_plain(rel: str) -> str | None:
+    """Why a path with a `<word>` part is refused; `release-management prepare` refuses the same ones."""
+    if "`" in rel or {"", ".."} & set(rel.split("/")):
+        return f"a path with a <word> part is relative, without .., empty parts or backticks: {rel}"
+    return None
+
+
+def _manifest_matches(tree: Path, parts: list[str], rest: list[str]) -> Iterator[str]:
+    """The paths under `parts` that `rest` stands for, where a `<word>` is any name within one segment.
+
+    A path that resolves outside the tree is given back as it is, for the
+    caller to report: its directory is never listed.
+    """
+    at = next((i for i, segment in enumerate(rest) if _ANY_NAME.search(segment)), None)
+    rel = "/".join([*parts, *rest[:at]])
+    if _is_outside_tree(tree / rel, tree):
+        yield rel
+    elif at is None:
+        if os.path.lexists(tree / rel):
+            yield rel
+    else:
+        name = _pattern(rest[at])
+        try:
+            names = sorted(os.listdir(tree / rel))
+        except OSError:
+            names = []
+        for entry in names:
+            if name.fullmatch(entry):
+                yield from _manifest_matches(tree, [*parts, *rest[:at], entry], rest[at + 1 :])
+
+
+def _manifest_version(tree: Path, rel: str, regex: str | None) -> tuple[str | None, str | None]:
+    if _is_outside_tree(tree / rel, tree):
+        return None, "outside --tree"
+    try:
+        return extract_version(tree / rel, regex)
+    except (ValueError, RecursionError, tomllib.TOMLDecodeError, ET.ParseError, configparser.Error) as exc:
+        return None, f"could not parse: {exc}"
+
+
+def _unlisted_plugin_files(tree: Path, marketplace: str, patterns: dict[str, list[str]]) -> Iterator[str]:
+    """The manifests a pattern would stand for, had each plugin of `marketplace` the file its neighbours have.
+
+    Only a manifest folder named like the marketplace's own is compared
+    (`.claude-plugin/marketplace.json` and `<source>/.claude-plugin/plugin.json`):
+    a plugin may well have no manifest for another agent.
+    """
+    root, _, folder = posixpath.dirname(marketplace).rpartition("/")
+    try:
+        plugins = _json_object((tree / marketplace).read_text(errors="replace")).get("plugins", [])
+    except ValueError:
+        return
+    sources = [p["source"] for p in plugins if isinstance(p, dict) and isinstance(p.get("source"), str)]
+    wanted = [posixpath.normpath(posixpath.join(root, s, folder, "plugin.json")) for s in sources]
+    for pattern, files in patterns.items():
+        named = [w for w in wanted if folder and _pattern(posixpath.normpath(pattern)).fullmatch(w)]
+        found = {posixpath.normpath(f) for f in files}
+        if found.intersection(named):
+            yield from (w for w in named if w not in found)
+
+
 def version_consistency(tree: Path, expected: str, manifests: Sequence[str]) -> dict[str, Any]:
-    results = []
+    results: list[dict[str, Any]] = []
+    patterns: dict[str, list[str]] = {}
     for spec in manifests:
         rel, _, regex = spec.partition("=")
-        found: str | None
-        detail: str | None
-        outside = _is_outside_tree(tree / rel, tree)
-        if outside:
-            found, detail = None, "outside --tree"
-        else:
-            try:
-                found, detail = extract_version(tree / rel, regex or None)
-            except (ValueError, tomllib.TOMLDecodeError, ET.ParseError, configparser.Error) as exc:
-                found, detail = None, f"could not parse: {exc}"
-        entry: dict[str, Any] = {"file": rel, "extracted": found, "match": found == expected}
-        if detail:
-            entry["detail"] = detail
-        results.append(entry)
+        if _ANY_NAME.search(rel) and (refused := _not_plain(rel)):
+            results.append({"file": rel, "extracted": None, "match": False, "detail": refused})
+            continue
+        files = list(_manifest_matches(tree, [], rel.split("/"))) if _ANY_NAME.search(rel) else [rel]
+        if _ANY_NAME.search(rel):
+            patterns[rel] = files
+        if not files:
+            results.append({"file": rel, "extracted": None, "match": False, "detail": f"no file matches {rel}"})
+        for file in files:
+            found, detail = _manifest_version(tree, file, regex or None)
+            entry: dict[str, Any] = {"file": file, "extracted": found, "match": found == expected}
+            if detail:
+                entry["detail"] = detail
+            results.append(entry)
+    for marketplace in [r["file"] for r in results if r["match"] and posixpath.basename(r["file"]) == "marketplace.json"]:
+        for file in _unlisted_plugin_files(tree, marketplace, patterns):
+            detail = f"file not found: {marketplace} lists this plugin"
+            results.append({"file": file, "extracted": None, "match": False, "detail": detail})
     ok = bool(results) and all(r["match"] and r["extracted"] is not None for r in results)
-    return {"step": "version-consistency", "status": "PASS" if ok else "FAIL", "expected_version": expected, "results": results}
+    out: dict[str, Any] = {"step": "version-consistency", "status": "PASS" if ok else "FAIL", "expected_version": expected, "results": results}
+    if patterns:
+        out["pattern_files"] = {pattern: len(files) for pattern, files in patterns.items()}
+    return out
 
 
 def cmd_version(args: argparse.Namespace) -> dict[str, Any]:
@@ -858,6 +1016,8 @@ def _parse_overrides(values: Sequence[str]) -> dict[str, str]:
         step, sep, status = v.partition("=")
         if not sep or status not in STATUSES:
             raise InputError(f"--status wants STEP=PASS|WARN|FAIL|SKIP, got {v!r}")
+        if step not in STEP_ORDER:
+            raise InputError(f"--status names an unknown step {step!r}: use one of {', '.join(STEP_ORDER)}")
         out[step] = status
     return out
 
@@ -868,23 +1028,32 @@ def verdict(steps: Sequence[dict[str, Any]], overrides: dict[str, str]) -> dict[
     SKIP is neutral — it neither passes nor warns — and every skipped step
     is listed in ``skip_steps`` so the report can name it.
 
+    Every step in ``STEP_ORDER`` needs a status: one with neither a result nor
+    an override is ``unresolved``, so a check that never ran is not a PASS. A
+    step that does not apply is recorded as SKIP.
+
     A tool-computed status is final; ``overrides`` only resolve steps the
     tool could not decide (``REVIEW``), steps still waiting for input (the
-    ``null`` status ``verify-rc`` prints next to ``pending``) or steps it did
-    not run (RAT, reproducibility).
+    ``null`` status ``verify-rc`` prints next to ``pending``) or the
+    ``EXTERNAL_STEPS`` it does not run. For a step this tool computes, an
+    override without the step's result is ignored and the step stays
+    unresolved, unless it records a FAIL (a step that could not run).
     """
     summary: dict[str, str | None] = {}
     ignored = []
     for s in steps:
         summary[s["step"]] = s["status"]
     for step, status in overrides.items():
-        if summary.get(step) not in STATUSES:
+        if step not in summary and step not in EXTERNAL_STEPS and status != "FAIL":
+            ignored.append(f"{step}={status} (no result: run the step and pass its JSON)")
+        elif summary.get(step) not in STATUSES:
             summary[step] = status
         else:
             ignored.append(f"{step}={status} (tool status {summary[step]} is final)")
     ordered = sorted(summary, key=lambda k: STEP_ORDER.index(k) if k in STEP_ORDER else len(STEP_ORDER))
     statuses = [summary[k] for k in ordered]
-    unresolved = [k for k in ordered if summary[k] not in STATUSES]
+    unresolved = [k for k in STEP_ORDER if summary.get(k) not in STATUSES]
+    unresolved += [k for k in ordered if k not in STEP_ORDER and summary[k] not in STATUSES]
     if "FAIL" in statuses:
         overall: str | None = "FAIL"
     elif unresolved:
@@ -1034,7 +1203,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_version)
 
     p = sub.add_parser("verdict", help="Step 10: roll step results up into the overall verdict")
-    p.add_argument("results", nargs="+", help="JSON files: step results or an `all` report")
+    p.add_argument("results", nargs="*", help="JSON files: step results or an `all` report; none when --status alone gives them")
     p.add_argument("--status", action="append", metavar="STEP=STATUS", help="status of a step the tool did not decide (repeatable)")
     p.set_defaults(func=cmd_verdict)
 

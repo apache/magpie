@@ -337,7 +337,7 @@ Maintainers can inspect findings and track action toggles (`accept`, `skip`, `ed
 The resulting keep recommendation is displayed in the pane footer and in `/magpie-findings status` for easy entry into the picker prompt.
 When findings are curated in the pane or via `/magpie-findings`, the mod syncs the serialized findings payload to `<file>.curated.json` and the keep answer to `<file>.curated.keep` beside the findings file.
 Initial `disposition` execution never writes curated sidecars upfront.
-Re-running `disposition` after editing raw findings re-syncs existing sidecars from the merged curation state.
+Re-running `disposition` never writes them either: when the pane or `/magpie-findings status` says the decisions shown are not saved, the maintainer makes a choice again before Step 7b.
 
 Per the vendor-neutral additive-only contract (`docs/when-to-use-mods.md`), this mod is entirely additive.
 In Codex, Antigravity, Cursor, and headless CI environments where mod hooks are unsupported or absent, the skill seamlessly continues using the standard sequential text picker prompt above.

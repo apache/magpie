@@ -63,6 +63,12 @@ ship in the same adopter directory and are referenced from here:
 | `project_stage` | *(optional, ASF only)* `incubating` or `top-level` |
 | `changelog_label_categories` | *(optional)* e.g. `kind/feature=Features`, `kind/bug-fix=Bug fixes`, `area/docs=Documentation` |
 
+> `version_manifest_files` lists each file that carries the version.
+> A `<word>` part of a path, as in
+> `plugins/foo-<name>/plugin.json`, stands for any name within that one
+> path segment: `release-verify-rc` checks every match, and
+> `release-prepare` counts each as a version file.
+
 > `product_name` (optional) is the human-readable name a release is
 > published under: the `<product-name>` placeholder in the `release-*`
 > skills and in the subject templates below, used in mail subjects, PR
@@ -192,6 +198,9 @@ the analogous draft/promote convention and document it in
 (with `release_dist_backend = svnpubsub`), the artefacts are staged to
 the `dist/dev` URL **and** uploaded to `atr_platform_url` for the
 checks + vote; promotion is still `svn mv` to the `release` bucket.
+With `release_dist_backend = atr`, nothing is staged in SVN:
+the staging URL is the candidate's ATR page, the `[VOTE]` links the files in ATR,
+and `<bucket>` only ever resolves to `release`.
 
 `atr_project` is the ATR product slug used by every emitted ATR release, upload, check, vote, finish, and listing command.
 Leave it unset for a committee with one ATR product: the release skill's `<project>` slug is used.

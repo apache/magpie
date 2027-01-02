@@ -32,6 +32,8 @@
 
 **Vendor:** agnostic
 
+**Registry:** registry.json
+
 This file defines the contract for **git-hook managers** — prek, pre-commit, lefthook, husky and their kin — under the [secure agent setup](../../docs/setup/secure-agent-setup.md).
 A hook manager installs a script into a repository's hooks directory and, when git runs that hook, runs the checks the repository configured, often from environments it built and keeps outside the repository.
 Both halves meet the sandbox: where the install writes, and where the environments live.

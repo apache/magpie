@@ -12,6 +12,7 @@
   - [Profile and measure selection](#profile-and-measure-selection)
   - [File checks](#file-checks)
   - [API checks](#api-checks)
+  - [Release branches](#release-branches)
   - [Cloud contract](#cloud-contract)
     - [Google Cloud adapter](#google-cloud-adapter)
     - [AWS adapter](#aws-adapter)
@@ -182,6 +183,13 @@ uv run --project tools/repo-hardening repo-hardening-check-files \
 - A file the checks cannot parse gives `UNKNOWN` for the measures that read it, never a guess.
 - `.asf.yaml` is read only under the `asf` profile.
   Under any other profile the checks do not open it, and no record names it or an ASF system.
+- H-ASF-06 reads two saved reads, `--allowlist <actions.yml>` (the `asf-allowlist` read) and optionally `--allowlist-issues <issues.json>` (the `asf-allowlist-issues` read), plus `--repository OWNER/REPO` for the comment marker.
+  Without `--allowlist` it is `UNKNOWN`.
+  `--default-branch NAME` with `--branch-root NAME=DIR` is the default branch as read from upstream: H-ASF-06 judges that copy and names the branch in the comment, while every other check reads `--repo`.
+  With the issues and that copy, a passing record also carries `asf_report`, a list of `{issue, body}` drafts, one per matching open sub-issue that has no Magpie comment yet.
+  The H-ASF-06 record carries `asf_report_notes`, whatever its status: why no comment was drafted (the default branch judged from the checkout, the issues not read, a sub-issue whose comments were not read completely), outside the length-capped `evidence`.
+  A workflow's trailing comment goes into the comment as the version only when it reads as one (`v1.2.3`, `5`, `v2-rc.1`).
+  `asf_allowlist.py` holds the reader, the classification and the comment body.
 - Stdout is a short JSON summary (`profile`, `source`, `checked`, `counts`, `out`); a missing checkout or a selection without measures exits `1`.
 
 The checkout is untrusted input and is only read: regular files inside it, no symbolic links (a link reads as absent), no FIFOs or devices, nothing above 2 MiB, nothing executed or imported.
@@ -224,6 +232,34 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
 
 Secret checks see names only: the reads never return a value, and the variable reads are not used.
 
+## Release branches
+
+`repo-hardening-branches` proposes the live release branches to audit besides the default branch, and reads their workflow files.
+It makes no network call: it reads only the vetted reads the audit saved.
+While reads are missing it exits `3` with `"needs"`, as `repo-hardening-check-api` does.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-branches plan --repo . --saved-dir <workspace>/saved \
+  --default-branch main --out <scratch>/branches.json
+uv run --project tools/repo-hardening repo-hardening-branches files --saved-dir <workspace>/saved \
+  --branch release/1.x --out-dir <workspace>/branches
+```
+
+- **`plan`.** Needs one `branch-heads <pattern>` read per pattern (`--pattern`, default `DEFAULT_PATTERNS` in `branches.py`) and one per declared branch, plus `run-list`.
+  A branch is live when its head commit is at most 365 days old; a recent workflow run is shown as `last_run` and never makes a branch live.
+  Declared branches come from the `Release branches currently in flight` bullets of `release-trains.md` (`--project-config`, else the config layers) and the `target-branch` entries of `.github/dependabot.yml`; a declared branch with no head is listed under `missing`.
+  `--previous B` (repeatable) names the branches of an earlier summary, and `--from-state` adds the ones the last audit recorded in `repo-health-state.json`; those that no longer exist are listed under `dropped`.
+  A state that cannot be read is listed under `unreadable` and adds no branch.
+  A failed `branch-heads` read sets `settled` to false, and an earlier branch whose own read did not come back goes under `unverified`, never `dropped` or `missing`; only a settled plan may replace the recorded list with `--branches-confirmed`.
+  `--not-granted branch-heads` (or `run-list`) asks for none of that operation's reads and gives one `unreadable` line naming the grant to add.
+  `--out` writes `{"settled", "candidates", "missing", "dropped", "unverified", "unreadable"}`.
+- **`files`.** For each `--branch`, needs `repo-tree <branch>`, then `repo-file-text <path> <branch>` for each `.github/workflows/*.yml|yaml` and each `action.yml|yaml`, and writes them under `<out-dir>/<branch_dir>/`, where `/` in the branch name becomes `__`.
+  A branch whose name the read operations refuse as a ref (a `+`, for example) is reported under `unreadable`, and no read is asked for it.
+  While any file of a branch is unread (or its listing failed over a directory an earlier run left), the directory carries `.magpie-incomplete` listing the unread paths; `repo-hardening-check-files` treats such a `--branch-root` as a branch not read (H-WF-02 and H-ASF-06 UNKNOWN naming it and the paths, no comment drafted), and a run that reads everything removes the marker.
+- **Selection.** `repo-hardening-select --release-branch B` (repeatable) records the confirmed branches as `release_branches` in the selection file and the summary.
+  `--branches-confirmed` (implied by `--release-branch`) sets `release_branches_confirmed`, also for an empty list; only such a run replaces the list recorded in the state.
+- **Coverage.** `repo-hardening-check-files --release-branch B` (repeatable, on top of the selection's `release_branches`) names the confirmed branches: one without a `--branch-root` leaves H-WF-02 and H-ASF-06 UNKNOWN with the branch named, so no sub-issue comment is drafted.
+
 ## Cloud contract
 
 [`src/repo_hardening/cloud/contract.py`](src/repo_hardening/cloud/contract.py) defines the frozen provider-neutral records and the read-only `CloudAdapter` protocol for identity discovery, trust, static credential metadata, permissions, session limits, storage protection and last use.
@@ -252,7 +288,7 @@ H-CL-07 compares every cloud identity with `referenced_by_workflows[identity]`: 
 Identity `last_used` is supporting evidence only and never decides its status.
 Static credentials retain the time rule: last use before the cutoff is a GAP; `NeverUsed` with creation before the cutoff is a GAP and with creation on or after it passes; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
 H-CL-08 requires every actual and expected subject to pass the H-CL-02 repository/environment subject validator before equal sets can PASS; empty, wildcarded, malformed or wrong-repository subjects are GAPs even when both sets are identical.
-H-CL-06 and H-CL-15 cannot PASS on identities nobody looked at: an empty discovery is UNKNOWN, and so is a configured identity that every adapter's `undiscovered_identities` operation reports discovery left out.
+No measure about the CI identities (H-CL-01 to H-CL-08 and H-CL-15) can PASS on identities nobody looked at: an empty discovery is UNKNOWN, and so is a configured identity that every adapter's `undiscovered_identities` operation reports discovery left out.
 H-CL-09 through H-CL-12 inspect configuration as code and remain part of T20b rather than this evaluator.
 
 Every provider adapter reuses the recorded scenarios and harness under [`tests/cloud/conformance/`](https://github.com/apache/magpie/blob/main/tools/repo-hardening/tests/cloud/conformance).
@@ -279,8 +315,14 @@ The lifetime read needs the impersonated service account to be able to read orga
 The token lifetime is the fixed one-hour cap, or twelve hours when `constraints/iam.allowServiceAccountCredentialLifetimeExtension` lists the account's email, and `PROVIDER_MINIMUM_SESSION_SECONDS` gives the provider floor for H-CL-05.
 A storage capability is true as soon as a read grant holds a delete or bucket-update role, and false only when every policy that could grant it was read.
 Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; with versioning on, `daysSinceNoncurrentTime` sets retention, any other noncurrent `Delete` condition (`numNewerVersions`, `noncurrentTimeBefore`, or `isLive: false` without `daysSinceNoncurrentTime`) reports `Unknown`, and no noncurrent `Delete` rule reports `UNBOUNDED`; with versioning off, retention is the soft-delete days, and a retention policy is a floor in both cases. Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
-Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and roles granted directly to pool principals make discovery `Unknown`.
-For H-CL-15 a predefined role counts as harmless only when the adapter lists it as holding no logging or project `setIamPolicy` permission; any other unlisted role, and roles that let CI act as another service account, are `Unknown`.
+Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and predefined roles granted directly to pool principals on the project or above make discovery `Unknown`.
+A custom role granted that way makes the permissions `Unknown`, and a bucket role counts as CI's own.
+A pool of another project counts as CI when its principal names this repository or its owner; any other principal of such a pool is `Unknown`, which matters only where the account it reaches could change the logging or the storage.
+H-CL-06 and H-CL-15 follow impersonation from service account to service account, on the accounts' own policies and on the project's and its ancestors': a role that gives a token, a key or the account's IAM policy proves it, while `roles/iam.serviceAccountUser` or a custom role leaves it `Unknown`.
+A disabled account is followed only through a role that can enable it; a role on it that the adapter does not know, or a policy it cannot read, leaves that account `Unknown`.
+The providers of each workload identity pool take a round of reads of their own, so a project with many pools can reach the round limit and end `Unknown`.
+A `principalSet://…/type/ServiceAccount` of this project or an ancestor, `allUsers` and `allAuthenticatedUsers` include every CI account, and whether a `domain:` member does is `Unknown`.
+For H-CL-15 a predefined role counts as harmless only when the adapter lists it as holding no logging or project `setIamPolicy` permission; any other unlisted role, and a role on the project that lets CI act as its service accounts, are `Unknown` unless an account reached that way proves a GAP.
 In sink and exclusion filters `:` is a case-insensitive substring match on the full log name, and a comparison the adapter cannot settle is `Unknown`.
 Grants in the IAM policies of other resources than the project's service accounts and the supplied buckets are outside this adapter's reads.
 
@@ -288,7 +330,8 @@ Grants in the IAM policies of other resources than the project's service account
 
 [`src/repo_hardening/cloud/aws.py`](src/repo_hardening/cloud/aws.py) accepts an injected operation runner and calls only the AWS reads in the closed `vetted-op-cloud` catalogue.
 It discovers GitHub Actions OIDC roles, normalises trust conditions, managed and inline policy versions, access-key metadata, role session and last-use facts, and S3 versioning, lifecycle and Object Lock configuration.
-IAM users whose static access keys are used by CI must be supplied explicitly through the optional `iam_users_by_identity` constructor mapping from discovered role name to IAM user names.
+IAM users whose static access keys are used by CI must be supplied explicitly through the optional `iam_users_by_identity` constructor mapping from discovered role name, or role ARN, to IAM user names.
+A role ARN of an account that `audited_accounts` does not list is an undiscovered identity, and `audited_projects` does the same for a Google Cloud service account.
 Without a mapping, that identity's credential result is `Unknown` rather than a false empty result.
 The audit fills it from `cloud.aws.iam_users` in `repo-health-config.md`.
 Numeric repository and owner pins are read from exact `repository_id` and `repository_owner_id` trust conditions, or from exact numeric claims in every subject value, and are compared with the optional numeric IDs supplied to the adapter constructor.
@@ -304,17 +347,22 @@ S3 `MFADelete` is recorded by the versioning read but is not modeled separately 
 The adapter reads the policy of the trail's log bucket through `aws-s3api-get-bucket-policy`, and only that bucket: the policies of the buckets a project publishes to are not read.
 A statement that allows a CI identity `s3:DeleteObject`, `s3:PutBucketPolicy` or `s3:PutLifecycleConfiguration` on the log bucket is a GAP, `NoSuchBucketPolicy` adds no grant, and an unreadable or unparsable policy is `Unknown`.
 IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them, so an identity whose configured IAM user has an access key makes H-CL-15 `Unknown`.
+For H-CL-15 a role that may change its own policies is a GAP, and one that may change other identities, or assume or pass roles by wildcard or in another account, is `Unknown`.
+A named role of the same account that CI may assume or pass is read and judged by its own policies; its trust policy is not evaluated, so a role that reaches the logging is `Unknown` rather than a GAP.
+A role whose trust names the CI role, its session or everybody needs no grant, so it is followed too, from the role list alone, and proves a GAP unless a condition or a permissions boundary may stop it.
+A role or policy name `vetted-op-cloud` would refuse is never planned, and makes that role `Unknown`.
 An effective role identity-policy grant, with `s3:PutLifecycleConfiguration` counting beside the delete and bucket-change actions, makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it `Unknown("no CI identities were discovered")`, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass.
 
 ### Azure adapter
 
-[`src/repo_hardening/cloud/azure.py`](src/repo_hardening/cloud/azure.py) calls only the Azure reads in the closed `vetted-op-cloud` catalogue through `default_azure_runner`, forwarding `--caller repo-hardening-audit` and optional `--scope` for multi-subscription policies.
+[`src/repo_hardening/cloud/azure.py`](src/repo_hardening/cloud/azure.py) calls only the Azure reads in the closed `vetted-op-cloud` catalogue through `default_azure_runner`, launching `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud --caller repo-hardening-audit [--scope <subscription>] <operation> name=value …` without a shell.
 It normalizes federated credentials on Entra app registrations and user-assigned managed identities, password and certificate credentials, RBAC role assignments, and blob-service properties.
 Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
 Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
 A configured identity is a client ID string, `{client_id, kind: app}` (read through `az-ad-app-show`) or `{name, kind: managed-identity, resource_group}` (read through `az-identity-show`).
 The adapter takes each storage account's resource group from `az-storage-account-show`; a storage target reaches it as an account name, and a non-blob endpoint is `Unknown`.
 Role assignments include those held through groups.
+Managed Identity Contributor, Managed Identity Operator and the Azure Red Hat OpenShift roles that federate or assign identities, and a write or custom role on a managed identity that is no CI identity, make H-CL-15 `Unknown`; a write role on a resource group that may hold an identity is not reported.
 Only exact built-in role names count as harmless: a custom role at a broad scope (H-CL-03) or one that reaches the logging (H-CL-15) is `Unknown` even when its name says reader, unless its name says it writes, which H-CL-03 reports as a gap.
 Key Vaults come from `cloud.azure.key_vaults` as full resource IDs, which the policy's `[cloud.azure] key_vaults` must also list.
 Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
@@ -359,6 +407,7 @@ Every check command writes the same result file, and `--results` takes one or mo
   then the open measures beyond the target, listed apart.
 - The requests section lists the GAP and UNKNOWN measures within the target whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
 - The run is recorded in `repo-health-state.json` through [`setup_preflight/repo_health_state.py`](https://github.com/apache/magpie/blob/main/plugins/magpie-setup/skills/setup/setup_preflight/repo_health_state.py): `last_checked_at`, the catalogue version, the inputs fingerprint and the status per measure, from which the pre-flight suggestion counts the GAPs.
+  The selection's `release_branches` go into the `--out` summary (`[]` when none), and into a `hardening_branches` block of the state, which the next audit's `repo-hardening-branches plan --from-state` reads; the block sits at the top level, so a pre-flight checker that predates it still reads the file.
   The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, else from the per-user `~/.cache/apache-magpie/preflight` of a marketplace install (the copy under `projects/<key>/` installed for this very tree, then the shared one), or from `--preflight-dir`, which is never replaced by that fallback.
   A state file that does not load is left as it is, and the summary says so.
 
@@ -440,6 +489,14 @@ uv run --project tools/repo-hardening repo-hardening-apply-files \
 - **Line edits.** A recipe finds the lines to change from the parsed file and inserts, replaces or removes only those, so comments and the formatting of the rest of the file stay as they are.
   Each recipe reads the state it changes first, so a second run changes nothing.
   What it cannot change safely (a download without a checksum, an unpinned install in a `run:` step, an `if:` written as a block scalar, an action ref that is not found) is listed under `manual` with the file and line.
+- **Release branches.** `--branch <B>` is for a worktree of release branch `B` (the skill checks it out and runs the tool there): only H-WF-02 applies, the PR title ends with ` on <B>`, and the result carries `"base": "<B>"`.
+  `--default-branch` names the default branch, so `--branch` equal to it means no release branch.
+  On the default branch, H-DP-01 adds a grouped, cooled-down `github-actions` block with `target-branch: <B>` for each confirmed `release_branches` entry of the summary that has none, leaving the existing blocks byte-identical.
+  Renovate is never edited: the branches it leaves out are listed under `manual`.
+  H-WF-02 on the default branch with `release_branches` always brings H-DP-01 with it, also when only `--measure H-WF-02` was asked for, with a note saying so; under Renovate that H-DP-01 edits nothing and only lists the branches left out.
+- **ASF allowlist.** Under `asf`, `--allowlist <actions.yml>` steers each pin: an action with an entry is pinned to the newest commit the entry lists (open-ended first), with its tag as the version comment, and an action pinned to a listed commit is left alone.
+  An entry that lists no commit is pinned to the newest release tag, and the PR body lists it under "For Infra to list".
+  Actions under `apache/`, `actions/` and `github/`, and actions with no entry, are pinned to their newest tag as before.
 - **Action refs.** The tool makes no network call.
   When a ref is missing it exits `3` with `"needs"`: one `{"repository", "save", "command"}` entry per action repository, where `command` is the `git ls-remote --heads --tags` read whose output goes to `<refs-dir>/<save>`.
   `--no-resolve` lists the unresolved refs under `manual` instead.

@@ -18,6 +18,7 @@
     - [`issue-triage`](#issue-triage)
     - [`issue-invalidate`](#issue-invalidate)
     - [`cve-allocate`](#cve-allocate)
+    - [`unused-cve`](#unused-cve)
     - [`issue-deduplicate`](#issue-deduplicate)
     - [`issue-sync`](#issue-sync)
     - [`issue-fix`](#issue-fix)
@@ -148,7 +149,7 @@ Every command prints one JSON object; rendered text is in its `text` field.
 
 | Command | Prints |
 |---|---|
-| `parse <file> --upstream U` | `findings[]` (`index`, `title`, `tracker_title`, `severity`, `category`, `repository`, `branch`, `date_created`, the section payloads, `has_*`, `warnings`), `warnings`, `total_findings`; exit `2` with `not-a-findings-file` without a `# ` heading, a `**Severity:**` line or a pair. |
+| `parse <file> --upstream U` | `findings[]` (`index`, `title`, `tracker_title`, `severity`, `category`, `repository`, `branch`, `date_created`, the section payloads, `has_*`, `warnings`), `warnings`, `total_findings`, `basename` (the file name without `.md`, every run of characters outside `A-Za-z0-9._-` replaced by `-`); exit `2` with `not-a-findings-file` without a `# ` heading, a `**Severity:**` line or a pair. |
 | `keyword --file F [--tracker T]` | `cleaned`, `empty` and the single-quoted `search_command`. |
 | `render-body --input F` | The body `text`: each section defanged markdown, or an inert block with `description_format: inert` (exit `2` on a stray line break or a body `verify` refuses), the field mapping, the Recommended-fix `<details>`; `sanitised_fields`, `fields_ok`, `reporter_credit_is_bot`, `bare_refs`. |
 | `render-rollup --input F --k K --n N` | `label`, `label_shell`, `text`. |
@@ -205,7 +206,7 @@ Every command takes `--input F`, a JSON file.
 |---|---|
 | `selector` | `mode` (`single`, `bulk`, `proposed`), `numbers`, the close `reason` from a trailing `as <reason>` (`invalid` by default, `defense-in-depth`, `info-only`) and its `reason_source`, a `defense-in-depth` run's `did_mode` (`fix` or `close` after the reason, else `defense_in_depth_default`, else `fix`) and its `did_mode_source`, the `gh issue view` / `invalidate proposed` list `command`, and for bulk the aliased `batches` with thumbs-up reactions; another repository, an unknown reason or `proposed as …` exits `2`. |
 | `consensus` | `agreed` (a roster member's latest proposal, INVALID, DEFENSE-IN-DEPTH or INFO-ONLY, with a thumbs-up or acknowledgement from another roster member, and the `reason` its `proposed_class` maps to, with `defense_in_depth_default` as a `defense-in-depth` one's `did_mode`), `awaiting` with the recap note, `stop` at the 1000 cap. |
-| `hard-stops` | `verdict` (`proceed`, `noop`, `stop`, `escalate`, `probe`, `ask`), `cve_id`, `message` from state, labels, the *CVE tool link* field and the generic CVE state. |
+| `hard-stops` | `verdict` (`proceed`, `noop`, `stop`, `escalate`, `probe`, `keep`, `ask`), `cve_id`, `message` from state, labels, the *CVE tool link* field, the generic CVE state and, for an `allocated` CVE, whether its ID may be [kept](#unused-cve). |
 | `import-path` | `import_path`, `email_draft_step`, `thread_id` (field, else the rollup provenance), `thread_source`, `secondary_threads`, `root_message_id`, `reporter_credit`, `fix_pr` (the first PR URL of *PR with the fix*); an ambiguous field exits `2`. |
 | `labels` | `reason`, `did_mode`, `outcome` (`close`; `fix`, which keeps the tracker open, adds no `wontfix` and removes only `needs triage`; `landed`, a `close` on a tracker with `pr merged` and a recorded `fix_pr`, which keeps `pr merged` and closes `completed`), `closes`, `close_reason`, `archive`, `labels_to_add` (the reason's `reason_labels` entry, else `invalid`; `defense-in-depth`, `wontfix`; `info-only`), `labels_to_remove` (needs triage, scope, `pr created` / `pr merged` when set), `security_issue_stays`, the vetted `issue-add-label` / `issue-remove-label` `commands`. |
 | `board` | The introspection query `file` and `command`; given `items`, the vetted `board-archive-item` `command` or the *not on the board* note. |
@@ -214,7 +215,7 @@ Every command takes `--input F`, a JSON file.
 | `render-close` | The brief closing comment `text`, naming the `reason`; with `fast_tracked: true` it cites the triage fast-track decision instead of a team consensus; a `fix` `outcome` records the disposition on a tracker that stays open, a `landed` one names the `fix_pr` (required). |
 | `render-rollup` | `reason`, `outcome`, `label` (`Closed as <reason>`; *Defense-in-depth: hardening in progress (no CVE)* for `fix`, *Closed as defense-in-depth (hardening landed)* for `landed`), `label_shell`, `text` (at most 5 quotes, the canned link, exactly one Reporter-notification line), `quotes_dropped`, `needs_amend`, `bare_refs`; no notification case exits `2`. |
 | `parse-reply` | `action` (`apply`, `apply_silent`, `replace_email_body`, `repick_canned`, `change_reason`, `cancel`, `ambiguous`), `email_body_override`, `canned_section_override`, `reason_override`, `did_mode_override` (`as: defense-in-depth close`). |
-| `apply-plan` | The 6a-6g `steps` in order, with file paths and vetted-op commands (the rollup action label `Closed as <reason>`; the rollup and closing-comment body files under `workspace`, the policy's absolute vetted-ops workspace, which it requires), the `outcome`, and the label plan; a `fix` leaves out 6d and 6e (listed in `skipped`), a `landed` close uses the `completed` reason. |
+| `apply-plan` | The 6a-6g `steps` in order, with file paths and vetted-op commands (the rollup action label `Closed as <reason>`; the rollup and closing-comment body files under `workspace`, the policy's absolute vetted-ops workspace, which it requires), the `outcome`, and the label plan; a `fix` leaves out 6d and 6e (listed in `skipped`), a `landed` close uses the `completed` reason; with `keep_cve`, a first `6-cve` step gives up the CVE ID. |
 | `batch-plan` | For bulk mode: `mode` (`single` with the apply `plans` when `approval` is `each` or one tracker is confirmed; `batch` for two or more with `batch` or `none`), the per-tracker `action_label`, `outcome`, `rollup_file`, `close_file` and label lists, and the `rollups` and `writes` manifests (`manifest_path`, `manifest`, `check`, `run`) whose entries run through `vetted-op-tracker-batch` or `-unprompted`; a missing board resolution, duplicate or malformed tracker number, or a batch over 200 entries exits `2`. |
 | `render-recap` | The recap `text` with each tracker's reason, the *file the public hardening PR* next step for `defense-in-depth`, the hand-off line, `bare_refs`; a `fix` item stays open and hands off to `security-issue-fix`, a `landed` one is `closed - completed`. |
 
@@ -239,6 +240,18 @@ Every command takes `--input F`, a JSON file.
 | `apply-plan` | The confirmed items' `steps` in order, with file paths and commands, per backend. |
 | `render-recap` | The recap `text`, `bare_refs`. |
 
+### `unused-cve`
+
+Every command takes `--input F`, a JSON file. The rules are `shared.unused_cve`; the page is [`kept-cve.md`](../../plugins/magpie-security/skills/cve-allocate/kept-cve.md).
+
+| Command | Prints |
+|---|---|
+| `decide` | `action` (`keep`, `retract`, `ask`, or `probe` with the state `command`) and its `reason`, from `cve_authority.unused_ids`, the record's state, whether the ID was `shared`, and the ledger issue. |
+| `keep-plan` | The `files`, `ops` and `commands` that empty the tracker's field (or point it at `joined_cve`), remove its `cve allocated` label and post the `kept` record, in that order; anything but a `keep` decision exits `2`. |
+| `pick` | `verdict` `find-ledger`, `read-ledger` or `probe` with the read to run next, then `reuse` (`assigned`, `given_up_by`, `resume`, and `reserve` for the rest of a batch) or `reserve`; `skipped` and `ignored` name what was passed over. |
+| `claim` | The `used` record that takes an ID off the ledger; an ID that is not free or not `allocated` exits `2`. |
+| `check-claim` | `won`: whether this tracker's `used` record was the first after the `kept` one. |
+
 ### `issue-deduplicate`
 
 Every command takes `--input F`, a JSON file.
@@ -246,14 +259,14 @@ Every command takes `--input F`, a JSON file.
 | Command | Prints |
 |---|---|
 | `selector` | `keep`, `drop` (kept first) and the two Step 1 reads; one tracker, three, a range or another repository exits `2`. |
-| `classify` | `verdict` (`proceed`, `blocked`, `probe`), `blockers` (`scope_unclear`, `scope_mismatch`, `closed_tracker`, `already_duplicate`, `cve_on_drop`, `cve_public`, `drop_further_along`), `keep_cve`, `retract`. |
+| `classify` | `verdict` (`proceed`, `blocked`, `probe`), `blockers` (`scope_unclear`, `scope_mismatch`, `closed_tracker`, `already_duplicate`, `cve_on_drop`, `cve_public`, `drop_further_along`), `keep_cve`, `retract` (the dropped side's CVE) and `unused`, the [`decide`](#unused-cve) answer for it. |
 | `fields` | Both sides' template fields (the CVE JSON attachment cut off), `has_cve_json_attachment`, labels, milestone, `cwe_conflict`, `severity_propagation_risk`; an undecided field exits `2`. |
 | `merge-body` | The kept body rewritten field by field (`replace_field`), `changed_fields`, `blockers` (a CWE conflict), `scores_removed`, `severity_note`, `tool_credits`, `skipped_credits`; a missing headline, analysis or needed merged value exits `2`. |
 | `render-rollup-kept`, `render-rollup-dropped` | `label`, `label_shell`, `text`, `needs_amend`, `bare_refs`. |
-| `proposal` | The numbered `items` (7 only with two CVEs), `blocked`, `text`. |
+| `proposal` | The numbered `items` (7 only with two CVEs, `keep` or `retract` as `unused_action` says), `blocked`, `text`. |
 | `parse-reply` | `action` (`apply`, `cancel`, `edit`, `ambiguous`), `items_applied`, `items_skipped`, `note`. |
 | `apply-plan` | The confirmed items' `steps` in order, per backend; an open blocker or the same tracker twice exits `2`. |
-| `batch-plan` | `mode` `batch`: items 1 to 5 of one or more merges as one vetted-ops `manifest`, the `files` to write, its `check` and `run`, what it `closes`, and items 6 and 7 to do `after`; `single` under the `each` policy, `none` when only 6 or 7 are confirmed. An open blocker, a tracker dropped twice or both kept and dropped, a file used twice or over 200 writes exits `2`. |
+| `batch-plan` | `mode` `batch`: items 1 to 5 of one or more merges as one vetted-ops `manifest`, the `files` to write, its `check` and `run`, what it `closes`, and item 6 and an item 7 that retracts to do `after`; an item 7 that keeps the ID is in the manifest, its texts in `kept_files`; `single` under the `each` policy, `none` when only 6 or 7 are confirmed. An open blocker, a tracker dropped twice or both kept and dropped, a file used twice or over 200 writes exits `2`. |
 | `render-recap` | The recap `text`, `blockers`, `bare_refs`. |
 
 ### `issue-sync`

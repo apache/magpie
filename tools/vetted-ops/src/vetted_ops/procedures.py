@@ -397,7 +397,8 @@ def _refuse_broken_entry(text: str) -> None:
     """Raise when ``text`` would not stay inside the one entry it is written as."""
     if breaks_entry(text):
         raise ProcedureRefused(
-            "the entry body holds an unpaired <details> tag or another entry's summary line, "
+            "the entry body holds a <details> tag that is unpaired or not at the start of its line, "
+            "an open code fence or comment, or another entry's summary line, "
             "so it would not stay one rollup entry; write quoted tags as &lt;details&gt;"
         )
 
@@ -456,7 +457,8 @@ def rollup_fold(r: Runner, *, number: str, comment_id: str, action: str) -> int:
     # deleted, so text that would read as an entry by someone else is refused.
     if breaks_entry(legacy_body):
         raise ProcedureRefused(
-            f"comment {comment_id} holds an unpaired <details> tag or another entry's summary line, "
+            f"comment {comment_id} holds a <details> tag that is unpaired or not at the start of its line, "
+            "an open code fence or comment, or another entry's summary line, "
             "so it would not stay one rollup entry; fold it by hand"
         )
     entry = build_entry(date=date, user=login, action=action, body=left_trim_lines(legacy_body))

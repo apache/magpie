@@ -29,7 +29,7 @@ from typing import Any
 from release_management.archive_sweep.retention import version_key
 from release_management.promote.render import RenderError as PromoteRenderError
 from release_management.promote.render import s3_location
-from release_management.shell import dq, w
+from release_management.shell import comment, dq, w
 
 BACKENDS = ("svnpubsub", "atr", "github-releases", "s3", "self-hosted")
 ASF_BACKENDS = ("svnpubsub", "atr")
@@ -331,8 +331,8 @@ def step2(sweep: Sweep, retention: dict[str, Any], *, command_template: str | No
                 f"  -m {dq(f'Archive {sweep.project} {ver} per retention policy')}",
             ]
     elif backend == "atr":
-        lines = [f"# release_dist_backend=atr: archive each version in the ATR UI ({sweep.project}):"]
-        lines += [f"#   {ver}" for ver in versions]
+        lines = [comment(f"release_dist_backend=atr: archive each version of {sweep.project} in the ATR UI:")]
+        lines += [comment(f"  {ver}") for ver in versions]
         lines.append("# No svn mv / svn rm: ATR removes the files from dist/release itself.")
         extra["atr_note"] = ATR_NOTE
     elif backend == "github-releases":

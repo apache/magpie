@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import subprocess
 from collections.abc import Mapping
@@ -924,15 +925,15 @@ def test_storage_protection_versioned_unversioned_and_edge_cases() -> None:
 
 
 def test_default_azure_runner_builds_vetted_op_cloud_argv(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: list[list[str]] = []
+    captured: list[tuple[list[str], dict[str, Any]]] = []
 
     class FakeProc:
         returncode = 0
         stdout = "[]"
         stderr = ""
 
-    def fake_run(cmd: list[str], **_kwargs: Any) -> FakeProc:
-        captured.append(cmd)
+    def fake_run(cmd: list[str], **kwargs: Any) -> FakeProc:
+        captured.append((cmd, kwargs))
         return FakeProc()
 
     monkeypatch.setattr("repo_hardening.cloud.azure.subprocess.run", fake_run)
@@ -943,10 +944,9 @@ def test_default_azure_runner_builds_vetted_op_cloud_argv(monkeypatch: pytest.Mo
     )
     assert result == []
     assert len(captured) == 1
-    assert captured[0][1:] == [
-        "run",
-        "--project",
-        captured[0][3],
+    cmd, kwargs = captured[0]
+    assert cmd == [
+        os.path.expanduser("~/.claude/magpie/vetted-ops/launcher/vetted-op"),
         "vetted-op-cloud",
         "--caller",
         "repo-hardening-audit",
@@ -954,6 +954,37 @@ def test_default_azure_runner_builds_vetted_op_cloud_argv(monkeypatch: pytest.Mo
         "sub-1",
         "az-ad-app-federated-credential-list",
         "app_id=1111",
+    ]
+    assert kwargs["shell"] is False
+    assert kwargs["stdin"] is subprocess.DEVNULL
+    assert kwargs["check"] is False
+
+
+def test_default_azure_runner_without_scope_uses_protected_launcher(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    captured: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        captured.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "{}", "")
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr("repo_hardening.cloud.azure.subprocess.run", fake_run)
+    result = default_azure_runner("az-storage-account-show", {"name": "acct"})
+    assert result == {}
+    expected_launcher = os.path.expanduser("~/.claude/magpie/vetted-ops/launcher/vetted-op")
+    assert expected_launcher.startswith(str(tmp_path))
+    assert captured == [
+        [
+            expected_launcher,
+            "vetted-op-cloud",
+            "--caller",
+            "repo-hardening-audit",
+            "az-storage-account-show",
+            "name=acct",
+        ]
     ]
 
 
@@ -987,7 +1018,11 @@ def test_default_azure_runner_failures_become_unknown(
 
 def test_default_azure_runner_missing_launcher_becomes_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_run(_cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
-        raise FileNotFoundError(2, "No such file or directory", "uv")
+        raise FileNotFoundError(
+            2,
+            "No such file or directory",
+            os.path.expanduser("~/.claude/magpie/vetted-ops/launcher/vetted-op"),
+        )
 
     monkeypatch.setattr("repo_hardening.cloud.azure.subprocess.run", fake_run)
     adapter = AzureAdapter(identities=[APP_SPEC])
@@ -1597,3 +1632,35 @@ def test_azure_no_subscription_selected_is_unknown() -> None:
     assert isinstance(logging.publishing_writes_logged, Unknown)
     assert isinstance(logging.destination_immutable, Unknown)
     assert isinstance(logging.ci_disabling_permissions, Unknown)
+
+
+@pytest.mark.parametrize(
+    ("role", "scope", "expected"),
+    [
+        ("Managed Identity Contributor", f"{SUB}/resourceGroups/rg-apps", "UNKNOWN"),
+        ("Managed Identity Operator", f"{SUB}/resourceGroups/rg-apps", "UNKNOWN"),
+        ("Azure Red Hat OpenShift Federated Credential", f"{SUB}/resourceGroups/rg-apps", "UNKNOWN"),
+        ("Azure Red Hat OpenShift Machine API Operator", f"{SUB}/resourceGroups/rg-apps", "UNKNOWN"),
+        ("Contributor", "OTHER", "UNKNOWN"),
+        ("Identity Tamer", "OTHER", "UNKNOWN"),
+        ("Reader", "OTHER", "PASS"),
+        ("Contributor", f"{SUB}/resourceGroups/rg-apps", "PASS"),
+    ],
+)
+def test_azure_role_on_another_managed_identity_is_unknown(role: str, scope: str, expected: str) -> None:
+    other = f"{SUB}/resourceGroups/rg-apps/providers/Microsoft.ManagedIdentity/userAssignedIdentities/admin"
+    runner = RecordedRunner()
+    runner.set(ROLE_ASSIGNMENTS, _grant((role, other if scope == "OTHER" else scope)), assignee=ASSIGNEE)
+    assert _audit_statuses(runner)["H-CL-15"] == expected
+
+
+def test_configured_azure_app_without_federated_credential_does_not_pass_hcl01() -> None:
+    extra = {"id": "app-secret-only", "display_name": "ci-secret", "scope": SUB, "assignee": "sp-secret"}
+    runner = RecordedRunner()
+    runner.set("az-ad-app-federated-credential-list", [], app_id="app-secret-only")
+    snapshot = collect_snapshot(
+        _adapter(runner, identities=(*runner.inputs["identities"], extra)), REPO, PUBLISHING
+    )
+    result = evaluate_measure("H-CL-01", snapshot)
+    assert result["status"] == "UNKNOWN"
+    assert "ci-secret" in result["evidence"]

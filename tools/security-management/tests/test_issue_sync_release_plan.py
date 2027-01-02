@@ -147,14 +147,14 @@ def test_a_refusal_never_echoes_the_offending_value(capsys, tmp_path):
     assert MARKER not in refused(capsys, tmp_path, {"plan": PLAN, "tracker": MARKER})
 
 
-def test_the_block_round_trips_through_the_store_parser(capsys, tmp_path):
-    release_plan = pytest.importorskip("vetted_ops.release_plan")
+def test_the_block_round_trips_through_the_store_parser(capsys, tmp_path, vetted_ops):
+    release_plan = vetted_ops("release_plan")
     _, out = run(capsys, tmp_path, {"plan": PLAN, "tracker": 30})
     assert release_plan.parse(out["block"]) == {**PLAN, "trackers": [12, 15, 30]}
 
 
-def test_a_stale_block_drops_a_tracker_added_meanwhile_and_a_fresh_one_keeps_it():
-    release_plan = pytest.importorskip("vetted_ops.release_plan")
+def test_a_stale_block_drops_a_tracker_added_meanwhile_and_a_fresh_one_keeps_it(vetted_ops):
+    release_plan = vetted_ops("release_plan")
     page = f"Notes by people.\n\n{_block([12, 15, 40])}\nMore notes.\n"
     stale = add({"plan": {**PLAN, "trackers": [12, 15]}, "tracker": 30})["block"]
     assert release_plan.parse(release_plan.splice(page, stale))["trackers"] == [12, 15, 30]  # 40 is lost

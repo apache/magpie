@@ -1960,8 +1960,8 @@ def test_catalogue_operations_pin_what_the_adapter_calls() -> None:
     assert called == aws_module.CATALOGUE_OPERATIONS
 
 
-def test_every_provider_catalogue_entry_is_a_vetted_operation() -> None:
-    cloud = pytest.importorskip("vetted_ops.cloud")
+def test_every_provider_catalogue_entry_is_a_vetted_operation(vetted_ops) -> None:
+    cloud = vetted_ops("cloud")
     from repo_hardening.cloud import azure, gcp
 
     for module in (aws_module, gcp, azure):
@@ -1993,17 +1993,25 @@ def test_configured_aws_identity_missing_from_discovery_does_not_pass_hcl15() ->
         {"iam_users_by_identity": {"release": ("ci-user",)}},
         {"ci_identities": ("release",)},
         {"ci_identities": ("arn:aws:iam::123456789012:role/ci/release",)},
+        # An IAM user is no role, whatever its name, and an account outside the audit has no own run.
+        {"ci_identities": ("arn:aws:iam::123456789012:user/publish-release",)},
+        {"ci_identities": ("arn:aws:iam::123456789012:user/release/publish",)},
+        {"ci_identities": ("arn:aws:iam::210987654321:role/release",)},
+        {"iam_users_by_identity": {"arn:aws:iam::210987654321:role/release": ("ci-user",)}},
     ):
         outcome = result(**kwargs)
         assert outcome["status"] == "UNKNOWN"
         assert "release" in outcome["evidence"]
-    # The discovered role, by name or ARN, and another account's role leave nothing out.
+    # The discovered role, by name or ARN, and another audited account's role leave nothing out.
     for name in (
         "publish",
         "arn:aws:iam::123456789012:role/publish",
+        "arn:aws:iam::123456789012:role/github/publish",
+        "arn:aws:sts::123456789012:assumed-role/publish/gha",
         "arn:aws:iam::210987654321:role/release",
     ):
-        assert result(ci_identities=(name,))["status"] == "PASS"
+        audited = ("123456789012", "210987654321")
+        assert result(ci_identities=(name,), audited_accounts=audited)["status"] == "PASS"
 
 
 def test_iam_user_with_an_access_key_does_not_pass_hcl15() -> None:
@@ -2012,3 +2020,331 @@ def test_iam_user_with_an_access_key_does_not_pass_hcl15() -> None:
     assert isinstance(permissions, Unknown)
     assert "publish" in permissions.reason
     assert _audit_statuses(RecordedRunner("static_key"))["H-CL-15"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "key", ["publish", " publish ", "arn:aws:iam::123456789012:role/github/publish"], ids=str.strip
+)
+def test_iam_users_are_found_under_the_role_name_or_arn(key: str) -> None:
+    adapter = aws_module.AwsAdapter(
+        RecordedRunner("static_key"), iam_users_by_identity={key: ("publish",)}, account_id="123456789012"
+    )
+    snapshot = collect_snapshot(adapter, "acme/widget", PUBLISHING)
+    assert evaluate_measure("H-CL-01", snapshot)["status"] == "GAP"
+    assert evaluate_measure("H-CL-15", snapshot)["status"] == "UNKNOWN"
+
+
+def test_iam_users_of_a_same_named_role_elsewhere_are_not_this_roles() -> None:
+    adapter = aws_module.AwsAdapter(
+        RecordedRunner("static_key"),
+        iam_users_by_identity={"arn:aws:iam::210987654321:role/publish": ("publish",)},
+        account_id="123456789012",
+        audited_accounts=("123456789012", "210987654321"),
+    )
+    adapter.discover_ci_identities("acme/widget")
+    assert isinstance(adapter.get_static_credentials(_identity()), Unknown)
+    assert adapter.undiscovered_identities() == ()
+
+
+OWN_ROLE = "arn:aws:iam::123456789012:role/github/publish"
+OTHER_ROLE = "arn:aws:iam::123456789012:role/deploy"
+LOG_DENY = [
+    {
+        "Effect": "Deny",
+        "Action": ["s3:Delete*", "s3:PutBucket*", "s3:PutLifecycleConfiguration"],
+        "Resource": ["arn:aws:s3:::acme-audit-logs", "arn:aws:s3:::acme-audit-logs/*"],
+    },
+    {
+        "Effect": "Deny",
+        "Action": [
+            "cloudtrail:StopLogging",
+            "cloudtrail:DeleteTrail",
+            "cloudtrail:UpdateTrail",
+            "cloudtrail:PutEventSelectors",
+        ],
+        "Resource": "*",
+    },
+]
+OWN_DENY = {
+    "Effect": "Deny",
+    "Action": [
+        "iam:AttachRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PutRolePolicy",
+    ],
+    "Resource": [OWN_ROLE],
+}
+
+
+def _allow(action: str | list[str], resource: str | list[str] = "*", **extra: Any) -> dict[str, Any]:
+    return {"Effect": "Allow", "Action": action, "Resource": resource, **extra}
+
+
+def _with_statements(*statements: Any) -> RecordedRunner:
+    runner = RecordedRunner()
+    inline = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")
+    inline["PolicyDocument"]["Statement"].extend(statements)
+    return runner
+
+
+def _add_role(runner: RecordedRunner, name: str, *statements: Any) -> None:
+    for operation, params, result in (
+        ("aws-iam-list-attached-role-policies", {}, {"AttachedPolicies": []}),
+        ("aws-iam-list-role-policies", {}, {"PolicyNames": ["own"]}),
+        ("aws-iam-get-role-policy", {"policy": "own"}, {"PolicyDocument": {"Statement": list(statements)}}),
+        ("aws-iam-get-role", {}, {"Role": {"Arn": f"arn:aws:iam::123456789012:role/{name}"}}),
+    ):
+        runner.responses[_key(operation, {"role": name, **params})] = {"result": result}
+
+
+@pytest.mark.parametrize(
+    ("statement", "expected"),
+    [
+        (_allow("iam:*"), "GAP"),
+        (_allow("iam:PutRolePolicy"), "GAP"),
+        (_allow("iam:Attach*", OWN_ROLE), "GAP"),
+        (_allow("iam:PutRolePolicy", "arn:aws:iam::${aws:PrincipalAccount}:role/github/publish"), "GAP"),
+        (_allow("iam:CreatePolicyVersion", "arn:aws:iam::123456789012:policy/widget-publish"), "GAP"),
+        ({"Effect": "Allow", "NotAction": "ec2:*", "Resource": OWN_ROLE}, "GAP"),
+        # What another identity is and may do decides these.
+        (_allow("iam:PutRolePolicy", OWN_ROLE, Condition={"StringEquals": {"aws:x": "y"}}), "UNKNOWN"),
+        (_allow("iam:PutRolePolicy", "arn:aws:iam::123456789012:role/app-*"), "UNKNOWN"),
+        (_allow("iam:UpdateAssumeRolePolicy", OTHER_ROLE), "UNKNOWN"),
+        (_allow("iam:SetDefaultPolicyVersion"), "UNKNOWN"),
+        (_allow("iam:CreateAccessKey"), "UNKNOWN"),
+        (_allow("iam:AddUserToGroup"), "UNKNOWN"),
+        (_allow("sts:AssumeRole"), "UNKNOWN"),
+        (_allow("sts:*"), "UNKNOWN"),
+        (_allow("sts:AssumeRole", "arn:aws:iam::123456789012:role/cdk-*"), "UNKNOWN"),
+        (_allow("sts:AssumeRole", "arn:aws:iam::210987654321:role/deploy"), "UNKNOWN"),
+        (_allow("iam:PassRole"), "UNKNOWN"),
+        # Reads, other resources and other services reach nothing.
+        (_allow(["iam:Get*", "iam:List*", "sts:GetCallerIdentity", "sts:TagSession"]), "PASS"),
+        (_allow("iam:UpdateAssumeRolePolicy", OWN_ROLE), "PASS"),
+        (_allow("iam:DeleteRolePolicy", OWN_ROLE), "PASS"),
+        (_allow("iam:PutRolePolicy", "arn:aws:iam::210987654321:role/publish"), "PASS"),
+        (_allow("iam:PassRole", "arn:aws:iam::210987654321:role/deploy"), "PASS"),
+        (_allow("ecr:*"), "PASS"),
+    ],
+)
+def test_iam_and_sts_grants_decide_hcl15(statement: dict[str, Any], expected: str) -> None:
+    assert _audit_statuses(_with_statements(statement))["H-CL-15"] == expected
+
+
+def test_a_named_role_ci_may_use_is_judged_by_its_own_policies() -> None:
+    harmless = _allow("lambda:UpdateFunctionCode", "arn:aws:lambda:us-west-2:123456789012:function:widget")
+    stops = _allow("cloudtrail:StopLogging")
+
+    def status(action: str, *statements: Any) -> str:
+        runner = _with_statements(_allow(action, OTHER_ROLE))
+        _add_role(runner, "deploy", *statements)
+        _add_role(runner, "admin", stops)
+        _add_role(runner, "loop", _allow("sts:AssumeRole", OTHER_ROLE))
+        return _audit_statuses(runner)["H-CL-15"]
+
+    account = "arn:aws:iam::123456789012:role"
+    for action in ("sts:AssumeRole", "iam:PassRole"):
+        assert status(action, harmless) == "PASS"
+        assert status(action, stops) == "UNKNOWN"
+        assert status(action, stops, *LOG_DENY) == "PASS"
+        assert status(action, _allow("iam:PutRolePolicy", OTHER_ROLE)) == "UNKNOWN"
+        # One role further, and a circle of roles.
+        assert status(action, _allow("sts:AssumeRole", f"{account}/admin")) == "UNKNOWN"
+        assert status(action, _allow("sts:AssumeRole", f"{account}/loop")) == "PASS"
+        # A role whose policies cannot be read.
+        assert status(action, _allow("sts:AssumeRole", f"{account}/unread")) == "UNKNOWN"
+
+
+def test_an_explicit_deny_counts_only_while_ci_cannot_remove_it() -> None:
+    broad = _allow(["s3:*", "cloudtrail:*"])
+
+    def status(*statements: Any) -> str:
+        return _audit_statuses(_with_statements(*statements))["H-CL-15"]
+
+    assert status(broad, *LOG_DENY) == "PASS"
+    assert status(broad, *LOG_DENY, _allow("iam:DeleteRolePolicy", OWN_ROLE)) == "UNKNOWN"
+    assert status(broad, *LOG_DENY, _allow("iam:PutRolePolicy", OWN_ROLE)) == "UNKNOWN"
+    every = ["iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePolicy", "iam:AttachRolePolicy"]
+    assert status(broad, *LOG_DENY, _allow(every, OWN_ROLE), OWN_DENY) == "PASS"
+
+
+def test_a_permissions_boundary_leaves_own_policy_changes_unknown() -> None:
+    runner = _with_statements(_allow("iam:PutRolePolicy", OWN_ROLE))
+    role = _response(runner, "aws-iam-get-role", role="publish")["Role"]
+    role["PermissionsBoundary"] = {"PermissionsBoundaryArn": "arn:aws:iam::123456789012:policy/ci"}
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+
+CI_SESSION = "arn:aws:sts::123456789012:assumed-role/publish/gha"
+STOPS_LOGGING = _allow("cloudtrail:StopLogging")
+CONDITION = {"StringEquals": {"sts:ExternalId": "x"}}
+
+
+def _trust(
+    principal: Any, effect: str = "Allow", action: str = "sts:AssumeRole", **extra: Any
+) -> dict[str, Any]:
+    return {"Effect": effect, "Principal": principal, "Action": action, **extra}
+
+
+def _add_trusting_role(runner: RecordedRunner, name: str, trust: list[dict[str, Any]], *own: Any) -> None:
+    """A role of the account, as the role list and its own reads give it."""
+    _add_role(runner, name, *own)
+    _response(runner, "aws-iam-list-roles")["Roles"].append(
+        {
+            "RoleName": name,
+            "Arn": f"arn:aws:iam::123456789012:role/{name}",
+            "AssumeRolePolicyDocument": {"Statement": trust},
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("trust", "expected"),
+    [
+        ([_trust({"AWS": OWN_ROLE})], "GAP"),
+        ([_trust({"AWS": ["arn:aws:iam::123456789012:root", CI_SESSION]})], "GAP"),
+        ([_trust({"AWS": "*"})], "GAP"),
+        ([_trust("*", action="sts:*")], "GAP"),
+        ([_trust({"AWS": OWN_ROLE}, Condition=CONDITION)], "UNKNOWN"),
+        ([_trust({"AWS": OWN_ROLE}), _trust("*", "Deny", Condition=CONDITION)], "GAP"),
+        ([_trust({"AWS": OWN_ROLE}), _trust({"AWS": CI_SESSION}, "Deny")], "GAP"),
+        ([{"Effect": "Allow", "Principal": {"AWS": OWN_ROLE}, "NotAction": "sts:TagSession"}], "GAP"),
+        # The account itself needs a grant to CI, and these name somebody else or let nobody in.
+        ([_trust({"AWS": "arn:aws:iam::123456789012:root"})], "PASS"),
+        ([_trust({"AWS": "123456789012"})], "PASS"),
+        ([_trust({"AWS": "arn:aws:iam::123456789012:role/github/publish-docs"})], "PASS"),
+        ([_trust({"Service": "ecs-tasks.amazonaws.com"})], "PASS"),
+        ([_trust({"AWS": OWN_ROLE}, action="sts:TagSession")], "PASS"),
+        ([_trust({"AWS": OWN_ROLE}), _trust({"AWS": OWN_ROLE}, "Deny")], "PASS"),
+        # A Deny for the account covers its roles.
+        ([_trust({"AWS": OWN_ROLE}), _trust({"AWS": "arn:aws:iam::123456789012:root"}, "Deny")], "PASS"),
+        ([_trust({"AWS": OWN_ROLE}), _trust({"AWS": "123456789012"}, "Deny")], "PASS"),
+        ([_trust({"AWS": OWN_ROLE}), _trust({"AWS": "210987654321"}, "Deny")], "GAP"),
+    ],
+)
+def test_a_role_whose_trust_names_ci_needs_no_grant(trust: list[dict[str, Any]], expected: str) -> None:
+    runner = RecordedRunner()
+    _add_trusting_role(runner, "admin", trust, STOPS_LOGGING)
+    assert _audit_statuses(runner)["H-CL-15"] == expected
+    # A role that cannot change the logging may trust CI.
+    runner = RecordedRunner()
+    _add_trusting_role(runner, "deploy", trust, _allow("ecs:UpdateService"))
+    assert _audit_statuses(runner)["H-CL-15"] == "PASS"
+
+
+def test_a_trusting_role_is_followed_and_an_sts_deny_on_ci_counts() -> None:
+    def status(*statements: Any, boundary: bool = False) -> str:
+        runner = _with_statements(*statements)
+        if boundary:
+            role = _response(runner, "aws-iam-get-role", role="publish")["Role"]
+            role["PermissionsBoundary"] = {"PermissionsBoundaryArn": "arn:aws:iam::123456789012:policy/ci"}
+        _add_trusting_role(runner, "deploy", [_trust({"AWS": OWN_ROLE})], _allow("ecs:UpdateService"))
+        _add_trusting_role(runner, "admin", [_trust({"AWS": OTHER_ROLE})], STOPS_LOGGING)
+        return _audit_statuses(runner)["H-CL-15"]
+
+    deny = {"Effect": "Deny", "Action": "sts:AssumeRole", "Resource": OTHER_ROLE}
+    assert status() == "GAP"
+    assert status(boundary=True) == "UNKNOWN"
+    assert status(deny) == "PASS"
+    assert status({**deny, "Resource": "*"}) == "PASS"
+    assert status({**deny, "Condition": CONDITION}) == "GAP"
+    # A doubt elsewhere does not hide it.
+    assert status(_allow("iam:CreateAccessKey")) == "GAP"
+
+
+@pytest.mark.parametrize("action", ["iam:DeleteRolePolicy", "iam:DetachRolePolicy"])
+def test_a_deny_on_a_role_ci_may_use_counts_only_while_ci_cannot_remove_it(action: str) -> None:
+    def status(*statements: Any) -> str:
+        runner = _with_statements(_allow("sts:AssumeRole", OTHER_ROLE), *statements)
+        _add_role(runner, "deploy", _allow(["s3:*", "cloudtrail:*"]), *LOG_DENY)
+        return _audit_statuses(runner)["H-CL-15"]
+
+    assert status() == "PASS"
+    assert status(_allow(action, OTHER_ROLE)) == "UNKNOWN"
+    assert (
+        status(_allow(action, OTHER_ROLE), {"Effect": "Deny", "Action": "iam:*", "Resource": OTHER_ROLE})
+        == "PASS"
+    )
+
+
+ODD_NAMES = ("{{env}}-deploy", "-x", "a..b", "my role", "x" * 65)
+
+
+@pytest.mark.parametrize("name", ODD_NAMES)
+def test_a_role_name_no_read_accepts_is_unknown_and_never_read(name: str) -> None:
+    runner = _with_statements(_allow("sts:AssumeRole", f"arn:aws:iam::123456789012:role/{name}"))
+    result = _hcl15(_adapter(runner))
+    assert result["status"] == "UNKNOWN"
+    assert name in result["evidence"]
+    assert not any(name in params.values() for _, params in _calls(runner))
+
+
+def _calls(runner: RecordedRunner) -> list[tuple[str, dict[str, str]]]:
+    return [(operation, dict(params)) for operation, params in runner.calls]
+
+
+@pytest.mark.parametrize("name", [*ODD_NAMES, "x" * 64, "a.b", "A+=,.@_-", "deploy", "", "x\n"])
+def test_the_name_check_agrees_with_the_read_catalogue(name: str, vetted_ops) -> None:
+    cloud = vetted_ops("cloud")
+
+    def accepted(param: str) -> bool:
+        try:
+            cloud.validate_param(param, name)
+        except Exception:
+            return False
+        return True
+
+    for param in ("role", "policy"):
+        assert aws_module._readable_name(param, name) == accepted(param)
+
+
+def test_a_deny_for_an_arn_in_another_case_does_not_count() -> None:
+    grant = _allow("iam:PutRolePolicy", OWN_ROLE)
+    deny = {"Effect": "Deny", "Action": "IAM:*", "Resource": OWN_ROLE}
+    assert _audit_statuses(_with_statements(grant, deny))["H-CL-15"] == "PASS"
+    deny["Resource"] = OWN_ROLE.replace("publish", "Publish")
+    assert _audit_statuses(_with_statements(grant, deny))["H-CL-15"] == "GAP"
+
+
+@pytest.mark.parametrize("partition", ["aws", "aws-us-gov", "aws-cn"])
+def test_log_bucket_grants_are_judged_in_the_identitys_partition(partition: str) -> None:
+    def permissions(*statements: Any) -> Any:
+        runner = _with_statements(*statements)
+        recorded = json.dumps([[*key, value] for key, value in runner.responses.items()])
+        runner.responses = {
+            (operation, tuple((key, value) for key, value in params)): response
+            for operation, params, response in json.loads(recorded.replace("arn:aws:", f"arn:{partition}:"))
+        }
+        return _audit_logging(runner).ci_disabling_permissions
+
+    assert "s3:Delete*" in permissions(_allow("s3:DeleteObject", "arn:aws:s3:::acme-audit-logs/*"))
+    assert permissions(_allow("s3:DeleteObject", "arn:aws:s3:::acme-other/*")) == ()
+
+
+@pytest.mark.parametrize("partition", ["aws", "aws-us-gov", "aws-cn"])
+def test_a_log_bucket_policy_is_judged_in_every_partition(partition: str) -> None:
+    def permissions(*effects: str) -> Any:
+        runner = RecordedRunner()
+        resource = "arn:aws:s3:::acme-audit-logs/*"
+        policy = [
+            {
+                "Effect": effect,
+                "Principal": {"AWS": OWN_ROLE},
+                "Action": "s3:DeleteObject",
+                "Resource": resource,
+            }
+            for effect in effects
+        ]
+        runner.responses[_key("aws-s3api-get-bucket-policy", {"bucket": "acme-audit-logs"})] = {
+            "result": {"Policy": json.dumps({"Statement": policy})}
+        }
+        recorded = json.dumps([[*key, value] for key, value in runner.responses.items()])
+        runner.responses = {
+            (operation, tuple((key, value) for key, value in params)): response
+            for operation, params, response in json.loads(recorded.replace("arn:aws:", f"arn:{partition}:"))
+        }
+        return _audit_logging(runner).ci_disabling_permissions
+
+    assert permissions("Allow") == ("s3:DeleteObject on acme-audit-logs (bucket policy)",)
+    assert permissions("Allow", "Deny") == ()

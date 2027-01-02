@@ -7,20 +7,21 @@ Aggregate the per-step results into a final report.
 `<verify-rc>` is `uv run --project <framework>/tools/release-management release-management verify-rc <command> --load <scratch>/verify-rc-load.json`, as in SKILL.md.
 
 **Overall verdict.** Compute it with the tool, not by hand.
-Pass the JSON result of every step, Step 6b's included when it ran,
-plus the status of each step the tool does not decide: Step 4, Step 9, Step 6c (🪶 when it ran), and any
+Pass the JSON result of every step, plus the status of each step the tool does not decide: Step 4, Step 9, and any
 `REVIEW` resolved in Steps 5 and 7.
+Steps 6b and 6c need a status too: pass `SKIP` for each one that does not apply (no jars staged, or its gate failed).
 
 ```bash
 uv run --project <framework>/tools/release-verify release-verify verdict <step-result>.json … \
   --status rat-license-headers=<status> --status reproducibility=<status> \
-  [--status nexus-staging=<status>] [--status notice-license=<PASS|WARN>] [--status source-tree-integrity=<PASS|FAIL>]
+  --status jvm-artefacts=<status> --status nexus-staging=<status> \
+  [--status notice-license=<PASS|WARN>] [--status source-tree-integrity=<PASS|FAIL>]
 ```
 
 `overall` is `FAIL` if any step fails, else `PASS-WITH-WARNINGS` if any warns, else `PASS`.
 `SKIP` is neutral — it neither passes nor warns — and `skip_steps` lists every skipped step; name each one in the report.
 A tool-computed status is final (`ignored_overrides` lists attempts to change one);
-`overall: null` means a step is still `unresolved`.
+`overall: null` means a step is still `unresolved`, one with no result included: run it, and never pass `SKIP` for a step that applies.
 
 **Report.** Render it with one-line `--finding <step>=<text>` per step (the reason for each skipped one),
 and one `--fail-detail` / `--warn-detail` per failing / warning step naming the exact file or check and the RM remediation or review requirement:

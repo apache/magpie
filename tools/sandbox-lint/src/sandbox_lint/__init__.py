@@ -35,6 +35,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -104,9 +105,18 @@ FORBIDDEN_ALLOW_READ = {
     "~/.aws",
     "~/.ssh",
     "~/.netrc",
+    "~/.npmrc",
+    "~/.pypirc",
+    "~/.codex/auth.json",
+    "~/.claude/.credentials.json",
+    "~/.config/goose/secrets.yaml",
+    "~/.gemini/antigravity-cli/antigravity-oauth-token-unified",
+    "~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session",
     "~/.git-credentials",
     # The PonyMail MCP server's session cookie.
     "~/.ponymail-mcp",
+    # Subversion's saved passwords.
+    "~/.subversion/auth",
     "~/.docker",
     "~/.kube",
     "~/.azure",
@@ -118,6 +128,8 @@ FORBIDDEN_ALLOW_READ = {
     # gh's token (hosts.yml). `gh *` runs outside the sandbox and reads it
     # there; a sandboxed command never needs it.
     "~/.config/gh",
+    # Freehand's auth token (auth.json) and pre_bash hook config.
+    "~/.freehand",
 }
 
 # allowWrite must be even more restrictive than allowRead. A path
@@ -136,6 +148,7 @@ FORBIDDEN_ALLOW_WRITE = {
     "~/.config/gcloud",
     "~/.docker",
     "~/.kube",
+    "~/.freehand",
 }
 
 # Sub-paths of a forbidden root that the shipped baseline reads on purpose.
@@ -148,6 +161,14 @@ ALLOWED_READ_SUBPATHS = {
     "~/.docker/bin",
     "~/.docker/cli-plugins",
 }
+
+# Standard platform home parent roots. Refusing both regardless of the linting
+# host's HOME ensures Linux CI catches ``/Users`` for macOS contributors and
+# macOS hosts catch ``/home`` for Linux contributors.
+STANDARD_HOME_PARENTS = (
+    "/home",
+    "/Users",
+)
 
 # Read-only vetted ops must never prompt: bulk skills call the read
 # dispatcher from background gatherer agents, which cannot surface a prompt,
@@ -289,6 +310,14 @@ REQUIRED_PERMISSIONS_DENY = {
     # The Hugging Face client's saved tokens.
     "Read(~/.cache/huggingface/token)",
     "Read(~/.cache/huggingface/stored_tokens)",
+    # Sign-ins and upload tokens that npm, PyPI tools and agent harnesses save.
+    "Read(~/.npmrc)",
+    "Read(~/.pypirc)",
+    "Read(~/.codex/auth.json)",
+    "Read(~/.claude/.credentials.json)",
+    "Read(~/.config/goose/secrets.yaml)",
+    "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified)",
+    "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session)",
     # They sit under the `~/.cache/` write grant, so writes need a deny too.
     "Edit(~/.cache/huggingface/token)",
     "Edit(~/.cache/huggingface/stored_tokens)",
@@ -296,6 +325,8 @@ REQUIRED_PERMISSIONS_DENY = {
     "Read(~/.local/share/uv/credentials/**)",
     # The PonyMail MCP server's session cookie.
     "Read(~/.ponymail-mcp/**)",
+    # Subversion's saved passwords.
+    "Read(~/.subversion/auth/**)",
     "Read(~/.docker/**)",
     "Read(~/.kube/**)",
     "Read(~/.config/gh/**)",
@@ -330,6 +361,10 @@ REQUIRED_PERMISSIONS_DENY = {
     # gpg's secret keys. `~/.gnupg/` stays readable for the keyring and the
     # agent sockets; signing goes through gpg-agent, which reads these itself.
     "Read(~/.gnupg/private-keys-v1.d/**)",
+    # gpg's revocation certificates, which sit beside those keys, and the
+    # secret keyring of gpg before 2.1, which newer versions leave in place.
+    "Read(~/.gnupg/openpgp-revocs.d/**)",
+    "Read(~/.gnupg/secring.gpg)",
     # Every Magpie plugin in Claude Code's cache, not only the ones whose
     # commands run outside the sandbox: their hooks run outside it too.
     "Edit(~/.claude/plugins/cache/apache-magpie/**)",
@@ -456,8 +491,8 @@ ALL_UNIX_SOCKETS_DENY_READ = (
 )
 
 # Paths inside a directory a shipped allowRead entry opens that still hold
-# credentials: gpg's secret keys under `~/.gnupg/`, git's second credential
-# file, uv's credentials store and the Hugging Face tokens. Each must be in
+# credentials: gpg's secret keys and revocation certificates under `~/.gnupg/`,
+# git's second credential file, uv's credentials store and the Hugging Face tokens. Each must be in
 # denyRead whenever an allowRead entry covers it, and no allowRead entry may
 # name it or a path inside it.
 CLOUD_CREDENTIAL_DIRS = (
@@ -468,7 +503,10 @@ CLOUD_CREDENTIAL_DIRS = (
 )
 NESTED_CREDENTIAL_DENY_READ = (
     "~/.gnupg/private-keys-v1.d",
+    "~/.gnupg/openpgp-revocs.d",
+    "~/.gnupg/secring.gpg",
     "~/.config/git/credentials",
+    "~/.config/uv/uv.toml",
     "~/.local/share/uv/credentials",
     "~/.cache/huggingface/token",
     "~/.cache/huggingface/stored_tokens",
@@ -704,6 +742,95 @@ def _has_glob(word: str) -> bool:
     return any(c in word for c in "*?[")
 
 
+# gh commands with no subcommand that writes to GitHub, so a rule may leave the
+# rest of the line open. Any other name counts as a group with writes: a group a
+# later gh adds, an alias or an extension is not known here.
+_GH_READ_ONLY_COMMANDS = frozenset(
+    {
+        "attestation", "at", "browse", "completion", "help", "licenses", "org",
+        "ruleset", "rs", "search", "status", "version",
+    }
+)  # fmt: skip
+# Groups inside a group, with writing subcommands of their own.
+_GH_NESTED_GROUPS = frozenset(
+    {
+        ("codespace", "ports"),
+        ("cs", "ports"),
+        ("event", "subscription"),
+        ("issue", "artifact"),
+        ("repo", "autolink"),
+        ("repo", "deploy-key"),
+    }
+)
+# Read subcommands no writing one starts with, so `gh pr view*` opens nothing else.
+_GH_READ_SUBCOMMANDS = frozenset(
+    {"checks", "diff", "field-list", "item-list", "list", "status", "view", "watch"}
+)
+# Runs whichever installed extension the next word names.
+_GH_EXTENSION_EXEC = frozenset({("extension", "exec"), ("extensions", "exec"), ("ext", "exec")})
+
+
+def _shell_words(command: str) -> tuple[list[str], bool]:
+    """The words of ``command`` as the shell reads them, without quotes and backslashes.
+
+    The second value is False when a quote or a last backslash has no partner;
+    the words are then a best effort with those characters taken out.
+    """
+    try:
+        return shlex.split(command), True
+    except ValueError:
+        return re.sub(r"[\"'\\]", "", command).split(), False
+
+
+def _gh_words(words: list[str]) -> list[str]:
+    """``words`` from ``gh`` on, or none when they do not start gh.
+
+    `/opt/homebrew/bin/gh pr *` and `GH_REPO=o/r gh pr *` run gh as well, and so
+    do `GH` on a file system that ignores case and `gh.exe` on Windows.
+    """
+    while words and _ENV_ASSIGNMENT.match(words[0]):
+        words = words[1:]
+    if not words:
+        return []
+    name = re.split(r"[/\\]", words[0])[-1].lower().replace(".exe", "")
+    return [name, *words[1:]] if name in ("gh", "gh*") else []
+
+
+def _gh_command_left_open(args: list[str]) -> bool:
+    """Whether a rule for ``gh`` with ``args`` leaves open which command runs.
+
+    Nothing but ``gh``, a name cut short (``gh pr*``), options before the
+    command (``gh -R o/r *``), or a group whose subcommand is open
+    (``gh pr *``, ``gh repo deploy-key *``) when it has writing ones.
+    ``gh api`` has no subcommands and is judged on its own.
+    """
+    if not args or "*" in args[0]:
+        return True
+    open_ended = args[-1].endswith("*")
+    if args[0].startswith("-"):
+        return open_ended
+    if args[0] == "api" or args[0] in _GH_READ_ONLY_COMMANDS:
+        return False
+    path = (args[0],)
+    rest = iter(args[1:])
+    for word in rest:
+        # gh accepts a group's `-R <repo>` before the subcommand too.
+        if word in ("-R", "--repo") and "*" not in next(rest, "*"):
+            continue
+        if re.match(r"--repo=|-R.", word) and "*" not in word:
+            continue
+        if word.startswith("-"):
+            return open_ended
+        if "*" in word:
+            return word.rstrip("*") not in _GH_READ_SUBCOMMANDS
+        path = (*path, word)
+        if path in _GH_EXTENSION_EXEC:
+            return open_ended
+        if path not in _GH_NESTED_GROUPS:
+            return False
+    return False
+
+
 def _runs_anything(command: str, writable: tuple[str, ...] = ()) -> bool:
     """Whether ``command`` (a rule pattern) can launch arbitrary code.
 
@@ -805,6 +932,26 @@ def _tilde_form(path: str) -> str:
     if path == home or path.startswith(home + "/"):
         return "~" + path[len(home) :]
     return path
+
+
+def _is_home_ancestor(path: str) -> bool:
+    """Whether ``path`` is a standard home parent or strict ancestor of ``~``.
+
+    Opening ``/Users`` on macOS or ``/home`` on Linux re-opens ``~/`` and every
+    credential inside it, while remaining outside ``_tilde_form``'s rewrite.
+    Both standard platform home parents are always refused regardless of the
+    linting host's ``HOME``; ``/`` is excluded here because
+    ``FORBIDDEN_ALLOW_READ`` and ``FORBIDDEN_ALLOW_WRITE`` already forbid it.
+    """
+    normalised = _normalise(path)
+    if normalised in ("", "/"):
+        return False
+    if normalised in STANDARD_HOME_PARENTS:
+        return True
+    home = _normalise(os.path.expanduser("~"))
+    if home in ("", "/", "~"):
+        return False
+    return normalised != home and _under(home, normalised)
 
 
 def _allowed_read_subpath(path: str) -> bool:
@@ -1069,12 +1216,28 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
 
         if expanded is not None:
             for credential_dir in CLOUD_CREDENTIAL_DIRS:
-                directory = os.path.expanduser(credential_dir)
+                directory = os.path.normpath(os.path.expanduser(credential_dir))
                 if _under(expanded, directory) or _under(directory, expanded):
                     errors.append(
                         f"permissions.additionalDirectories: {entry!r} opens cloud credentials in {credential_dir}"
                     )
                     break
+            else:
+                for credential_dir in sorted(
+                    (FORBIDDEN_ALLOW_READ | FORBIDDEN_ALLOW_WRITE) - {"~/", "/"} - set(CLOUD_CREDENTIAL_DIRS)
+                ):
+                    directory = os.path.normpath(os.path.expanduser(credential_dir))
+                    if _under(expanded, directory) or _under(directory, expanded):
+                        errors.append(
+                            f"permissions.additionalDirectories: {entry!r} opens credentials in {credential_dir}"
+                        )
+                        break
+                else:
+                    if _is_home_ancestor(expanded):
+                        errors.append(
+                            f"permissions.additionalDirectories: {entry!r} is an ancestor of '~/' "
+                            "(opens credentials)"
+                        )
 
     # uv's interpreters, tool venvs and credentials, which uv runs outside the
     # sandbox for hooks, MCP servers and the excluded uvx / uv run commands: a
@@ -1232,17 +1395,32 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                         f"sandbox.filesystem.allowRead: {entry!r} is under {forbidden!r} (credential/root path)"
                     )
                     break
+        for entry in sorted(e for e in read_home if _is_home_ancestor(e)):
+            errors.append(
+                f"sandbox.filesystem.allowRead: {entry!r} is an ancestor of '~/' (credential/root path)"
+            )
         # A credential directory inside a readable one (gpg's secret keys
-        # under `~/.gnupg/`): naming it, or a path in it, in allowRead opens
-        # it outright; an allowRead entry above it opens it too unless
-        # denyRead names it.
+        # under `~/.gnupg/`, or `~/.config/gh` / `~/.config/apache-magpie` /
+        # `~/.config/uv/uv.toml` under `~/.config/`): naming it, or a path in
+        # it, in allowRead opens it outright; an allowRead entry above it opens
+        # it too unless denyRead names it.
         # Absolute spellings of home paths count as their `~` form.
         allow_home = {_tilde_form(e) for e in allow_read}
         deny_home = {_tilde_form(d) for d in deny_read}
+        nested_deny_targets = tuple(
+            dict.fromkeys(
+                (
+                    *NESTED_CREDENTIAL_DENY_READ,
+                    *(p for p in sorted(FORBIDDEN_ALLOW_READ) if _normalise(p) not in ("~", "/")),
+                )
+            )
+        )
         for nested in NESTED_CREDENTIAL_DENY_READ:
             target = _normalise(nested)
             for entry in sorted(e for e in allow_home if _under(e, target)):
                 errors.append(f"sandbox.filesystem.allowRead: {entry!r} opens {nested!r} (credential path)")
+        for nested in nested_deny_targets:
+            target = _normalise(nested)
             # The deny has to sit below the allowRead entry: one at or above
             # it is the very path the entry re-opens.
             for entry in sorted(
@@ -1270,7 +1448,7 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                 )
                 if reached:
                     errors.append(
-                        f"sandbox.filesystem.{key}: {entry!r} is a pattern that matches {reached[0]!r} "
+                        f"sandbox.filesystem.{key}: {entry!r} is a pattern that matches {', '.join(map(repr, reached))} "
                         "(credential path); name the directories you need"
                     )
 
@@ -1296,6 +1474,11 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                         "(would permit credential overwrite)"
                     )
                     break
+        for entry in sorted(e for e in write_home if _is_home_ancestor(e)):
+            errors.append(
+                f"sandbox.filesystem.allowWrite: {entry!r} is an ancestor of '~/' "
+                "(would permit credential overwrite)"
+            )
         for entry in allow_write - allow_read:
             errors.append(
                 f"sandbox.filesystem.allowWrite: contains {entry!r} which is not in allowRead "
@@ -1366,15 +1549,17 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
             if bare or (inner is not None and _runs_anything(inner, writable)):
                 errors.append(f"permissions.allow: {rule!r} approves every shell command without a prompt")
             # Claude Code's legacy prefix form `cmd:*` means the same as `cmd *`.
-            words = (inner[:-2] + " *" if inner.endswith(":*") else inner).split() if inner else []
+            command = (inner[:-2] + " *" if inner.endswith(":*") else inner) if inner else ""
+            words, balanced = _shell_words(command)
+            words = _gh_words(words)
+            if words and not balanced:
+                errors.append(
+                    f"permissions.allow: {rule!r} has an unbalanced quote, so which gh command it approves "
+                    "cannot be told; write the rule without quotes"
+                )
             # The rule's end is open: anything can follow what it spells out.
             open_ended = bool(words) and words[-1].endswith("*")
-            if words[:1] == ["gh*"] or (
-                words[:1] == ["gh"]
-                # Nothing but `gh`, a group cut short (`gh pr*`), or options before
-                # the subcommand (`gh -R o/r *`): the subcommand is left open.
-                and (len(words) == 1 or words[1].endswith("*") or (words[1].startswith("-") and open_ended))
-            ):
+            if words[:1] == ["gh*"] or (words[:1] == ["gh"] and _gh_command_left_open(words[1:])):
                 errors.append(
                     f"permissions.allow: {rule!r} approves every gh command without a prompt, or a whole group "
                     "of them, writes included; allow the read subcommands one by one"

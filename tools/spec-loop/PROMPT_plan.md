@@ -25,7 +25,7 @@ Steps:
    not proof: before recording a gap or declaring one closed, confirm with
    a code search or direct file read.
 2. Study each spec in `tools/spec-loop/specs/` and compare it against the
-   actual code it names in **Where it lives** (`.claude/skills/`,
+   actual code it names in **Where it lives** (`plugins/magpie-<family>/skills/`,
    `tools/`, `docs/`). You may use parallel subagents for reading. Do NOT
    assume something is missing — confirm with a code search first.
 3. Read the appended **Open pull-request context** and **Local work-item

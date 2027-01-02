@@ -166,7 +166,7 @@ Before running its default behaviour, this skill consults
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/repo-hardening-guide.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
+See [Project rules](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -282,6 +282,8 @@ The target the audit uses comes from the committed configuration, so a different
 Under `asf` only, when `config.review_policy` is unset, ask the review-then-commit or commit-then-review question exactly as the audit's Step 3 does, with *Pause here* added, and keep the answer for Step 4.
 The line `review_policy: rtc` or `ctr` is again the maintainer's to add.
 
+Then run the audit's [Step 3b](../hardening-audit/SKILL.md#step-3b--confirm-the-release-branches), which settles the release branches to cover, with *Pause here* added to its question.
+
 ## Step 4 — Audit
 
 Under `full` and `targeted`, explain the four results once, before running anything:
@@ -291,7 +293,7 @@ Under `full` and `targeted`, explain the four results once, before running anyth
 - **UNKNOWN:** the audit could not read it (no permission, or it lives outside the repository); the guide asks you to confirm it.
 - **OPTED-OUT:** the project recorded a decision not to apply it, with a reason.
 
-Run [`hardening-audit` Steps 4 to 6](../hardening-audit/SKILL.md#step-4--check-the-repository-files) exactly as written there, with `--review-policy` when Step 3 asked it, to produce `<scratch>/hardening-summary.json`.
+Run [`hardening-audit` Steps 4 to 6](../hardening-audit/SKILL.md#step-4--check-the-repository-files) exactly as written there, with `--review-policy` when Step 3 asked it, to produce `<scratch>/hardening-summary.json`, then, under `asf`, its Step 7 when the files check drafted comments.
 Show the audit's printed summary only under `brief`; under `full` and `targeted` show its first lines (project type, target, counts per level), because Step 5 presents the rows one level at a time.
 
 ## Step 5 — Plan by priority
@@ -314,10 +316,11 @@ one line per measure: its ID and title from the summary row, and "confirm" in fr
 List the `later` measures apart, one line each.
 Under `full`, add one sentence per level on why it sits there, from the levels guide.
 
-Ask one question: *Accept the plan*, *Move some measures to later*, *Pull a later measure in*, or *Pause here*.
+Ask one question: *Accept the plan*, *Move some measures to later*, *Pull a later measure in*, *Change the branches*, or *Pause here*.
 
 - **Move to later:** for each measure named, `repo-hardening-guide defer --measure <ID>`; it stays in `later` on every reconcile until it passes or is pulled back.
 - **Pull a later measure in:** for each measure named, `repo-hardening-guide pull --measure <ID> --summary <scratch>/hardening-summary.json`; it joins the plan at its level and stays there whatever the target.
+- **Change the branches:** run the audit's Step 3b again without `--from-state`, so every live release branch is asked about, then the audit's Steps 4 to 6 and `repo-hardening-guide reconcile --summary <scratch>/hardening-summary.json`.
 - Then show the plan again and ask the same question; on **Accept**, go to Step 6.
 
 ## Step 6 — Walk the plan

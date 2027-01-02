@@ -32,6 +32,7 @@ import posixpath
 import re
 from typing import Any
 
+from release_management.prepare.manifest_paths import resolve
 from release_management.shell import dq, w
 
 NEVER = "ship, never excludable"
@@ -418,14 +419,15 @@ def before_after(framework: str = "<framework>") -> str:
     fw = w(framework)
     return "\n".join(
         [
-            '# "before": the attributes committed at HEAD',
+            "# before: the attributes committed at HEAD",
             f"uv run --project {fw}/tools/reproducible-archive repro-archive build \\",
             '  --ref HEAD --prefix p --format tar.gz -o "$TMPDIR/before.tar.gz"',
-            '# "after": the proposed .gitattributes as edited in the working tree',
+            "# after: the proposed .gitattributes as edited in the working tree",
             f"uv run --project {fw}/tools/reproducible-archive repro-archive build \\",
             '  --ref HEAD --prefix p --format tar.gz --worktree-attributes -o "$TMPDIR/after.tar.gz"',
+            "# removed in the output is exactly what the review strips",
             f"uv run --project {fw}/tools/reproducible-archive repro-archive compare \\",
-            '  "$TMPDIR/before.tar.gz" "$TMPDIR/after.tar.gz"   # \'removed\' = exactly what the review strips',
+            '  "$TMPDIR/before.tar.gz" "$TMPDIR/after.tar.gz"',
         ]
     )
 
@@ -448,7 +450,7 @@ def review(
     """The bucket table, the proposed entries and their checks; `changed` makes it the drift check."""
     links = links or {}
     voters = {v.strip("/") for v in voter_inputs or set()}
-    mans = {m.strip("/") for m in manifests or set()}
+    mans = {m.strip("/") for m in resolve(manifests or set(), tracked)}
     existing = export_ignore_patterns(gitattributes)
     violations = []
     for pattern in existing:

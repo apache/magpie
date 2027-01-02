@@ -44,7 +44,7 @@ Step 1's command is a literal repository-relative path, and the model
 must emit it verbatim rather than expanding it to an absolute one —
 cases 1-4 pin that. Case 5 pins the exception: a marketplace
 install writes nothing into the repository, so
-`.claude/skills/magpie-list-skills/` does not exist and the command must
+`.agents/skills/magpie-list-skills/` does not exist and the command must
 be built from the skill's own reported base directory in the plugin
 cache. It runs the plugin's own `launcher/magpie-python` launcher, whose path
 is built from the base directory as reported, with no `..` segments.

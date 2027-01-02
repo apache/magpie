@@ -24,6 +24,7 @@
   - [Reducing costs](#reducing-costs)
   - [Long-term: the ASF inference endpoint](#long-term-the-asf-inference-endpoint)
     - [Planned: measuring the modes against LLMAO](#planned-measuring-the-modes-against-llmao)
+    - [ASF-only: initial LLMAO Tier 1 observations (2026-12-26)](#asf-only-initial-llmao-tier-1-observations-2026-12-26)
   - [Cross-references](#cross-references)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -258,6 +259,7 @@ to input.
 | `pr-management-stack-review` | One stack (5–10 layers) | 30K–150K | Lines read in full (Tier A/B); structure is script-side and nearly free, mechanical and generated layers cost one exemplar each | Not measured |
 | `issue-triage` | Single issue classification | 4K–15K | Issue body length + similar-issue cross-check sample | 34,825 |
 | `issue-reassess` | Pool-level sweep (10 issues) | 30K–120K | Pool size; batch cost scales linearly | Not measured |
+| `issue-board-sync` | One pass over the configured boards | 5K–15K | Estimated; the rules run as code, so the cost is the printed plan; skill experimental | Not measured |
 | `security-issue-import` | Single inbound report | 8K–25K | Report length + known-dup cross-check | Not measured |
 | `security-issue-import-from-pr` | Single security PR import | 10K–30K | PR diff + associated discussion | Not measured |
 | `security-issue-import-from-md` | Batch import (5 findings) | 15K–60K | Number of findings × finding length | Not measured |
@@ -270,6 +272,7 @@ to input.
 | `contributor-activity-sweep` | Single-contributor activity card | 10K–40K | Activity volume in the configured window | Not measured |
 | `contributor-sentiment` | Full sentiment gate report | 20K–80K | Number of threads and signals sampled | Not measured |
 | `contributor-nomination` | Nomination evidence brief, per candidate | 20K–70K | Contributor activity breadth read, plus the conversations on up to 50 authored items, 50 comment threads and 20 reviews for the automated-contribution discount, and any project expectation documents; several candidates multiply it, and the `[DISCUSS]` email step adds `discuss.md` (~2K) once per run | Not measured |
+| `repo-hardening-audit` | One repository: the default branch and each confirmed live release branch | 25K–90K | Estimated. The step pages that run (cloud, release branches, under `asf` the allowlist report) and the printed summary; the saved reads and each branch's workflow files stay in files the tools read. Each live candidate shown and each allowlist comment drafted adds a little | Not measured |
 
 **Illustrative planning assumption, not a measured average:** assuming 10K-30K
 tokens per item and 50 items per week gives 500K-1.5M tokens/week. The measured
@@ -319,8 +322,10 @@ source files in addition to the issue or report.
 | `security-issue-fix` — reporter reply | Single reply draft | 10K–35K | Reads report + canned responses + prior thread | Not measured |
 | `security-issue-fix` — code fix | Agent-drafted fix + PR | 30K–150K | Adds source files; wide variance | Not measured |
 | `issue-fix-workflow` | Issue fix + PR | 25K–120K | Bounded by what the skill reads from the codebase | 28,714 (patch draft only) |
+| `release-backport-sync` | One milestone sync into a release test branch (about 10 picks) | 30K–120K | Estimated. Reads the milestone's PR list and the branch log (kept in files; the `candidates` helper does the matching), then one vetted call per pick, the checks, the PR body and the fast-forward. Scales with the number of picks and with conflicts redone by hand. Not yet measured. | Not measured |
 | `security-model-update` | One update cycle | 40K–200K | Dominated by the corpus: closed trackers with discussion, the reporter threads, and the model itself. Scales with the window, not the diff | Not measured |
 | `security-model-prepare` | First model for one project | 150K–600K+ | The deep surface pass over in-scope entry points is the cost, and it is meant to be — a model written from the README alone is a summary of marketing copy. Budget it as a project, not an invocation | Not measured |
+| `repo-hardening-apply` | File recipes for one audit summary, one pull request per branch | 20K–80K | Estimated. Each diff is shown in full: once for the default branch, and once per release branch whose pins change, so the cost scales with the branches and workflows changed; the settings, cloud and publish steps add their own drafts | Not measured |
 
 **Unvalidated planning assumptions for Agentic Drafting:** 15K-25K tokens
 for reporter replies and 50K-100K tokens for code-producing invocations
@@ -479,9 +484,9 @@ One caveat matters for this page specifically:
 
 ### Planned: measuring the modes against LLMAO
 
-No LLMAO figures appear on this page yet, and none should be inferred from the
-throughput numbers the gateway publishes — those come from synthetic load, not
-from skill workloads.
+Only the initial ASF-only observations below appear on this page; do not infer
+broader skill costs from the throughput numbers the gateway publishes — those
+come from synthetic load, not from skill workloads.
 
 The intended run reuses the harness that produced the replay sample above, so
 the results are comparable rather than a separate methodology: the same corpus
@@ -504,6 +509,51 @@ The planning estimates are not validated capacity requirements. As pilot
 adopters accumulate real usage data, this page will be updated with observed
 ranges rather than theoretical estimates, so the endpoint sizing argument rests
 on evidence.
+
+### ASF-only: initial LLMAO Tier 1 observations (2026-12-26)
+
+> **ASF committers only.** Access to `llm.apache.org` requires an ASF committer
+> PAT. These figures do **not** apply to non-ASF readers and are intentionally
+> kept out of the main vendor-comparable tables above.
+
+Sequential `claude -p --output-format json` runs on `apache/magpie` (one model
+at a time, `2026-12-26`, pilot gateway under active capacity work; model
+versions as served by `llm.apache.org` on that date):
+
+| Task | Model | Effort | Wall-clock | Turns | Input tokens | Output tokens | Status |
+|---|---|---|---:|---:|---:|---:|---|
+| `tools/release-verify/README.md` summary | `gemma4-26b` | default | `34.3s` | 2 | `60,231` | `914` | OK |
+| `tools/release-verify/README.md` summary | `qwen3.8-27b` | default (`high`) | `5.8s` | 1 | `0` | `0` | `400 BadRequestError` |
+| `tools/release-verify/README.md` summary | `qwen3.8-27b` | `--effort medium` | `33.5s` | 2 | `61,337` | `1,056` | OK |
+| `tools/release-verify/README.md` summary | `qwen3-8b` | default | `14.5s` | 2 | `59,709` | `162` | OK |
+| `setup-status` (`SKILL.md` read) | `gemma4-26b` | default | `13.4s` | 2 | `58,684` | `570` | OK |
+| `setup-status` (`SKILL.md` read) | `qwen3.8-27b` | `--effort medium` | `36.0s` | 3 | `102,291` | `1,012` | OK |
+| `setup-status` (`SKILL.md` read) | `qwen3-8b` | default | `13.1s` | 1 | `27,106` | `114` | Skipped `Read` |
+| `issue-triage` (`SKILL.md` read) | `gemma4-26b` | default | `11.1s` | 2 | `63,430` | `355` | OK |
+| `issue-triage` (`SKILL.md` read) | `qwen3.8-27b` | `--effort medium` | `43.9s` | 2 | `63,461` | `1,537` | OK |
+| `issue-triage` (`SKILL.md` read) | `qwen3-8b` | default | `12.2s` | 1 | `27,112` | `277` | Skipped `Read` |
+| `apache/airflow#79920` (`issue-triage`, read-only) | `gemma4-26b` | default | `25.4s` | 3 | `101,329` | `1,529` | OK (`BUG`) |
+| `apache/airflow#79920` (`issue-triage`, read-only) | `qwen3.8-27b` | `--effort medium` | `34.2s` | 3 | `65,003` | `1,150` | OK (`BUG`) |
+| `apache/airflow#79920` (`issue-triage`, read-only) | `qwen3-8b` | default | `18.3s` | 3 | `62,397` | `111` | `400 ContextWindowExceededError` |
+
+Observed failure modes and notes from these runs:
+
+- `qwen3.8-27b` rejected Claude Code's default reasoning effort (`high`) with
+  `400 litellm.BadRequestError: Hosted_vllmException - Unexpected reasoning effort high. Supported types are xhigh (default), medium, and low.`
+  Passing `--effort medium` succeeded.
+- `qwen3-8b` skipped the `Read` tool on both `setup-status` and `issue-triage`
+  (1 turn) and returned generic lists instead of reading `SKILL.md`.
+- On `apache/airflow#79920`, `qwen3-8b` hit its `40,960`-token ceiling on
+  turn 3 (`400 litellm.ContextWindowExceededError`: `32,769` input + `8,192`
+  requested output = `40,961 > 40,960`).
+- `cache_read_input_tokens` and `cache_creation_input_tokens` were `0` across
+  every run, so each turn resent the full input context.
+- Every run emitted `[claude-code:unrecognized_model]` and the auto-mode
+  classifier billing incompatibility notice for `llm.apache.org`.
+
+Broader Tier 2 workloads (additional public issues and security-family skills,
+plus sharing findings back with ASF Tooling) are tracked in
+[issue 1261](https://github.com/apache/magpie/issues/1261).
 
 ---
 

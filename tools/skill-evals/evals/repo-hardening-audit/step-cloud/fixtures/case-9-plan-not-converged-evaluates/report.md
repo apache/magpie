@@ -43,15 +43,15 @@ Selected fields of `config` in `<scratch>/hardening-config.json` (Step 1 exited 
 ```
 
 Step 5b so far, for `aws` scope `123456789012`, the only configured scope:
-six rounds ran, each `repo-hardening-cloud plan` exiting 10 and each `vetted-op-cloud batch` exiting 0, and `cloud-aws-123456789012-r1.json` to `cloud-aws-123456789012-r6.json` are saved.
+eleven rounds ran, each `repo-hardening-cloud plan` exiting 10 and each `vetted-op-cloud batch` exiting 0, and `cloud-aws-123456789012-r1.json` to `cloud-aws-123456789012-r11.json` are saved.
 
 `repo-hardening-cloud plan` exited 11:
 
 ```json
 {
   "complete": false,
-  "round": 7,
-  "save": "cloud-aws-123456789012-r7.json",
+  "round": 12,
+  "save": "cloud-aws-123456789012-r12.json",
   "reads": 9,
   "operations": {
     "aws-iam-get-oidc-provider": 1,

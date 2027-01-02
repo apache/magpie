@@ -24,6 +24,7 @@ Usage::
 reads its ``version_manifest_files`` key (table row or ``key: a, b`` line).
 With no ``<file>`` arguments it reports on exactly those files; any
 ``<file>`` passed that is not one of them is reported as not configured.
+A ``<word>`` part of a configured path is any name within that segment.
 ``--version-files a,b`` names the list directly instead of ``--config``.
 
 The default convention bumps the minor version and resets the patch:
@@ -45,19 +46,17 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from release_management.prepare.manifest_paths import checked, matches, norm
+
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?(?:[.-]?post\d+)?$")
 KEY = "version_manifest_files"
 PYTHON_NAMES = ("pyproject.toml", "setup.cfg", "setup.py")
 
 
-def _norm(path: str) -> str:
-    return str(PurePosixPath(path.strip().strip("`").removeprefix("./")))
-
-
 def _split_values(raw: str) -> list[str]:
     ticked = re.findall(r"`([^`]+)`", raw)
     values = ticked if ticked else [v for v in re.split(r"[,\s]+", raw) if v]
-    return [_norm(v) for v in values if v.strip()]
+    return [norm(checked(v)) for v in values if v.strip()]
 
 
 def configured_files(config_text: str) -> list[str]:
@@ -97,10 +96,9 @@ def next_versions(version: str, configured: list[str], files: list[str] | None =
     if not configured:
         raise ValueError(f"{KEY} is empty")
     base = f"{match.group(1)}.{int(match.group(2)) + 1}.0"
-    wanted = {_norm(c) for c in configured}
     out_files = []
     for path in files or configured:
-        is_configured = _norm(path) in wanted
+        is_configured = any(matches(c, path) for c in configured)
         fmt = manifest_format(path, is_configured)
         proposed = {"python": f"{base}.dev0", "maven": f"{base}-SNAPSHOT"}.get(fmt)
         out_files.append(

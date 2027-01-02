@@ -352,7 +352,8 @@ key and perform the registration
    # (Verbs per the client's COMMANDS.md; run `atr <cmd> --help` for flags.)
    atr release list "${ATR_PROJECT}"   # stop here if this fails: the ATR project does not exist
    atr release start "${ATR_PROJECT}" "${VERSION}"
-   atr release commit "${ATR_PROJECT}" "${VERSION}"
+   rc_commit=$(git rev-parse --verify "${VERSION}-rcN^{commit}")   # the commit the archive was built from
+   atr release commit "${ATR_PROJECT}" "${VERSION}" "${rc_commit}"
    atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}"        "${ARTIFACT}"
    atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.asc"    "${ARTIFACT}.asc"
    atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.sha512" "${ARTIFACT}.sha512"

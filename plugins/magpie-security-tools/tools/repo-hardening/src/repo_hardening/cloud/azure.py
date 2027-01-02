@@ -45,6 +45,11 @@ from repo_hardening.cloud.contract import (
     _subject_claims,
 )
 
+#: The vetted-ops caller whose grant the repo-hardening audit's cloud reads use.
+CALLER = "repo-hardening-audit"
+#: The vetted-ops launcher, which runs the dispatchers on the protected uv cache.
+VETTED_OPS_LAUNCHER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
+
 CATALOGUE_OPERATIONS = frozenset(
     {
         "az-identity-federated-credential-list",
@@ -148,6 +153,17 @@ _NO_LOGGING_ROLES = _READ_ONLY_ROLES | frozenset(
         "acrpush",
     }
 )
+# Built-in roles, by exact lowercased name, that let their holder act as a managed identity:
+# add a federated credential to it, or attach it to a resource the holder runs code on.
+_ACT_AS_ROLES = frozenset(
+    {
+        "managed identity contributor",
+        "managed identity operator",
+        "azure red hat openshift federated credential",
+        "azure red hat openshift machine api operator",
+    }
+)
+_MANAGED_IDENTITY = "/providers/microsoft.managedidentity/userassignedidentities/"
 _STORAGE_ACCOUNT_ID = re.compile(
     r"/subscriptions/(?P<subscription>[^/]+)/resourceGroups/[^/]+"
     r"/providers/Microsoft\.Storage/storageAccounts/(?P<account>[^/]+)",
@@ -213,16 +229,12 @@ def classify_failure(exit: int, code: str | None, stderr: str) -> AzureCommandEr
 
 
 def default_azure_runner(op: str, params: Mapping[str, str], *, scope: str | None = None) -> Any:
-    """Invoke ``vetted-op-cloud`` for one Azure read operation."""
-    project_dir = os.path.expanduser("~/.claude/magpie/vetted-ops")
+    """Invoke ``vetted-op-cloud`` through the protected-cache launcher for one Azure read operation."""
     cmd = [
-        "uv",
-        "run",
-        "--project",
-        project_dir,
+        os.path.expanduser(VETTED_OPS_LAUNCHER),
         "vetted-op-cloud",
         "--caller",
-        "repo-hardening-audit",
+        CALLER,
         *(("--scope", scope) if scope else ()),
         op,
         *(f"{key}={value}" for key, value in params.items()),
@@ -1030,6 +1042,10 @@ class AzureAdapter:
                 if not role or not scope:
                     unknown = unknown or Unknown("az-role-assignment-list output could not be parsed")
                     continue
+                if self._reaches_another_identity(role, scope):
+                    unknown = unknown or Unknown(
+                        f"{role} on {scope} may let CI act as another managed identity, whose roles are not read"
+                    )
                 actions = _LOG_DISABLING_ROLES.get(role.strip().lower())
                 if actions is None:
                     if role.strip().lower() in _NO_LOGGING_ROLES:
@@ -1045,6 +1061,20 @@ class AzureAdapter:
         if found:
             return tuple(permission for permission in _LOG_DISABLING_PERMISSIONS if permission in found)
         return unknown or ()
+
+    def _reaches_another_identity(self, role: str, scope: str) -> bool:
+        """Whether an assignment may let CI act as a managed identity that is no discovered CI identity.
+
+        A write role on a resource group is not reported, although the group may
+        hold an identity: no catalogue read lists the identities of a group.
+        """
+        name, lowered = role.strip().lower(), scope.strip().rstrip("/").lower()
+        if _MANAGED_IDENTITY not in f"{lowered}/":
+            return name in _ACT_AS_ROLES
+        discovered = self._discovered if isinstance(self._discovered, tuple) else ()
+        if any(isinstance(ci.id, str) and lowered == ci.id.lower() for ci in discovered):
+            return False
+        return name not in _NO_LOGGING_ROLES
 
 
 class _BadResponse(Exception):

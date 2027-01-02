@@ -135,11 +135,11 @@ def check_text(text: str, file: Path, root: Path = REPO_ROOT) -> tuple[list[Find
             link = _symlinked_dir(relative, root)
             if link is None:
                 continue
-            real = os.path.relpath(absolute.resolve(), base.resolve())
+            real = absolute.resolve().relative_to(base.resolve(), walk_up=True).as_posix()
             if path.endswith("/") and not real.endswith("/"):
                 real += "/"
             fixed = real + suffix
-            findings.append(Finding(file, number, target, str(link.relative_to(root)), fixed))
+            findings.append(Finding(file, number, target, link.relative_to(root).as_posix(), fixed))
             replacement = f"<{fixed}>" if raw.startswith("<") else fixed
             edits.append((start, end, replacement))
         for start, end, replacement in sorted(edits, reverse=True):
@@ -167,7 +167,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO_ROOT) -> int:
             file.write_text(fixed, encoding="utf-8")
             continue
         for f in findings:
-            shown = os.path.relpath(f.file, Path.cwd())
+            shown = f.file.relative_to(Path.cwd(), walk_up=True).as_posix()
             print(
                 f"{shown}:{f.line}: `{f.target}` goes through the symlinked directory `{f.symlink}`, "
                 f"which GitHub's web view does not follow; link `{f.fixed}` instead"

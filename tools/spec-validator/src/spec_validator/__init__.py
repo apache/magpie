@@ -65,7 +65,6 @@ Run from repo root::
 import argparse
 import ast
 import re
-import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -893,34 +892,7 @@ def run_validation(target: Path, repo_root: Path | None = None) -> list[Violatio
         if parse_frontmatter(text) is not None:
             violations.extend(validate_gap_predicates(path, text, root))
     violations.extend(validate_cross_spec_counts(spec_files, root))
-    violations.extend(validate_spec_loop_runner_fixtures(root))
     return violations
-
-
-def validate_spec_loop_runner_fixtures(repo_root: Path) -> list[Violation]:
-    """Run deterministic fixture tests for the spec-loop runner when present."""
-    fixture = repo_root / "tools" / "spec-loop" / "tests" / "test_runner_fixtures.sh"
-    if not fixture.exists():
-        return []
-
-    result = subprocess.run(
-        ["bash", str(fixture)],
-        cwd=repo_root,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode == 0:
-        return []
-
-    output = "\n".join(part for part in (result.stdout.strip(), result.stderr.strip()) if part)
-    return [
-        Violation(
-            fixture.relative_to(repo_root),
-            None,
-            f"spec-loop runner fixture tests failed with exit code {result.returncode}: {output}",
-        )
-    ]
 
 
 # ---------------------------------------------------------------------------

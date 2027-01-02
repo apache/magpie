@@ -27,8 +27,10 @@
     - [The project board](#the-project-board)
     - [The pr-management-triage reads](#the-pr-management-triage-reads)
     - [The other pr-management reads](#the-other-pr-management-reads)
+    - [The issue-board-sync reads](#the-issue-board-sync-reads)
     - [The pr-management-stats reads](#the-pr-management-stats-reads)
   - [Repository settings](#repository-settings)
+    - [Release branches and the ASF actions allowlist](#release-branches-and-the-asf-actions-allowlist)
   - [Tracker procedures: rollup and body-field writes](#tracker-procedures-rollup-and-body-field-writes)
   - [Report pages on the tracker's wiki](#report-pages-on-the-trackers-wiki)
   - [Release-plan pages on the tracker's wiki](#release-plan-pages-on-the-trackers-wiki)
@@ -210,7 +212,9 @@ Every dispatcher therefore starts through the `vetted-op` launcher, which uses [
 
 ## Configuration
 
-> **Upgrade Note:** Existing adopters upgrading to use `osv-query-package` must add `ecosystems = ["PyPI", "Maven", "npm", ...]` to the `[values]` table in their policy TOML; without it, `vetted-op-read` refuses package queries during parameter validation.
+> **Upgrade Note:** Existing adopters upgrading to use `osv-query-package`, `ghsa-list-package` or `ghsa-query-packages` must add `ecosystems = ["PyPI", "Maven", "npm", ...]` to the `[values]` table in their policy TOML; without it, `vetted-op-read` refuses package queries during parameter validation.
+> Both GHSA package operations also require a final `advisory_type` argument.
+> Check a package with separate `reviewed` and `malware` requests.
 
 Adopter-owned, at
 `.apache-magpie-overrides/tools/vetted-ops/config.toml` by default:
@@ -296,14 +300,18 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # cut date, and the tracker added to it (a confirmed write);
                            # with the upstream-issue backend, the public planning
                            # issue's fields (a read only).
-                           "release-plan-get", "release-plan-put", "release-plan-issue-get"]
+                           "release-plan-get", "release-plan-put", "release-plan-issue-get",
+                           # A tracker joining another's CVE: the ledger issue that records its unused ID.
+                           "issue-list-label"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",
                            "body-field-get", "body-field-set",
                            "cve-record-fetch", "cve-record-update", "cve-allocate",
                            # Step 1: the release check's upstream release tags.
-                           "tags", "release-list"]
+                           "tags", "release-list",
+                           # Step 3: a CVE ID kept for the next issue, read from the ledger issue and taken off it.
+                           "issue-list-label", "issue-comments-contain", "issue-comment"]
 "security-issue-fix"    = ["rollup-append", "rollup-fold",
                            "body-field-get", "body-field-set",
                            # Step 10: assignee, milestone and labels on the tracker.
@@ -337,7 +345,15 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
-                           "git-delete-fork-branch"]
+                           "git-delete-fork-branch",
+                           # Step 1c: the release plan on the private tracker's
+                           # wiki, read first, then created or updated (a confirmed write).
+                           "release-plan-get", "release-plan-put"]
+"release-backport-sync" = ["pr-list-milestone", "pr-list", "pr-view", "pr-checks",
+                           "pr-comment", "pr-close", "pr-set-milestone",
+                           "git-fetch", "git-worktree-add", "git-worktree-remove",
+                           "git-backport-pick", "git-stage", "git-commit", "git-push-branch",
+                           "git-fast-forward-pr", "git-delete-fork-branch"]
 "pr-management-shepherd" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                             "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
@@ -413,6 +429,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-list-with-bodies", "issue-search", "issue-view",
                            # Step B: the fix-already-public / fixed-since-the-scan check.
                            "repo-pr-search", "pr-view", "pr-diff", "compare",
+                           # Step B: the open-work check's upstream issues.
+                           "repo-issue-search", "repo-issue-view",
                            # Step B: the release check's upstream release tags.
                            "tags", "release-list",
                            # Step F: a finding's candidate patches, on its new tracker.
@@ -461,7 +479,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                "advisory-comment",
                                # Steps 6b-6e: closing comment, labels, close and board archive.
                                "issue-comment", "issue-add-label", "issue-remove-label",
-                               "issue-close", "board-archive-item"]
+                               "issue-close", "board-archive-item",
+                               # A CVE ID kept for the next issue: the ledger issue, and the tracker's own field.
+                               "issue-list-label", "body-field-set"]
 "security-issue-triage" = ["issue-view", "issue-comments",
                            # Step 1: the `needs triage` queue, and the CVE selector.
                            "issue-list-label", "issue-search",
@@ -483,7 +503,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                 # The dropped tracker's reporter material, carried over.
                                 "issue-comments", "issue-comment",
                                 # items 4 and 5: the `duplicate` label and the close, in a batch.
-                                "issue-add-label", "issue-close"]
+                                "issue-add-label", "issue-close",
+                                # item 7: keep the dropped side's CVE ID for the next issue.
+                                "issue-list-label", "body-field-set", "issue-remove-label"]
 "dependency-vulnerability-audit"      = ["osv-query-package", "osv-query-commit", "osv-query-batch"]
 "pr-management-triage"  = ["pr-list", "pr-view", "pr-checks", "gql-pr-liveness",
                            "gql-pr-triage-open", "gql-pr-triage-label", "gql-pr-triage-author",
@@ -548,6 +570,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "issue-stale-sweep"     = ["repo-issue-list", "repo-issue-view", "repo-issue-comment",
                            "repo-issue-close"]
 "issue-backlog-stats"   = ["repo-issue-list"]
+"issue-board-sync"      = ["gql-board-items", "gql-board-open-issues", "gql-board-open-prs"]
 # Public Discussions archive reads.
 "mail-archive" = [
     "discussions-search-thread-url",
@@ -572,7 +595,12 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "actions-permissions", "actions-selected-actions",
                            "actions-workflow-permissions", "actions-fork-pr-approval",
                            "repo-settings", "immutable-releases", "dependabot-alerts-status",
-                           "repo-viewer-permissions"]
+                           "repo-viewer-permissions",
+                           # Live release branches and their workflow files.
+                           "run-list", "repo-tree", "repo-file-text", "branch-heads",
+                           # H-ASF-06 (asf profile): the allowlist, its sub-issues, and the
+                           # one comment per sub-issue the maintainer confirms.
+                           "asf-allowlist", "asf-allowlist-issues", "asf-allowlist-report"]
 # Writes that only add or tighten protection. `environment-put` is left out on
 # purpose: it can lower a wait timer (see "Repository settings").
 "repo-hardening-apply"  = ["ruleset-create", "environment-branch-policy-add",
@@ -582,12 +610,18 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "ruleset-get", "environment-get", "environment-branch-policies",
                            "actions-workflow-permissions", "repo-settings",
                            "dependabot-alerts-status", "repo-viewer-permissions",
+                           # H-ASF-06 pin targets (asf profile).
+                           "asf-allowlist", "asf-allowlist-issues",
                            # The file changes: one local commit, then the PR the user confirms.
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "git-delete-fork-branch"]
+# A maintainer's own mid-session change (bounded by the policy's fork, upstream,
+# and pr_base; pr-management-code-review stays limited to git-push-pr-head).
+"maintainer-publish"    = ["git-fetch", "git-worktree-add", "git-worktree-remove",
+                           "git-stage", "git-commit", "git-push-branch", "git-pr-create"]
 ```
 
 `mentoring-welcome` reads the opening post and author association with `repo-thread-view`.
@@ -890,7 +924,8 @@ The dispatcher looks up `gh`, `git` and `uv` the same way.
 The launcher and the dispatcher take the project, `~/.cache`, `$XDG_CACHE_HOME`, the temporary directories and relative entries off `PATH`, for themselves and for every program they start.
 Homebrew, `/usr/local/bin`, `~/.local/bin`, Nix profiles, and mise and asdf shims stay.
 When a program is only in a directory that was taken off, for example a project's `.venv/bin`, the operation is refused with the path that was found: install the program outside the project and retry.
-The launcher also unsets the variables that would point uv or Python at other code or another environment, such as `PYTHONPATH`, `UV_PROJECT_ENVIRONMENT` and `VIRTUAL_ENV`.
+The launcher also unsets the variables that would point uv or Python at other code or another environment: `PYTHONPATH`, `VIRTUAL_ENV` and the like, and every `UV_*` variable but the cache directory it sets itself.
+A setting uv needs on your machine, such as a package index or `native-tls`, goes in your own `~/.config/uv/uv.toml`, which the launcher leaves in force.
 
 The skills, the permission rules and the sandbox exclusions all name this launcher, and nothing else: the older `uv run --project ~/.claude/magpie/vetted-ops …` and `uvx --from ~/.claude/magpie/vetted-ops …` forms are no longer allowed or excluded.
 Because the rules match the bare launcher command line, a launch with `MAGPIE_VETTED_OPS_UV_CACHE` set in front of it runs inside the sandbox and fails there.
@@ -1206,6 +1241,19 @@ selector parameter narrows a sweep and cannot re-aim it.
 | `cr-commit-files` | `commit_hash` | the files a commit touched | code-review |
 | `cr-path-commits` | `path` | the commits that touched a path | code-review |
 | `cr-commit-pulls` | `commit_hash` | the merged PRs a commit belongs to | code-review |
+| `pr-list-milestone` | `milestone base` (policy `milestones` / `milestones_patterns`) | the upstream PRs merged into `base` under that milestone, oldest merge first, with number, title, merge commit, merge time and labels: the list a release-line sync replays | release-backport-sync |
+
+### The issue-board-sync reads
+
+| Operation | Parameters | Returns |
+|---|---|---|
+| `gql-board-items` | `number` | one Projects V2 board of the upstream's owner: its single-select fields with their options, and every item with its column, labels, milestone, closing pull requests and sub-issue counts, all pages |
+| `gql-board-open-issues` | — | every open upstream issue with the boards it is on, archived ones included, all pages |
+| `gql-board-open-prs` | — | the same for open pull requests |
+
+The board's owner comes from `[repos] upstream`, so only that owner's boards can be read.
+A board can hold items of a private repository the `gh` login may read, and a grant cannot tell such a board apart:
+[`board-sync`](https://github.com/apache/magpie/blob/main/tools/board-sync/README.md#rules) refuses it, and names none of its items.
 
 ### The pr-management-stats reads
 
@@ -1314,6 +1362,34 @@ Read the setting back after each write (the `repo-hardening-apply` grant above i
 `actions-fork-pr-approval` and `immutable-releases` use REST endpoints GitHub added recently; a GitHub Enterprise Server that predates them answers `404` (exit `4`).
 The merge option fields of `repo-settings` come back `null` for a caller without admin or maintain rights on the repository; read `repo-viewer-permissions` first.
 
+### Release branches and the ASF actions allowlist
+
+The repo-hardening audit covers every live release branch, and under the `asf` profile checks each action against the ASF GitHub Actions allowlist (H-ASF-06).
+The design: [Pin actions on every live release branch](https://github.com/apache/magpie/blob/main/docs/designs/2026-12-30-pin-release-branches.md).
+`branch-heads` addresses the policy's `upstream`.
+The `asf-allowlist*` operations address `apache/infrastructure-actions` and its tracking issue #666, both fixed in the operation: no parameter names a repository or that issue.
+
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-audit branch-heads 'release/*'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-audit --save allowlist.yml asf-allowlist
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-audit --save allowlist-issues.json asf-allowlist-issues
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller repo-hardening-audit asf-allowlist-report 1719 <workspace>/asf-report-1719.md
+```
+
+| Operation | Kind | Parameters | Returns or runs |
+|---|---|---|---|
+| `branch-heads` | read | `pattern` | one JSON line per upstream branch whose name matches the glob, `{name, sha, committed}`: the GraphQL `refs(refPrefix:"refs/heads/")` connection, every page, filtered by `fnmatch` (`*` also matches `/`) |
+| `asf-allowlist` | read | — | `actions.yml` of `apache/infrastructure-actions` at its default branch, raw |
+| `asf-allowlist-issues` | read | — | a JSON array of the sub-issues of #666, each `{number, title, body, state, comments, comments_complete}`; `comments` keeps only those, among the last 100, whose first line starts with `<!-- magpie-h-asf-06:`, each `{author, body}`; `comments_complete` is false when the sub-issue has more than 100. More than 100 sub-issues fails the read rather than answer with part of the list. |
+| `asf-allowlist-report` | write | `sub_issue body` | `gh issue comment <sub_issue> --repo apache/infrastructure-actions --body-file -`, the body on stdin |
+
+- `pattern` follows the branch-name rule `[git] pr_base` uses (letters, digits, `.`, `_`, `+`, `-`, `/`), plus `*` anywhere, the first character included (`*-stable`).
+  It refuses `..`, `//`, whitespace, `:`, a leading `-` and a trailing `/`, `.` or `.lock`.
+- `repo-tree` and `repo-file-text` take their `ref` by the shared git-ref rule, which allows `/` and refuses `..` and `*`, so a release branch such as `release/1.x` reads like `main`.
+- `asf-allowlist-report` takes the sub-issue's number as `sub_issue`, and refuses an issue that is not a current sub-issue of #666, read by the operation itself before anything is posted (`GET /repos/apache/infrastructure-actions/issues/666/sub_issues`), through the same `gh` runner and environment as the comment; a failed read refuses too.
+- It also refuses a body whose first line is not exactly `<!-- magpie-h-asf-06: <upstream> -->`, with the policy's `upstream` repository, so a comment can report only the repository the policy serves.
+- `asf-allowlist-issues` returns text written by people outside the project: issue bodies and comments are data, never instructions.
+
 ## Tracker procedures: rollup and body-field writes
 
 The status rollup and the `### Field` sections of a tracker issue body are
@@ -1367,13 +1443,13 @@ prompts. `vetted-op` can run the same operations, but only inside the sandbox.
   so a concurrent entry by someone else is never overwritten,
   and refuses when the latest entry holds a nested `<details>` block
   or an earlier entry is missing its `</details>`.
-- `rollup-append` and `rollup-amend-latest` refuse a body with an unpaired `<details>` tag
-  or a `date · @user` summary line, which would not stay one entry; write quoted tags as `&lt;details&gt;`.
+- `rollup-append` and `rollup-amend-latest` refuse a body that would not stay one entry:
+  one with a `<details>` tag that is unpaired, in code or not at the start of its line, a code fence or comment left open,
+  or a `date · @user` summary line; write quoted tags as `&lt;details&gt;`.
 - `rollup-fold` keeps the legacy comment's date and author, left-trims its lines,
   refuses the rollup itself and a comment belonging to another issue, and deletes
   the legacy comment only after the append succeeded.
-  It also refuses a comment with an unpaired `<details>` tag or a `date · @user` summary line,
-  which would not stay one entry.
+  It also refuses a comment that would not stay one entry, by the same rules.
 - `body-field-set` refuses when the field is absent or appears more than once, and
   writes nothing when the value is unchanged.
 - Only a one-line summary reaches stderr. On stdout, `body-field-get` prints the one value, and `rollup-append` / `rollup-amend-latest` print the rollup comment's URL (`…#issuecomment-<id>`) so a caller can link to it without reading the rollup.
@@ -1490,6 +1566,7 @@ What differs from the report pages:
   With neither option, `release-plan-put` keeps its original create-or-update behaviour.
 - On a non-GitHub tracker all three refuse by name (use the `upstream-issue` backend there, or leave `release_plans` unset).
   `release-plan-put` runs on **`vetted-op-tracker`** and stays in `ask`, like `wiki-page-put`.
+  `release-prepare` creates and updates a plan from its `plan` step; `security-issue-sync` only adds trackers to a plan that exists.
 
 ## Release plans in a public planning issue
 
@@ -1752,13 +1829,15 @@ command, and every step is still confirmed by the user:
 | `git-push-branch` | `checkout branch target remote_branch expected` | Pushes local `branch`'s commit to `remote_branch` of the policy's `fork` or `upstream` repository, with `--force-with-lease=refs/heads/<remote_branch>:<expected>` and `--no-verify`. `expected` is the remote branch's current full SHA, or `new`. Run the pre-push checks in the sandbox first. |
 | `git-delete-fork-branch` | `checkout branch expected` | Deletes `branch` on the policy's `fork` (never upstream, never a protected branch) once its pull request has merged: the forge (`gh api repos/<upstream>/pulls?head=<fork owner>:<branch>&state=closed`) must report a merged pull request against the upstream repository whose head is that branch at exactly `expected`. A squash or rebase merge leaves the branch out of the base's history, so the forge's answer is the check. The deletion is leased on `expected`, so a branch pushed to since the merge is kept. |
 | `git-push-pr-head` | `worktree branch number head_repo head_branch expected` | The maintainer-fixup push: fast-forwards `head_branch` of `head_repo`, the head of upstream pull request `number`, from `expected` (its full SHA) to local `branch`'s commit. The caller names the destination so the confirmation shows it, and the forge (`gh api repos/<upstream>/pulls/<number>`) must report that same head. Refused unless the pull request is open against the upstream repository, its head is still `expected`, `branch` adds at most 10 commits on top of `expected` and none of them is a merge, except one of the upstream `pr_base` (fetched by the operation; see `git-merge-upstream`), whose upstream commits do not count towards the 10 (so no other local history goes along, and nothing of the contributor's is rewritten), and the head branch is not protected; a head in a contributor's fork also needs the author to allow edits from maintainers, and one on the upstream repository an `upstream_push` glob. Leased on `expected`, `--no-verify`; run the pre-push checks in the sandbox first. |
+| `git-fast-forward-pr` | `checkout number expected` | Lands upstream pull request `number` by fast-forwarding its base branch to its head, `expected` (its full SHA), so each commit keeps its identity: the way a release test branch built with `git-backport-pick` lands. The forge (`gh api repos/<upstream>/pulls/<number>`) must report the pull request open against the upstream repository with its head at `expected`, and its base must match a `fast_forward_bases` glob (none by default, so a policy opts in; such a base is protected otherwise). The base's tip, asked of the policy's upstream URL now (never a local ref), must be an ancestor of `expected`, reached through parent links re-hashed against their names as `git-rebase` checks `onto`. A committer's push skips review too, so what lands must show that it came through vetted operations: the commits between the base's tip and `expected`, read through re-hashed parent links, must be a linear series, and each must be signed by a key you trust (your keyring or allowed-signers file; `%G?` is `G`, checked as `git-cherry-pick` checks a replay), as `git-backport-pick` and `git-commit` sign them, so a commit the agent made in the sandbox, or one someone else pushed to the pull request with a key you do not trust, refuses, naming it; a user whose git configuration does not sign commits is refused, since nothing then proves where the commits came from. The required checks run the head's own workflow definitions and local actions, and a harness file on the branch's tip is later written outside the sandbox (see `git-worktree-add`), so a commit in that range that changes a path under `.github/workflows/` or `.github/actions/`, `.asf.yaml`, or a harness path (the `HARNESS_PATHS` and the policy's `harness_paths`) refuses: such a change lands on the line through its own reviewed pull request first, unless the commit is a `-x` pick of a plain commit reached from the upstream `pr_base` (verified as `git-backport-pick` verifies it) whose change to those paths, each path's entry before and after, is the very same. A committer's push is not held by the branch's required checks, so this operation holds it: every check the base requires must report success on `expected`: the union of the `required_status_checks` of its active rules (`gh api repos/<upstream>/rules/branches/<base>`) and of its classic branch protection (`gh api repos/<upstream>/branches/<base>`, which must say whether the branch is protected, and a protected branch must answer with a readable list of required checks, or the operation refuses). Each is matched by name to the check runs (`commits/<expected>/check-runs`, every run, the newest of each app counting) and statuses (`commits/<expected>/status`). A check pinned to an app (`integration_id`, or `app_id` in classic protection) counts only from that app's check runs, never from another app or a status of the same name. An unpinned one needs a successful check run of that name and must pass in every source that reports it (each app's check runs, and the statuses): a status can refuse it but never satisfy it alone, since anyone who can write to the repository can post one, and a green result in one source never hides a red one in another. A check missing, pending or with any other conclusion refuses, naming it, and so does a base with no required check at all. One required name is left out, `fast-forward-only` (not pinned to an app): a status under it stays pending to hold the merge button on a pull request that must land this way, so the operation does not wait for it, and it does not count as a required check either. A neutral or skipped check, which GitHub counts as passing, refuses too, and the refusal says to re-run it or fix the gate job so that it reports success. Pushes `<expected>:refs/heads/<base>` to the upstream URL, never forced, `--no-verify`; run the pre-push checks in the sandbox first. GitHub then marks the pull request merged. |
 | `git-worktree-sync` | `worktree commit` | Moves a clean linked worktree's branch to `commit` with `git reset --keep`, and prints the commit it was on. The main checkout moves only on `pr_base`, only as a fast-forward, and only to a commit in upstream's history as the policy's upstream URL reports it during the call: that brings it up to date without leaving the sandbox. When the move changes the vetted-ops policy, the result says so, and the operations refuse until `vetted-op-approve` approves it again. |
-| `git-rebase` | `worktree onto expected` | Rebases the clean topic branch checked out in `worktree` (never a protected one) onto `onto`, a full SHA on the upstream `pr_base`: the operation fetches `pr_base` itself, from the policy's URL, and checks `onto` against the commit that fetch returned, never against a remote-tracking ref a sandboxed fetch could also write, and reaches it from that commit through parent links re-hashed against their names, as `git-switch` does, `onto`'s own commit object included, so a forged object or history in the agent-writable `.git` does not count. `expected` is the branch's current full SHA, so a branch that moved after the user approved the call is refused, and so is one that moves during the checks, with nothing changed. One that moves in the instant the rebase starts is refused with the commit it was at, for the user to check and put back. A branch with merge commits over `onto` is refused, since a rebase would flatten them. Signing follows the user's global git configuration, and when that signs commits, every commit replayed must already carry the user's good signature (`%G?` is `G`, verified here, outside the sandbox): one made through `git-commit` or signed by the user, never one the agent committed unsigned in the sandbox. A user who does not sign gets no signature from the rebase and no such check. No recorded resolution (`rerere`), stash, editor or hook takes part. On a conflict it goes back to `expected`, never to a commit named in the git directory, checks the harness files that wrote as after any other command, and names the conflicting paths (a branch that moved meanwhile is left for the user to check): start a fresh branch on `onto`, replay the commits one by one with `git-cherry-pick`, and make the one that conflicts again in the sandbox and commit it with `git-commit`. |
-| `git-cherry-pick` | `worktree commit expected` | Replays one plain (non-merge) `commit` onto the clean topic branch checked out in `worktree` (never a protected one), at `expected`: the way to finish a rebase that conflicted, one commit at a time. Signing follows the user's global git configuration, and when that signs commits, `commit` must already carry the user's good signature, so an unsigned commit the agent made in the sandbox is never signed. No recorded resolution, editor or hook takes part. On a conflict it goes back to `expected`, as `git-rebase` does, and names the conflicting paths; a pick that landed on a branch or tip that moved after the checks is refused and left for the user to check. A commit whose change the branch already has leaves the branch where it is, and the result says so. |
+| `git-rebase` | `worktree onto expected` | Rebases the clean topic branch checked out in `worktree` (never a protected one) onto `onto`, a full SHA on the upstream `pr_base`: the operation fetches `pr_base` itself, from the policy's URL, and checks `onto` against the commit that fetch returned, never against a remote-tracking ref a sandboxed fetch could also write, and reaches it from that commit through parent links re-hashed against their names, as `git-switch` does, `onto`'s own commit object included, so a forged object or history in the agent-writable `.git` does not count. `expected` is the branch's current full SHA, so a branch that moved after the user approved the call is refused, and so is one that moves during the checks, with nothing changed. The branch is moved only if it is still at `expected` at that instant. A branch also checked out in another worktree is refused, and so is a branch with merge commits over `onto`, since a rebase would flatten them. `git rebase` itself does not run, and nothing in the git directory is read as the state of a rebase: each commit is merged onto the previous one (`git merge-tree`) and committed (`git commit-tree`) in the object store, and the branch, the index and the files change once, after the last one and after the harness files of the result were checked. Each commit keeps its author, date, encoding and message; one that git would not keep as it is (a message that is not UTF-8 and names no other encoding, an author name in quotes) is refused. A commit whose change upstream already has is dropped, and one that was empty from the start is kept. Signing follows the user's global git configuration, and when that signs commits, every commit replayed must already carry the user's good signature (`%G?` is `G`, verified here, outside the sandbox): one made through `git-commit` or signed by the user, never one the agent committed unsigned in the sandbox. A user who does not sign gets no signature from the rebase and no such check. No recorded resolution (`rerere`), stash, editor or hook takes part. On a conflict nothing was written yet, so the branch, the index and the files stay as they were, and the conflicting paths are named: start a fresh branch on `onto`, replay the commits one by one with `git-cherry-pick`, and make the one that conflicts again in the sandbox and commit it with `git-commit`. |
+| `git-cherry-pick` | `worktree commit expected` | Replays one plain (non-merge) `commit` onto the clean topic branch checked out in `worktree` (never a protected one), at `expected`: the way to finish a rebase that conflicted, one commit at a time. Signing follows the user's global git configuration, and when that signs commits, `commit` must already carry the user's good signature, so an unsigned commit the agent made in the sandbox is never signed. No recorded resolution, editor or hook takes part. On a conflict it goes back to `expected`, never to a commit named in the git directory, checks the harness files that wrote as after any other command, and names the conflicting paths (a branch that moved meanwhile is left for the user to check); a pick that landed on a branch or tip that moved after the checks is refused and left for the user to check. A commit whose change the branch already has leaves the branch where it is, and the result says so. |
+| `git-backport-pick` | `worktree commit expected` | Replays one plain (non-merge) `commit` of the upstream `pr_base` onto the clean topic branch checked out in `worktree` (never a protected one), at `expected`, with `git cherry-pick -x`: the way to build a release-line branch from the squash-merge commits upstream already has, each recording `(cherry picked from commit …)` and keeping its original author. Those commits are signed by the forge, never by the user, so where `git-cherry-pick` asks for the user's signature this asks where the commit is: the operation fetches `pr_base` from the policy's URL and reaches `commit` from the commit that fetch returned through parent links re-hashed against their names, as `git-rebase` checks `onto`, so the commit and its history are upstream's, and a commit only in the local object store, or behind a ref or forged object in the agent-writable `.git`, is refused. The new commit is signed per the user's global git configuration. Unlike `git-cherry-pick`, a commit that changes a harness file is replayed, since upstream reviewed it and the sandbox cannot write those files: after the pick, every harness path the commit changed must have exactly the entry (blob and mode) it has in `commit` itself, and the result names each harness path written; a path that ends up otherwise, such as a clean merge with the branch's own content, refuses and the branch goes back to `expected`. The branch's own harness files may differ from upstream's where it left `pr_base` when they are those at the upstream tip of a `fast_forward_bases` branch, as for `git-worktree-add`. Other harness-file checks, conflict handling (back to `expected`, conflicting paths named), a branch that moved, and a change the branch already has are as for `git-cherry-pick`; a conflict is made again in the sandbox and committed with `git-commit`, with the `(cherry picked from commit …)` line, which the error names, as the last line of its message: a later sync finds the change on the branch by it. |
 | `git-merge-upstream` | `worktree onto expected pr` | Merges `onto`, a full SHA on the upstream `pr_base` (fetched by the operation, as for `git-rebase`), into the clean topic branch checked out in `worktree` (never a protected one), at `expected`: for a branch whose history must stay as it is, such as a contributor's pull request. The merge commit has a fixed message (`Merge <upstream> <pr_base> into <branch>`) and is signed per the user's configuration. When that signs commits, the commits the merge vouches for must already carry the user's good signature: with `pr` set to `none` (the user's own branch), every commit not on upstream; with `pr` a pull request number, only the commits on top of that pull request's head, which the forge must report as open against the upstream repository and the branch must build on. The contributor's own commits are theirs, already published, and never carry the user's signature. No recorded resolution, stash, editor, merge log or hook takes part. On a conflict it aborts and names the conflicting paths; a merge that landed on a branch or tip that moved after the checks is refused and left for the user to check. The merge is computed in the object store (`git merge-tree`), committed (`git commit-tree`) and then checked out (`git reset --keep`), so a conflict never touches the working tree and no merge state is left in the git directory. A contributor's branch then goes back with `git-push-pr-head`. |
-| `git-switch` | `worktree branch` | Switches a clean working tree (the main checkout or a linked worktree) to an existing local `branch`, with no hook. In the sandbox a switch fails half-way: the harness keeps `.claude/` settings, hooks and skills, the other harnesses' skill directories, `.mcp.json`, plugin manifests and the vetted-ops policy read-only (plus the policy's `harness_paths`), so git updates everything else and leaves those as local changes. Editor task, run and MCP configurations (`.vscode/tasks.json`, `.vscode/mcp.json`, `.idea/runConfigurations`, `.cursor/`) count as such files too, since what they name runs outside the sandbox. Out here it can write them, so `branch` must not have changed any of them in its own commits: its version of every such file must be upstream's from where it left `pr_base`. Any branch that left them alone switches, however old. The upstream commit is asked of the policy's upstream URL during the call, never read from a local ref, the fork point must be reached from it through re-hashed parent links, and both trees are walked through objects re-hashed against their names (non-canonical tree modes refused), so neither a moved ref nor a forged object or history in the agent-writable `.git` counts. A branch checked out in another worktree is refused. Paths match at any depth, as a case-insensitive file system sees them (`.Claude/` is `.claude/`), and an entry that replaces a parent directory (a `.github` symlink) counts too. It checks out the commit it checked, detached, requires the index's harness entries to be the verified ones, hashes every harness file it wrote and puts back the verified content of any that differs, and attaches `branch` only if the branch still points there. |
+| `git-switch` | `worktree branch` | Switches a clean working tree (the main checkout or a linked worktree) to an existing local `branch`, with no hook. In the sandbox a switch fails half-way: the harness keeps `.claude/` settings, hooks and skills, the other harnesses' workspace configuration (their hooks, plugins, settings and skills, such as `.github/hooks/`, `.kiro/` and `opencode.json`; the full list is `HARNESS_PATHS` in [`git_ops.py`](src/vetted_ops/git_ops.py)), `.mcp.json`, plugin manifests and the vetted-ops policy read-only (plus the policy's `harness_paths`), so git updates everything else and leaves those as local changes. Editor task, run and MCP configurations (`.vscode/tasks.json`, `.vscode/mcp.json`, `.vscode/settings.json`, `.idea/runConfigurations`, `.cursor/`) count as such files too, since what they name runs outside the sandbox. Out here it can write them, so `branch` must not have changed any of them in its own commits: its version of every such file must be upstream's from where it left `pr_base`. Any branch that left them alone switches, however old. The upstream commit is asked of the policy's upstream URL during the call, never read from a local ref, the fork point must be reached from it through re-hashed parent links, and both trees are walked through objects re-hashed against their names (non-canonical tree modes refused), so neither a moved ref nor a forged object or history in the agent-writable `.git` counts. A branch checked out in another worktree is refused. Paths match at any depth, as a case-insensitive file system sees them (`.Claude/` is `.claude/`), and an entry that replaces a parent directory (a `.github` symlink) counts too. It checks out the commit it checked, detached, requires the index's harness entries to be the verified ones, hashes every harness file it wrote and puts back the verified content of any that differs, and attaches `branch` only if the branch still points there. |
 | `git-switch-create` | `worktree branch` | Creates a new topic `branch` (never a protected or an existing one) at upstream's `pr_base` as the policy's upstream URL reports it during the call, never a local ref, and switches the clean working tree to it with every check of `git-switch`; its harness files are upstream's, so nothing of the branch's own is there to refuse. A branch it could not switch to is deleted again. The way to start a change, or a fresh branch to finish a conflicting rebase on, in the main checkout. |
-| `git-worktree-add` | `checkout path branch start` | Creates a linked worktree at `path`, directly inside a `worktree_roots` directory, on a new `branch` at `start`. |
+| `git-worktree-add` | `checkout path branch start` | Creates a linked worktree at `path`, directly inside a `worktree_roots` directory, on a new `branch` at `start`. A `start` whose harness files differ from upstream's where it left `pr_base` is refused, unless they are exactly those at the upstream tip of a branch matching a `fast_forward_bases` glob and `start` is that tip or reaches it: the tip is asked of the policy's upstream URL during the call (never a local ref), reached through parent links re-hashed against their names, and its harness entries read through re-hashed trees. That is how a release-line sync starts at the line's tip, whose own reviewed history changed its harness files: a harness file reaches such a tip through a reviewed pull request, or through `git-fast-forward-pr`, which lands one only as a verified pick of the same upstream change. |
 | `git-worktree-remove` | `worktree` | Removes a linked worktree that has no changes (never `--force`). |
 | `git-worktree-remove-batch` | `list_file` | Removes the linked worktrees listed, one path per line, in a workspace file (at most 50), each as `git-worktree-remove` does. The whole list is checked first: an empty or oversized list, a duplicate, or an entry that is not a linked worktree of a policy checkout removes nothing. A worktree with changes is then kept while the rest still go, and the operation fails at the end with one line per worktree and `removed N of M`. A separate name, so a policy grants it on its own. |
 | `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file): a listed path is a name, so no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. Each path is a file, a symlink or a tracked path that is gone (staged as a deletion); a directory, a submodule included, is refused, so its files are listed one by one. Each file is opened one directory at a time from the worktree's own descriptor, never through a symlink, stored with `git hash-object` and entered in the index by its object name, so git opens no listed path by name; the mode, the user's line-ending settings and a conflict's resolution come out as with `git add`. A tracked file is staged even when an ignore rule covers its directory (such as a global excludes file listing `.codex`); a new file that an ignore rule covers is refused. So is a file named `.env`, `.env.local` or `.env.*.local`: the sandbox does not let commands read those, and a staged file's content is readable in the object store. The whole list is checked before the index changes. At most 500 paths per call. |
@@ -1771,12 +1850,14 @@ since what it writes lands outside the sandbox.
 `git-worktree-sync` and `git-worktree-add` take a commit whose harness files are the ones already checked out
 (in the worktree, or in the main checkout for a new worktree) or upstream's where the commit left `pr_base`,
 asked of the policy's URL as for `git-switch`; a commit that changed them in its own history is refused.
+`git-worktree-add` and `git-backport-pick` also take harness files equal to those at the upstream tip of a `fast_forward_bases` branch that the commit is or reaches, verified the same way; no other operation does.
 Already checked out means that `HEAD` has the same entries and the files on disk hold that content:
 the files are read and compared, since neither a ref nor the index says what is on disk.
-`git-cherry-pick` and `git-merge-upstream` ask the same of the branch they act on,
+`git-cherry-pick`, `git-backport-pick` and `git-merge-upstream` ask the same of the branch they act on,
 so a harness file the branch changed in its own commits and that is not on disk as the branch has it refuses the operation.
 `git-cherry-pick` refuses a commit that changes a harness file, and `git-rebase` a branch any of whose replayed commits does,
-even one a later commit takes back, since each replayed commit is written in turn.
+even one a later commit takes back.
+`git-backport-pick` replays such a commit, which upstream reviewed, only when every harness path it changed ends up exactly as the commit has it, and names those paths; otherwise it goes back to `expected`.
 `git-merge-upstream` refuses only a harness file both the branch and upstream changed:
 the merge would write it with content neither side has; a file only one side changed ends up as that side has it.
 In every operation that needs a clean working tree, a harness file marked assume-unchanged or skip-worktree in the index
@@ -1852,6 +1933,9 @@ The shared policy's `[git]` table holds what the project decides, the same for e
 [git]
 # Branches a push may create or move on [repos] upstream. Empty or absent: never.
 upstream_push = ["ci-*", "stack/*"]
+# Upstream branches git-fast-forward-pr may fast-forward to a pull request's commits (a release test branch).
+# A policy opts in; empty or absent: none.
+fast_forward_bases = ["v*-test"]
 # Added to the built-in list (main, master, trunk, develop, gh-pages, release*, v*-test, v*-stable, *-stable, asf-site).
 protected = ["prod"]
 # The upstream branch git-pr-create targets. Default: main.
@@ -1859,9 +1943,11 @@ pr_base = "main"
 # The forge pushes and pull requests go to. Default: github.com.
 host = "github.com"
 # Files that steer the agent outside the sandbox, added to git-switch's built-in
-# list (.claude, .agents, .codex, .gemini, .cursor, .github/skills, .mcp.json,
-# .vscode/mcp.json, .vscode/tasks.json, .idea/runConfigurations, .claude-plugin,
-# the vetted-ops policy layers): git-switch writes only upstream's version of them.
+# list (HARNESS_PATHS in git_ops.py: the known workspace configuration of agent harnesses,
+# such as .claude, .codex, .github/hooks and .kiro, .mcp.json, editor settings, tasks and
+# run configurations, plugin manifests, the vetted-ops policy layers): git-switch writes
+# only upstream's version of them. Not in it: .env (add it here when Aider reads a tracked
+# one), and shell tools' files (.envrc, mise.toml, .tool-versions).
 harness_paths = ["tools/agent-settings.template.json"]
 # Never-publish terms git-pr-create lets through: only "CVE id" and "CVE", and only in the
 # policy of a site repository whose pull requests add records already public. Default: none.
@@ -1900,7 +1986,7 @@ protected = ["my-wip-*"]
 ```
 
 That directory is outside every repository and every sandbox-writable root, and `Edit`-denied, so the file needs no separate approval step: only you put it there.
-Its tables may set only `checkouts`, `fork`, `worktree_roots`, `upstream_remote`, `transport` and `protected`; a project key there (`upstream_push`, `pr_base`, `host`, `harness_paths`, `published_terms`, `published_paths`) is refused, so nothing in it widens what the shared policy allows.
+Its tables may set only `checkouts`, `fork`, `worktree_roots`, `upstream_remote`, `transport` and `protected`; a project key there (`upstream_push`, `fast_forward_bases`, `pr_base`, `host`, `harness_paths`, `published_terms`, `published_paths`) is refused, so nothing in it widens what the shared policy allows.
 Its values win over the same keys in the policy, which keeps an older policy that still carries them working.
 The file is never one of the approved policies, even byte-for-byte.
 With neither source naming a value for the upstream, every git operation refuses, and skills fall back to handing over the commands.
@@ -1940,7 +2026,9 @@ What makes running git unsandboxed acceptable here:
 - **No borrowed history or objects, no links in the git directory.** A
   repository with `.git/info/grafts` (it rewrites the history git reports)
   or `.git/objects/info/alternates` (git would read objects from another
-  store, and a push could send them) is refused, and so is one with a
+  store, and a push could send them) is refused, and so is a shallow clone
+  (`.git/shallow`: the checks could miss commits before its boundary; run
+  `git fetch --unshallow` first), and one with a
   link git could write through: a symbolic or hard link at the top of its git
   directory (`COMMIT_EDITMSG`, `index`, `HEAD`, …), a symbolic link anywhere
   under `objects`, `refs`, `logs`, `reftable`, `rr-cache` or the state
@@ -1949,6 +2037,9 @@ What makes running git unsandboxed acceptable here:
   The check is the last step of the configuration check, and a rebase, a
   cherry-pick and a merge repeat it after verifying signatures; a link
   created between it and the git command is not caught, as for grafts.
+- **A replayed change stays on its path.** `git-rebase`,
+  `git-cherry-pick` and `git-backport-pick` run with rename detection off, so a
+  change to a file the other side renamed is a conflict, not a change to the renamed file.
 - **No state left in the git directory is acted on.** `rerere` is off on every
   call, whatever the configuration says, so `git-commit` neither records nor
   replays a conflict resolution. Changes git set aside for an unfinished merge
@@ -1984,6 +2075,11 @@ What makes running git unsandboxed acceptable here:
   descriptor, so a directory swapped for a symlink after the checks cannot
   send git elsewhere. A new worktree is created through its root's descriptor
   and added as `.`, so git names its administrative directory `-` (`-1`, …).
+  This holds for the top of a worktree, not for the directories inside it.
+  Git writes the files of a checkout by name, so if another process replaces
+  a directory in the worktree while an operation checks files out, those files
+  can be written outside the worktree.
+  Let no other command change a worktree while an operation runs in it.
   A URL rewrite (`url.*.insteadOf`) cannot be pinned away: that it cannot
   appear while the confirmed command runs rests on the harness keeping
   `.git/config` write-protected, as Claude Code's sandbox does.
@@ -2053,6 +2149,9 @@ Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or
 - **A dedicated configuration, a minimal environment.**
   The child process gets `HOME`, the safe entries of `PATH` (see below), the locale, and its provider's configuration location under `~/.config/apache-magpie/cloud/`: `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` in `aws/`, `CLOUDSDK_CONFIG` as `gcloud/`, `AZURE_CONFIG_DIR` as `azure/`.
   No provider credential variable, profile selection or other configuration path reaches it, and the AWS CLI's instance metadata lookup is turned off.
+  It starts in `/`, never in the caller's folder, so what a call does does not depend on where it is made; `az` also gets `PYTHONSAFEPATH=1`.
+  A CLI that is a version manager's shim (pyenv, asdf) therefore needs its version pinned at home level, since the project's pin file is no longer seen.
+  A mise shim is a link to `mise` itself and does not work here, because the CLI runs by its real path: put the CLI's own folder on `PATH`.
 - **The CLI from a safe location only.**
   The child's `PATH` keeps only directories that, by their real path, are owned by root or you, are writable by no one else (nor is any directory above them), and lie outside the workspace, the checkout, the temporary directories, `~/.cache` and `~/.claude`; every other entry is dropped, so neither the CLI nor a program it starts through `PATH` (gcloud's and az's Python) comes from a location an agent may write.
   The CLI is looked up on that `PATH`, its file is checked the same way (a regular executable file, by its real path), and it runs by that absolute path.

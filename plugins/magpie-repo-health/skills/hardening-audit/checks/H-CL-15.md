@@ -37,14 +37,31 @@ The change is made in the cloud account by its administrator, from infrastructur
 - **External** Read the log destinations and the CI identities' permissions through the audit's cloud reads, which describe, list and get only.
   AWS: the Object Lock configuration and versioning of each trail's bucket, which must be in compliance mode with a default retention (governance mode does not count, since a permitted identity can bypass it).
   No CI identity may hold `s3:Delete*`, `s3:PutBucket*` or `s3:PutLifecycleConfiguration` on the bucket, or `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail`, `cloudtrail:UpdateTrail` or `cloudtrail:PutEventSelectors` on the trail.
+  A CI role that may change its own policies (`iam:PutRolePolicy` or `iam:AttachRolePolicy` on itself, `iam:CreatePolicyVersion` on a policy attached to it) can grant itself those, which is a GAP; under a condition, a permissions boundary or an explicit deny of the log changes it is UNKNOWN.
+  A CI role that may change other roles, policies, users or groups, or use `sts:AssumeRole` or `iam:PassRole` on a wildcard or on a role of another account, is UNKNOWN.
+  A named role of the same account that CI may assume or pass is judged by its own policies.
+  A role whose trust policy names the CI role or everybody needs no grant to CI: when it can change the logging it is a GAP, or UNKNOWN when a condition or a permissions boundary may stop it.
   The audit also reads the policy of each trail's log bucket, not of any publishing bucket: a statement that allows a CI identity `s3:DeleteObject`, `s3:PutBucketPolicy` or `s3:PutLifecycleConfiguration` is a GAP, a bucket with no policy adds no extra grant, and a policy the audit cannot read or parse is UNKNOWN.
   Google Cloud: the project's sinks and log buckets, for a sink that routes every Data Access log to a bucket with a locked retention.
   No CI identity may hold `logging.sinks.*`, `logging.buckets.*` or `logging.exclusions.*` write permissions, or `resourcemanager.projects.setIamPolicy`, which can switch the Data Access logs off.
+  That counts what CI holds through a role granted to the identity pool itself, to all service accounts of the project, or to another service account CI can act as, one after another.
+  `roles/iam.serviceAccountUser` or a custom role on another service account may let CI act as it, so the measure is UNKNOWN when that account can change the logging.
+  A disabled account counts when CI can enable it.
+  An account with a role the audit does not know is UNKNOWN, and the evidence names the account, the role and the permissions to look for in it.
   Azure: the immutability of each log store, version-level on the account under a locked default policy or a locked time-based policy on each log container, either with protected append writes allowed.
   No CI identity may change the diagnostic settings, the immutability policy, the storage account or role assignments.
+  A role that lets CI act as another managed identity, such as Managed Identity Contributor, is UNKNOWN.
 
 That no CI identity can change the logging counts only for the identities the audit looked at.
+Other ways to act as a more powerful identity are not judged, so check them by hand:
+
+- changing the code of a function or service that runs as one;
+- AWS: `iam:UpdateSAMLProvider`, which changes who can sign in to the roles that trust the provider;
+- Google Cloud: a service account of another project that CI can act as;
+- Azure: Contributor or Owner on a resource group that holds a managed identity, because no read lists the identities of a group.
+
 When it finds no CI identity, or does not find one that `identities` or `iam_users` in `repo-health-config.md` names, the measure is UNKNOWN: CI may sign in with a long-lived credential instead.
+An identity of another account or project is left to that one's own run only when the configuration lists it under `accounts` or `projects`; otherwise it is UNKNOWN.
 It is also UNKNOWN when CI signs in with the access key of an AWS IAM user, whose policies the audit cannot read, or holds a role whose permissions the audit does not know, such as a custom role or a Google Cloud role outside the audit's list.
 
 The audit reads only the log stores the vetted-ops cloud policy lists: on AWS the trail's bucket under `buckets` in the `[cloud.aws]` section, on Azure the log storage account under `storage_accounts` in the `[cloud.azure]` section.

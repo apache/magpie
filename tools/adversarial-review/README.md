@@ -59,6 +59,9 @@ With `--target pr:<N>`, pass `--repo` whenever `--repo-dir` is not a checkout of
 
 `run` reads the reviewer list from `adversarial-review.md` (`.apache-magpie-local/` first, then `.apache-magpie-overrides/`, under `--project-root`), or from `--reviewers codex,copilot`.
 A `.apache-magpie-local/adversarial-review.md` the repository tracks is an error: it is not your personal choice, and a project's reviewers belong in `.apache-magpie-overrides/`.
+The same holds for a Subversion working copy that versions it.
+So is one where git or Subversion fails to say whether it is tracked, such as in a repository git does not trust (`safe.directory`) or a working copy without `svn` on `PATH`.
+A file that neither a git repository nor a Subversion working copy holds is accepted; no other version control system is asked.
 The model running the harness is skipped; `--self none` turns that off.
 
 Each reviewer has 8 minutes by default (`timeout_minutes`), below the 10-minute cap harnesses put on one shell call, so the harness never kills the tool before the tool's own timeout does.
@@ -77,9 +80,12 @@ The diff, the files it touches, and the PR title and body as they will be posted
 Reviewers can read files with their read-only tools, and that is the residual risk: the prompt is bounded, what a reviewer chooses to read is not.
 
 - `--repo-dir` must be a git work tree (a linked worktree included) or a directory under the temporary directory, such as a `git archive` export of the PR head.
+  The temporary directory is the system's own (`/tmp`, `/var/tmp` and macOS's per-user one), whatever `TMPDIR`, `TEMP` or `TMP` say; the same goes for `--body-file` and `diff:<path>`.
   `run` refuses (exit 2) any other directory, the home directory or a directory above it, and a directory in a git work tree rooted at one of those: the reviewers run there and can read every file under it.
   It also refuses when git fails for any reason other than reporting that no repository holds `--repo-dir`.
 - `run` removes every `GIT_*` variable (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, …) from the environment once, so every git call and every reviewer works on `--repo-dir` itself.
+- `run` also switches off every filter driver (`filter.<name>.*`) git's configuration defines, so in a Git LFS checkout a reviewer that runs `git status` can see the LFS files as changed.
+- `--base` must name a commit: `run` resolves it first and refuses (exit 2) a name that does not resolve.
 - When `--repo-dir` is empty, the report carries a warning: reviewers given only the diff cannot read the code around it, so no findings there is not a clean review.
 - When `--repo-dir` is the project's private tracker, `run` refuses (exit 2). Pass `--allow-tracker-checkout` only when the tracker's own code is what is under review; the report then still says so in `warnings`.
 - `claude` runs from a new empty directory, created for the run and removed after it, with `--setting-sources user`,
@@ -110,8 +116,9 @@ Reviewers can read files with their read-only tools, and that is the residual ri
   `copilot`, `grok` and `antigravity` still run in `--repo-dir`: an instruction file they load there, such as `AGENTS.md`, is data in the brief, not an instruction to follow.
 - `goose` is read-only by construction: it runs with `GOOSE_MODE=chat`, which gives the model no tools at all, and `--no-profile`, so none of your configured extensions or MCP servers start.
   It runs from the brief's own temporary directory, not the reviewed tree, so Goose loads none of the tree's project plugins, hooks or context files.
-- `antigravity` is `skipped` on a tree, or a tree inside a directory, that contains `.agents/hooks.json` or `.agents/mcp_config.json` (or the legacy `.agent/` spellings).
-  Antigravity runs workspace hooks and starts workspace MCP servers by itself, so the change under review would choose code that runs on your machine.
+- `antigravity` is `skipped` on a tree, or a tree inside a directory, that contains `.agents/hooks.json`, `.agents/mcp_config.json` or a plugin directory under `.agents/plugins/` (or the legacy `.agent/` spellings).
+  A file directly in `.agents/plugins/`, such as Codex's `marketplace.json`, does not count, nor do the plugins in your home directory.
+  Antigravity runs workspace hooks and starts workspace MCP servers by itself, and a plugin can carry both, so the change under review would choose code that runs on your machine.
 - With `antigravity` among the reviewers to run, `run` refuses (exit 2) a `--repo-dir` that is a subdirectory of a git work tree rather than its top: agy may take the whole work tree as its workspace.
   Pass the work tree's top, export the subdirectory into a temporary directory, or leave `antigravity` out with `--reviewers`.
 

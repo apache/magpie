@@ -21,7 +21,7 @@ when_to_use: |
   (default), `prep`, `post`, `automated-signing`.
 argument-hint: "[prep | post] <version> [--review-archive] | automated-signing"
 capability: capability:resolve
-surface_hash: sha256:9380580d6421d8b4
+surface_hash: sha256:dcc3ab6d5c6092bd
 license: Apache-2.0
 ---
 
@@ -216,7 +216,7 @@ Before running its default behaviour, this skill consults
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/release-prepare.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
+See [Project rules](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -242,6 +242,7 @@ Config files, upstream access, the planning-issue labels each sub-command needs,
 | `--release-branch <branch>` | Override the base branch for the prep or post PR |
 | `--previous-tag <tag>` | Override the previous release tag for the merged-PR query |
 | `--skip-empty-check` | Allow Step 1 with an empty merged-PR set; reason logged on planning issue |
+| `--cut-date <YYYY-MM-DD>` | Step 1 with a release-plan store: the release's cut date; asked when missing, never guessed |
 | `--review-archive` | Force the full Step 2e source-archive review even when `export_ignore_reviewed` is already set |
 
 ---
@@ -272,7 +273,7 @@ Then check what the tool cannot see:
    the verdict below decides it from the train patterns (`2.x`) and versions those lines name.
 2. **For Step 2 (`prep`):** Planning issue found and labelled `release-planning`.
    Either `--planning-issue <url>` was passed or the skill finds a `release-planning` issue on `<upstream>` matching `<version>` in its title.
-   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
+   An issue found by its title counts only when a committer opened it, decided by the [committer check](../../planning-issue-authors.md); otherwise show it to the RM and ask for `--planning-issue`.
 3. **For Step 14 (`post`):** Planning issue found and labelled `announced`.
 4. **`<upstream>` access.** `gh pr list --repo <upstream>` succeeds.
 5. **Drift check** — the generated pre-flight block reports snapshot drift.
@@ -344,6 +345,7 @@ The AI-driven part ends with a hand-back artefact containing:
 
 - **Planning issue** — URL if created, or the proposed body for RM to file manually.
 - **Merged-PR set** — count and list; the RM validates scope before proceeding to Step 2.
+- **Release plan** — with the `github-wiki` store only: the plan page URL when written, "unchanged", or the skip note ([`plan.md` § 1c](plan.md)).
 - **Next steps** — `release-prepare prep <version>` (Step 2), then `release-keys-sync` (Step 3).
 
 **For Step 2 (`prep`):**

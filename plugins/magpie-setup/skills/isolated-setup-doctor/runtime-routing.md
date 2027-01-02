@@ -54,3 +54,9 @@ When the selected runtime is Freehand, follow [docs/adapters/harnesses/freehand.
 Distinguish guard denials (an `agent-guard[...]` reason), a hook that failed closed because `magpie-python` is missing or the engine is not [staged for Freehand](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot), denials from the adopter-supplied container or VM, and provider or credential (`~/.freehand/auth.json`) problems.
 Do not infer sandboxing from the `pre_bash` hook alone: Magpie adds no OS-level sandbox or `freehand-iso` wrapper for Freehand, and Freehand has no built-in sandbox or approval prompt, so external isolation is mandatory.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.
+
+When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md), then diagnose the actual tool result in the active OpenHands session.
+Distinguish missing skills, denials from OpenHands' own confirmation policy, denials from the adopter-supplied container, and provider or credential problems.
+When skills are missing, check whether they were expected from `.agents/skills/`: OpenHands skips every Magpie skill there because the directory name differs from the skill's `name`, so the fix is to load the [family plugins](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#family-plugins-load).
+Do not attribute a denial to Magpie's action guard, which never fires in OpenHands, and do not infer sandboxing from a local backend, which has none.
+Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.

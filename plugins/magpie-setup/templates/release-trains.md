@@ -87,5 +87,6 @@ TODO: explicit defaults for the generic skills:
 
 - Default milestone for a new patch-train security issue.
 - Which backport labels the fix skill should apply by default.
+  The milestone marks a change for a line and the backport sync brings it over; a backport label is only for what cannot wait.
 - Legacy / do-not-use milestones (branches that have been retired).
 - Any other sync-surfaced blockers specific to this project.

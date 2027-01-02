@@ -111,6 +111,38 @@ _LIFETIME_CONSTRAINT = "constraints/iam.allowServiceAccountCredentialLifetimeExt
 _IMPERSONATION_ROLES = frozenset(
     {"roles/iam.workloadIdentityUser", "roles/iam.serviceAccountTokenCreator", "roles/owner"}
 )
+#: Predefined roles that let their holder act as a service account at once: a token, a key,
+#: or the account's own IAM policy.
+_ACT_AS_ROLES = _IMPERSONATION_ROLES | frozenset(
+    {"roles/iam.serviceAccountAdmin", "roles/iam.serviceAccountKeyAdmin", "roles/iam.securityAdmin"}
+)
+#: Predefined roles that hold ``iam.serviceAccounts.enable``, or (securityAdmin) can grant it:
+#: https://docs.cloud.google.com/iam/docs/roles-permissions/iam
+_ENABLE_ROLES = frozenset(
+    {
+        "roles/admin",
+        "roles/earthengine.appsPublisher",
+        "roles/editor",
+        "roles/iam.admin",
+        "roles/iam.devOps",
+        "roles/iam.editor",
+        "roles/iam.securityAdmin",
+        "roles/iam.serviceAccountAdmin",
+        "roles/owner",
+        "roles/writer",
+    }
+)
+#: Predefined roles on a service account that cannot enable it; with the harmless roles, the only
+#: ones ignored on a disabled account.
+_NOT_ENABLING_ROLES = frozenset(
+    {
+        "roles/iam.serviceAccountKeyAdmin",
+        "roles/iam.serviceAccountOpenIdTokenCreator",
+        "roles/iam.serviceAccountTokenCreator",
+        "roles/iam.serviceAccountUser",
+        "roles/iam.workloadIdentityUser",
+    }
+)
 #: Basic roles, which grant writes across nearly every service.
 _BASIC_WRITE_ROLES = frozenset({"roles/owner", "roles/editor"})
 #: Predefined roles holding ``storage.objects.delete``, which removes noncurrent versions.
@@ -135,6 +167,14 @@ _POOL_MEMBER = re.compile(
     r"(?P<kind>principal|principalSet)://iam\.googleapis\.com/projects/(?P<number>[^/]+)"
     r"/locations/global/workloadIdentityPools/(?P<pool>[^/]+)/(?P<rest>.+)"
 )
+#: Every principal, or every service account, of a project, folder or organization.
+_RESOURCE_SET = re.compile(
+    r"principalSet://(?:cloudresourcemanager|iam)\.googleapis\.com"
+    r"/(?P<kind>projects|folders|organizations)/(?P<id>[^/]+)(?:/type/(?P<type>[^/]+))?"
+)
+#: The pool Google creates for a project's GKE clusters, which takes no other identity provider.
+_GKE_POOL_SUFFIX = ".svc.id.goog"
+_EVERYONE = ("allUsers", "allAuthenticatedUsers")
 _POOL_NAME = re.compile(r"projects/(?P<number>[^/]+)/locations/global/workloadIdentityPools/(?P<pool>[^/]+)")
 _SIMPLE_EQUALITY = re.compile(
     r"(?P<source>assertion|attribute)\.(?P<claim>[a-z_]+)\s*==\s*(?P<q>['\"])(?P<value>[^'\"]*)(?P=q)"
@@ -180,7 +220,8 @@ _LOG_DISABLING_ROLES: Mapping[str, tuple[str, ...]] = {
 }
 #: Predefined roles that hold none of those permissions; any role in neither list is Unknown.
 #: Roles that let CI act as another service account (``roles/iam.serviceAccountUser``,
-#: ``roles/iam.serviceAccountTokenCreator``) are left out: that account's roles are not judged.
+#: ``roles/iam.serviceAccountTokenCreator``) are left out: held on the project they reach every
+#: account in it, those created later included.
 _NO_LOGGING_ROLES = frozenset(
     {
         "roles/viewer",
@@ -188,6 +229,8 @@ _NO_LOGGING_ROLES = frozenset(
         "roles/artifactregistry.reader",
         "roles/artifactregistry.writer",
         "roles/artifactregistry.repoAdmin",
+        # An organization grants this one and projectCreator to its whole domain by default.
+        "roles/billing.creator",
         "roles/cloudkms.cryptoKeyDecrypter",
         "roles/cloudkms.cryptoKeyEncrypter",
         "roles/cloudkms.cryptoKeyEncrypterDecrypter",
@@ -196,6 +239,7 @@ _NO_LOGGING_ROLES = frozenset(
         "roles/cloudkms.signerVerifier",
         "roles/cloudkms.viewer",
         "roles/iam.securityReviewer",
+        "roles/iam.serviceAccountViewer",
         "roles/logging.logWriter",
         "roles/logging.privateLogViewer",
         "roles/logging.viewer",
@@ -205,6 +249,7 @@ _NO_LOGGING_ROLES = frozenset(
         "roles/pubsub.publisher",
         "roles/pubsub.subscriber",
         "roles/pubsub.viewer",
+        "roles/resourcemanager.projectCreator",
         "roles/secretmanager.secretAccessor",
         "roles/secretmanager.viewer",
         "roles/storage.admin",
@@ -340,6 +385,23 @@ class _Account:
     members: list[_PoolMember] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class _Binding:
+    """A role on a resource that reaches CI; ``doubt`` says why that is not certain."""
+
+    role: str
+    resource: str
+    doubt: str = ""
+
+
+@dataclass(frozen=True)
+class _Actor:
+    """A service account CI can act as, or with no account the pool principals of CI themselves."""
+
+    account: _Account | None
+    doubt: str = ""
+
+
 class GcpAdapter:
     """Google Cloud implementation of the provider-neutral read-only cloud contract.
 
@@ -367,6 +429,8 @@ class GcpAdapter:
 
     ``ci_identities`` names the service accounts configured as CI identities, by
     email or account ID, so that one discovery does not find is reported.
+    An account of another project is left to that project's own run only when
+    ``audited_projects`` lists the project.
     """
 
     def __init__(
@@ -381,7 +445,9 @@ class GcpAdapter:
         repository_id: str | None = None,
         repository_owner_id: str | None = None,
         ci_identities: Sequence[str] = (),
+        audited_projects: Sequence[str] = (),
     ) -> None:
+        self._audited_projects = frozenset(audited_projects)
         self._runner = runner if runner is not None else VettedOpCloudRunner(project)
         self._project = project
         self._given_ancestors = ancestor_policies
@@ -397,6 +463,15 @@ class GcpAdapter:
         self._repository_owner_id = repository_owner_id
         self._discovery: tuple[CiIdentity, ...] | Unknown | None = None
         self._accounts: dict[str, _Account] = {}
+        # Every enabled service account of the project, by email.
+        self._all_accounts: dict[str, _Account] = {}
+        # The IAM policy of each disabled account, by email: no CI identity, unless CI can enable it.
+        self._disabled_policies: dict[str, IamPolicy | Unknown] = {}
+        # Accounts only a pool of another project may let CI into, by email, with the reason.
+        self._doubtful_accounts: dict[str, str] = {}
+        # This project's number, from the names of the pools it holds, active or not.
+        self._numbers: set[str] = set()
+        self._repo = ""
         self._providers: dict[tuple[str, str], tuple[Mapping[str, Any], ...]] = {}
         self._project_policy: IamPolicy | Unknown = Unknown("identity discovery has not run")
         self._account_policies: dict[str, IamPolicy] = {}
@@ -531,6 +606,7 @@ class GcpAdapter:
     # ---- discovery -------------------------------------------------------
 
     def discover_ci_identities(self, repo: str) -> MaybeUnknown[Sequence[CiIdentity]]:
+        self._repo = repo
         self._discovery = self._discover(repo)
         return self._discovery
 
@@ -548,6 +624,7 @@ class GcpAdapter:
             match = _POOL_NAME.fullmatch(_text(pool.get("name")))
             if not match:
                 return Unknown("gcp-wif-pools-list output could not be parsed")
+            self._numbers.add(match["number"])
             if not _active(pool):
                 continue
             providers = self._read_list("gcp-wif-providers-list", pool=match["pool"])
@@ -572,25 +649,41 @@ class GcpAdapter:
                     f"{scope} grants roles directly to workload identity principals: {', '.join(direct)}"
                 )
             inherited.extend(_impersonators(policy, scope))
+        # Asked for before any is judged, so that a plan of reads holds them all in one round.
+        policies = {
+            email: self._read_policy("gcp-service-account-get-iam-policy", service_account=email)
+            for item in accounts
+            if (email := _text(item.get("email"))).endswith(domain)
+        }
         for item in accounts:
             email = _text(item.get("email"))
             if not email:
                 return Unknown("gcp-service-accounts-list output could not be parsed")
-            if item.get("disabled") is True:
+            disabled = item.get("disabled") is True
+            account = _Account(email, _text(item.get("uniqueId")), _text(item.get("displayName")))
+            if disabled:
+                self._all_accounts[email] = account
+                self._disabled_policies[email] = policies.get(
+                    email, Unknown("vetted-op-cloud reads only the project's own accounts")
+                )
                 continue
             if not email.endswith(domain):
                 return Unknown(
                     f"service account {email} is outside {domain[1:]}, "
                     "and vetted-op-cloud reads only the project's own accounts"
                 )
-            policy = self._read_policy("gcp-service-account-get-iam-policy", service_account=email)
+            policy = policies[email]
             if isinstance(policy, Unknown):
                 return Unknown(f"IAM policy of {email}: {policy.reason}")
             self._account_policies[email] = policy
-            account = _Account(email, _text(item.get("uniqueId")), _text(item.get("displayName")))
             account.members = [*_impersonators(policy, f"service account {email}"), *inherited]
-            if any(self._member_may_be_ci(member, repo) for member in account.members):
+            self._all_accounts[email] = account
+            verdicts = [self._member_may_be_ci(member, repo) for member in account.members]
+            doubts = [verdict.reason for verdict in verdicts if isinstance(verdict, Unknown)]
+            if True in verdicts:
                 self._accounts[email.partition("@")[0]] = account
+            elif doubts:
+                self._doubtful_accounts[email] = doubts[0]
         return tuple(
             CiIdentity(PROVIDER, account_id, account.display_name or account.email, self._project)
             for account_id, account in sorted(self._accounts.items())
@@ -601,19 +694,35 @@ class GcpAdapter:
         if not isinstance(self._discovery, tuple):
             return ()
         discovered = {*self._accounts, *(account.email for account in self._accounts.values())}
-        return _unique(name for name in self._configured_identities if name not in discovered)
+        return _unique(
+            name
+            for name in self._configured_identities
+            if name not in discovered and not self._judged_elsewhere(name)
+        )
+
+    def _judged_elsewhere(self, name: str) -> bool:
+        """Whether a configured service account belongs to another project this audit also covers."""
+        project = name.partition("@")[2].removesuffix(".iam.gserviceaccount.com")
+        return project != self._project and project in self._audited_projects
 
     def _hierarchy_policies(self) -> list[tuple[str, IamPolicy]]:
         ancestors = self._ancestors
         assert ancestors is not None and not isinstance(self._project_policy, Unknown)
         return [(f"project {self._project}", self._project_policy), *sorted(ancestors.items())]
 
-    def _member_may_be_ci(self, member: _PoolMember, repo: str) -> bool:
+    def _member_may_be_ci(self, member: _PoolMember, repo: str) -> bool | Unknown:
+        """Whether a pool principal can be a workflow of ``repo``.
+
+        It is Unknown for a pool of another project, whose providers no catalogue read
+        returns, when the principal does not itself say which repository it is.
+        """
+        if member.pool.endswith(_GKE_POOL_SUFFIX):
+            return False
         providers = self._providers.get((member.number, member.pool))
         if providers is not None and not any(_is_github_actions_issuer(_issuer(p)) for p in providers):
             return False
-        if providers is None and not member.rest.startswith("subject/"):
-            # A pool this project does not hold: only an exact subject can be tied to the repository.
+        if providers is None and member.number in self._numbers and not member.rest.startswith("subject/"):
+            # A disabled or deleted pool of this project lets nobody in.
             return False
         kind, _, value = member.rest.partition("/")
         if kind == "subject" or kind == "attribute.sub":
@@ -623,6 +732,13 @@ class GcpAdapter:
             return value == repo
         if kind == "attribute.repository_owner":
             return value == repo.partition("/")[0]
+        if providers is None:
+            if kind == "attribute.repository_id" and self._repository_id is not None:
+                return value == self._repository_id
+            return Unknown(
+                f"whether {member.member} covers this repository is not readable: "
+                f"its pool is outside project {self._project}"
+            )
         # Pool-wide sets, groups and other attributes may cover this repository.
         return True
 
@@ -762,10 +878,35 @@ class GcpAdapter:
             }
         )
 
+    def _member_covers(self, member: str, account: _Account | None) -> bool | Unknown:
+        """Whether a binding member includes ``account``, or with none CI's own pool principals."""
+        if account is None:
+            pool = _pool_member(member, "")
+            return member in _EVERYONE or (pool is not None and self._member_may_be_ci(pool, self._repo))
+        if _member_is(member, account):
+            return True
+        if member.startswith("domain:"):
+            return Unknown(f"whether {member} includes {account.email} is not readable")
+        if match := _RESOURCE_SET.fullmatch(member):
+            if match["type"] not in (None, "ServiceAccount"):
+                return False
+            if match["kind"] != "projects":
+                return f"{match['kind']}/{match['id']}" in (self._ancestors or {})
+            if match["id"] == self._project or match["id"] in self._numbers:
+                return True
+            if match["id"].isdigit() and not self._numbers:
+                return Unknown(f"whether {member} names project {self._project} is not known")
+            return False
+        if member.startswith(("principal://", "principalSet://")) and not (
+            "/workloadIdentityPools/" in member or "/workforcePools/" in member
+        ):
+            return Unknown(f"whether {member} includes {account.email} is not known")
+        return False
+
     def _bindings_for(
-        self, account: _Account, bucket: str | None = None, *, include_buckets: bool = True
-    ) -> list[tuple[str, str, str]] | Unknown:
-        """``(role, resource, member)`` for every read binding that names ``account``.
+        self, account: _Account | None, bucket: str | None = None, *, include_buckets: bool = True
+    ) -> list[_Binding] | Unknown:
+        """Every read binding that names ``account``, or with none CI's own pool principals.
 
         Bucket policies are those of every storage target, only ``bucket``'s when given,
         or none with ``include_buckets=False``.
@@ -796,21 +937,85 @@ class GcpAdapter:
                 for bucket, policy in sorted(buckets.items())
             ),
         ]
-        found: list[tuple[str, str, str]] = []
+        found: list[_Binding] = []
         groups: list[str] = []
         for resource, policy in sources:
             for binding in _bindings(policy):
                 role = _text(binding.get("role"))
                 for member in _members(binding):
-                    if _member_is(member, account):
-                        found.append((role, resource, member))
-                    elif member.startswith("group:"):
+                    covers = self._member_covers(member, account)
+                    if covers is True:
+                        found.append(_Binding(role, resource))
+                    elif isinstance(covers, Unknown):
+                        found.append(_Binding(role, resource, covers.reason))
+                    elif account is not None and member.startswith("group:"):
                         groups.append(member)
         if groups:
             return Unknown(
                 f"group membership is not readable, and {', '.join(sorted(set(groups)))} hold roles"
             )
         return found
+
+    def _actors(self) -> list[_Actor]:
+        """CI's pool principals and every service account they can act as, directly or through another.
+
+        A role on a service account that gives its token, a key or its IAM policy lets the
+        holder act as it. Any other role there (``roles/iam.serviceAccountUser``, which needs
+        a second permission, or a custom role) only may, and so may whatever is reached from there.
+        The first kind, held on the project or above, reaches every account of the project.
+        A disabled account is reached only by a role that can enable it.
+        """
+        actors = {"": _Actor(None)}
+        actors.update({account.email: _Actor(account) for account in self._accounts.values()})
+        for email, doubt in self._doubtful_accounts.items():
+            actors[email] = _Actor(self._all_accounts[email], doubt)
+        hierarchy = [policy for _, policy in self._hierarchy_policies()]
+        pending = list(actors.values())
+        while pending:
+            actor = pending.pop(0)
+            for email, target in self._all_accounts.items():
+                known = actors.get(email)
+                if known is not None and not known.doubt:
+                    continue
+                doubt = self._acts_as(actor, email, hierarchy)
+                if doubt is None or (known is not None and doubt):
+                    continue
+                actors[email] = _Actor(target, doubt)
+                pending.append(actors[email])
+        return list(actors.values())
+
+    def _acts_as(self, actor: _Actor, email: str, hierarchy: Sequence[IamPolicy]) -> str | None:
+        """An empty string when ``actor`` can act as ``email``, a doubt when it may, None when not."""
+        possible: str | None = None
+        disabled = email in self._disabled_policies
+        own = self._disabled_policies[email] if disabled else self._account_policies[email]
+        act_as = _ENABLE_ROLES if disabled else _ACT_AS_ROLES
+        harmless = _NO_LOGGING_ROLES | _NOT_ENABLING_ROLES if disabled else _NO_LOGGING_ROLES
+        if isinstance(own, Unknown):
+            possible = f"whether CI can enable {email} is not known, its IAM policy: {own.reason}"
+            own = {}
+        for policy in (own, *hierarchy):
+            for binding in _bindings(policy):
+                role = _text(binding.get("role"))
+                if role not in act_as and (policy is not own or role in harmless):
+                    continue
+                for member in _members(binding):
+                    covers = self._member_covers(member, actor.account)
+                    if disabled and policy is own and member.startswith("group:"):
+                        covers = Unknown(
+                            f"group membership is not readable, and {member} holds {role} on {email}"
+                        )
+                    if covers is False:
+                        continue
+                    if isinstance(covers, Unknown):
+                        possible = possible or covers.reason
+                    elif actor.doubt:
+                        possible = possible or actor.doubt
+                    elif role in act_as:
+                        return ""
+                    else:
+                        possible = possible or f"{role} on {email} may let CI act as it"
+        return possible
 
     def get_permissions(self, identity: CiIdentity) -> MaybeUnknown[Permissions]:
         account = self._account(identity)
@@ -819,13 +1024,30 @@ class GcpAdapter:
         bindings = self._bindings_for(account)
         if isinstance(bindings, Unknown):
             return Permissions(bindings, Unknown(_UNREAD_DENIES), bindings)
-        grants = tuple(dict.fromkeys(Grant(role, (resource,), "Allow") for role, resource, _ in bindings))
-        roles = {role for role, _, _ in bindings}
+        # What the pool principals hold themselves is CI's too, whichever account a job uses.
+        direct = self._bindings_for(None)
+        if not isinstance(direct, Unknown):
+            bindings += [b for b in direct if b.role not in _IMPERSONATION_ROLES or b.role == "roles/owner"]
+        certain = [binding for binding in bindings if not binding.doubt]
+        doubts = [
+            binding.doubt
+            for binding in bindings
+            if binding.doubt
+            and (
+                binding.role in _BASIC_WRITE_ROLES
+                or _ADMIN_ROLE.fullmatch(binding.role)
+                or not binding.role.startswith("roles/")
+            )
+        ]
+        grants = tuple(dict.fromkeys(Grant(b.role, (b.resource,), "Allow") for b in certain))
+        roles = {binding.role for binding in certain}
         wildcard_write: MaybeUnknown[bool]
         if any(role in _BASIC_WRITE_ROLES or _ADMIN_ROLE.fullmatch(role) for role in roles):
             wildcard_write = True
         elif custom := sorted(role for role in roles if not role.startswith("roles/")):
             wildcard_write = Unknown(f"custom role permissions are not readable: {', '.join(custom)}")
+        elif doubts:
+            wildcard_write = Unknown(doubts[0])
         else:
             wildcard_write = False
         return Permissions(grants, Unknown(_UNREAD_DENIES), wildcard_write)
@@ -1106,34 +1328,51 @@ class GcpAdapter:
         )
 
     def _ci_logging_permissions(self) -> tuple[str, ...] | Unknown:
-        """Permissions a CI identity holds on the project to disable, narrow or redirect its logging."""
+        """Permissions to disable, narrow or redirect the project's logging that CI holds or can take."""
         if self._discovery is None:
             return Unknown("identity discovery has not run")
         if isinstance(self._discovery, Unknown):
             return self._discovery
         hierarchy = self._hierarchy_resources()
         found: set[str] = set()
+        through: list[str] = []
+        unlisted: list[str] = []
         unknown: Unknown | None = None
-        for account in self._accounts.values():
+        discovered = [account.email for account in self._accounts.values()]
+        for actor in self._actors():
             # Bucket bindings grant nothing on the project's logging, so they are not read.
-            bindings = self._bindings_for(account, include_buckets=False)
+            bindings = self._bindings_for(actor.account, include_buckets=False)
             if isinstance(bindings, Unknown):
                 unknown = unknown or bindings
                 continue
-            for role, resource, _ in bindings:
-                # Service account and bucket bindings grant nothing on the project's logging.
-                if resource not in hierarchy:
+            for binding in bindings:
+                role, doubt = binding.role, actor.doubt or binding.doubt
+                # A role on a service account counts through the account it lets CI act as.
+                if binding.resource not in hierarchy or role in _NO_LOGGING_ROLES:
                     continue
-                if role in _LOG_DISABLING_ROLES:
+                if role in _LOG_DISABLING_ROLES and not doubt:
                     found.update(_LOG_DISABLING_ROLES[role])
-                elif role not in _NO_LOGGING_ROLES:
+                    if actor.account is not None and actor.account.email not in discovered:
+                        through.append(f"acting as {actor.account.email}")
+                elif role in _LOG_DISABLING_ROLES:
                     unknown = unknown or Unknown(
-                        f"whether role {role} can change the logging or the project's IAM policy is not known"
-                        if role.startswith("roles/")
-                        else f"custom role permissions are not readable: {role}"
+                        f"{role} can change the logging, and CI may hold it: {doubt}"
                     )
+                elif actor.account is not None or role not in _IMPERSONATION_ROLES:
+                    # A pool principal that may impersonate on the project makes every account
+                    # a CI identity, judged by its own roles.
+                    holder = actor.account.email if actor.account is not None else "the identity pool"
+                    resource = binding.resource.partition(".googleapis.com/")[2]
+                    unlisted.append(f"{role}, which {holder} holds on {resource}")
         if found:
-            return tuple(permission for permission in _LOG_DISABLING_PERMISSIONS if permission in found)
+            listed = (permission for permission in _LOG_DISABLING_PERMISSIONS if permission in found)
+            return (*listed, *_unique(through))
+        if unlisted and unknown is None:
+            return Unknown(
+                f"CI holds or may act as an account with a role this audit does not know: "
+                f"{'; '.join(_unique(unlisted))}. Check that none of these roles includes a create, update "
+                f"or delete permission of {', '.join(_LOG_CONFIG_WRITES)}, or {_SET_IAM_POLICY}"
+            )
         return unknown or ()
 
     # ---- storage ---------------------------------------------------------
@@ -1177,26 +1416,33 @@ class GcpAdapter:
             return Unknown("identity discovery has not run")
         if isinstance(self._discovery, Unknown):
             return self._discovery
-        if not self._accounts:
-            return Unknown("no CI identities were discovered")
         read_gap: Unknown | None = None
         if self._buckets is None:
             read = self._bucket_read(bucket)
             read_gap = read if isinstance(read, Unknown) else None
         bucket_resource = f"//storage.googleapis.com/projects/_/buckets/{bucket}"
+        hierarchy = self._hierarchy_resources()
         gaps: list[str] = []
-        for account in self._accounts.values():
-            bindings = self._bindings_for(account, bucket)
+        for actor in self._actors():
+            bindings = self._bindings_for(actor.account, bucket)
             if isinstance(bindings, Unknown):
                 gaps.append(bindings.reason)
                 continue
-            for role, resource, _ in bindings:
+            for binding in bindings:
+                role, doubt = binding.role, actor.doubt or binding.doubt
                 # Project, folder and organization grants reach every bucket below them.
-                if resource == bucket_resource or resource in self._hierarchy_resources():
-                    if role in roles:
-                        return True
-                    if not role.startswith("roles/"):
-                        gaps.append(f"custom role {role} is not readable")
+                if binding.resource != bucket_resource and binding.resource not in hierarchy:
+                    continue
+                if role in roles and not doubt:
+                    return True
+                if role in roles:
+                    gaps.append(doubt)
+                elif not role.startswith("roles/"):
+                    gaps.append(f"custom role {role} is not readable")
+                elif _SET_IAM_POLICY in _LOG_DISABLING_ROLES.get(role, ()):
+                    gaps.append(f"{role} lets CI grant itself other roles")
+        if not self._accounts:
+            return Unknown("no CI identities were discovered")
         if read_gap is not None:
             gaps.append(f"IAM policy of bucket {bucket} could not be read: {read_gap.reason}")
         elif self._buckets is not None and bucket not in self._buckets:
@@ -1595,7 +1841,7 @@ def _members(binding: Mapping[str, Any]) -> Iterable[str]:
 
 def _member_is(member: str, account: _Account) -> bool:
     """Match a binding member to an account by email, or by unique ID for a ``deleted:`` entry."""
-    if member in ("allUsers", "allAuthenticatedUsers"):
+    if member in _EVERYONE:
         return True
     if member == f"serviceAccount:{account.email}":
         return True

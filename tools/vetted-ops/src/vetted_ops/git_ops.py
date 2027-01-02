@@ -100,6 +100,7 @@ import argparse
 import dataclasses
 import errno
 import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -109,7 +110,7 @@ import subprocess
 import sys
 import tomllib
 import unicodedata
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -242,6 +243,9 @@ class GitPolicy:
     #: Globs of the branches a push may create or move on the upstream
     #: repository. Empty: no push to upstream at all.
     upstream_push: tuple[str, ...] = ()
+    #: Globs of the upstream branches ``git-fast-forward-pr`` may fast-forward
+    #: (a release test branch such as ``v*-test``). Empty: none.
+    fast_forward_bases: tuple[str, ...] = ()
     protected: tuple[str, ...] = DEFAULT_PROTECTED
     #: Directories new linked worktrees may be created in (directly).
     worktree_roots: tuple[Path, ...] = ()
@@ -384,7 +388,7 @@ def _str_list(table: dict[str, object], key: str) -> list[str]:
 #:
 #: What an operator's table may set: where their clones, worktrees and fork are,
 #: and how they reach the forge. The project-wide keys (``upstream_push``,
-#: ``pr_base``, ``host``) stay in the shared policy, and ``protected`` only adds
+#: ``fast_forward_bases``, ``pr_base``, ``host``) stay in the shared policy, and ``protected`` only adds
 #: branches to the policy's list.
 OPERATOR_KEYS = frozenset(
     {"checkouts", "fork", "worktree_roots", "upstream_remote", "transport", "protected"}
@@ -535,6 +539,7 @@ def describe_git(config: Config, policy: GitPolicy) -> str:
         ("transport", policy.transport),
         ("host", policy.host),
         ("upstream_push", list(policy.upstream_push)),
+        ("fast_forward_bases", list(policy.fast_forward_bases)),
         ("pr_base", policy.pr_base),
         ("harness_paths", list(policy.harness_paths)),
         ("published_terms", list(policy.published_terms)),
@@ -622,6 +627,7 @@ def git_policy(config: Config, base: Path | None = None) -> GitPolicy:
         upstream_repo=config.upstream_repo,
         fork_repo=fork,
         upstream_push=tuple(_str_list(table, "upstream_push")),
+        fast_forward_bases=tuple(_str_list(table, "fast_forward_bases")),
         protected=DEFAULT_PROTECTED + tuple(_str_list(table, "protected")),
         worktree_roots=tuple(
             _owned_private_dir(_absolute_real_dir(raw, "worktree_roots"), "worktree_roots")
@@ -959,6 +965,8 @@ class Git:
         # also refused up front in `check_repository_config`, with a clearer message).
         env["GIT_NO_REPLACE_OBJECTS"] = "1"
         env["GIT_GRAFT_FILE"] = os.devnull
+        # A shallow file ends the history at the commits it lists: none is read either.
+        env["GIT_SHALLOW_FILE"] = os.devnull
         # A partial clone fetches no missing object: that would reach a remote
         # the repository's configuration names, in the middle of a check.
         env["GIT_NO_LAZY_FETCH"] = "1"
@@ -993,8 +1001,13 @@ class Git:
             raise GitFailed(argv, completed.returncode, completed.stderr or "", completed.stdout or "")
         return completed.stdout
 
-    def run_bytes(self, directory: Path, *args: str, stdin: str | bytes = "") -> bytes:
-        """Like `run`, for output that is not text (object contents), with ``stdin`` fed to git."""
+    def run_bytes(
+        self, directory: Path, *args: str, stdin: str | bytes = "", env: Mapping[str, str] | None = None
+    ) -> bytes:
+        """Like `run`, for output that is not text (object contents), with ``stdin`` fed to git.
+
+        ``env`` adds variables to the ones every call gets.
+        """
         argv = self.argv(directory, *args)
         cwd_fd = self.anchors.get(directory)
         completed = subprocess.run(
@@ -1002,7 +1015,7 @@ class Git:
             check=False,
             capture_output=True,
             input=stdin if isinstance(stdin, bytes) else stdin.encode(),
-            env=self._env(),
+            env={**self._env(), **(env or {})},
             pass_fds=(cwd_fd,) if cwd_fd is not None else (),
             preexec_fn=(lambda: os.fchdir(cwd_fd)) if cwd_fd is not None else None,
         )
@@ -1202,6 +1215,12 @@ def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str]
             f"{str(worktree.checkout / '.git' / 'info' / 'grafts')!r} exists; grafts rewrite the history "
             "git reports, so the checks here could pass on a history other than the one a push sends. "
             "Remove the file (or convert it with `git replace --convert-graft-file`) and retry"
+        )
+    if os.path.lexists(worktree.checkout / ".git" / "shallow"):
+        raise GitRefused(
+            f"{str(worktree.checkout / '.git' / 'shallow')!r} exists; the history ends at the commits it "
+            "lists, so the checks here could miss commits before them. Fetch the whole history with "
+            "`git fetch --unshallow` and retry"
         )
     # `GIT_ATTR_SOURCE` replaces the working tree's `.gitattributes` only; git
     # still reads this file, which can name a filter, diff or merge driver.
@@ -1684,7 +1703,7 @@ _PR_HEAD_JQ = (
 )
 
 
-def _pull_request_head(git: Git, policy: GitPolicy, number: str) -> dict[str, object]:
+def _pull_request_head(git: Git, policy: GitPolicy, number: str, jq: str = _PR_HEAD_JQ) -> dict[str, object]:
     """The head of upstream pull request ``number``, read from the forge, never from the caller."""
     argv = [
         "gh",
@@ -1693,7 +1712,7 @@ def _pull_request_head(git: Git, policy: GitPolicy, number: str) -> dict[str, ob
         policy.host,
         f"repos/{policy.upstream_repo}/pulls/{number}",
         "--jq",
-        _PR_HEAD_JQ,
+        jq,
     ]
     completed = git.gh_runner(argv, clean_env(), "")
     if completed.returncode != 0:
@@ -1824,6 +1843,424 @@ def push_pr_head(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
     return f"pushed {commit} to {repo} {remote_branch}, the head of #{number} (was {expected})"
 
 
+#: What `git-fast-forward-pr` reads about the pull request, as one JSON object.
+_FF_PR_JQ = "{state: .state, base_repo: .base.repo.full_name, base_ref: .base.ref, head_sha: .head.sha}"
+#: The required checks of a branch's active rules, one JSON object per line.
+_REQUIRED_CHECKS_JQ = (
+    '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] '
+    "| {context: .context, integration_id: .integration_id}"
+)
+#: A commit's check runs, every run of each (not only the latest), one JSON object per line.
+_CHECK_RUNS_JQ = (
+    ".check_runs[] | {id: .id, name: .name, app_id: .app.id, status: .status, conclusion: .conclusion, "
+    "started_at: .started_at}"
+)
+#: A commit's statuses, one JSON object per line.
+_STATUSES_JQ = ".statuses[] | {id: .id, context: .context, state: .state, updated_at: .updated_at}"
+
+
+def _forge_lines(git: Git, policy: GitPolicy, path: str, jq: str, what: str) -> list[dict[str, object]]:
+    """The JSON objects, one per line, that ``jq`` makes of every page of `gh api <path>`."""
+    argv = ["gh", "api", "--hostname", policy.host, "--paginate", path, "--jq", jq]
+    completed = git.gh_runner(argv, clean_env(), "")
+    if completed.returncode != 0:
+        raise GitFailed(argv, completed.returncode, completed.stderr or "", completed.stdout or "")
+    found: list[dict[str, object]] = []
+    for line in (completed.stdout or "").splitlines():
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            raise GitRefused(f"the forge's answer about {what} is not JSON") from None
+        if not isinstance(item, dict):
+            raise GitRefused(f"the forge's answer about {what} is not a list of objects")
+        found.append(item)
+    return found
+
+
+#: One result of a check on a commit: when, its id (to order results of the same moment), the
+#: source it came from (an app's check runs, or the commit statuses), its name, and its verdict.
+_Result = tuple[str, int, str, str, str]
+
+
+def _check_results(runs: list[dict[str, object]], statuses: list[dict[str, object]]) -> list[_Result]:
+    """The check runs and statuses of a commit as results: ``success``, ``pending`` or what else concluded."""
+    results: list[_Result] = []
+    for run in runs:
+        status, conclusion = run.get("status"), run.get("conclusion")
+        verdict = "pending" if status != "completed" else str(conclusion or "no conclusion")
+        source = f"app {_int(run.get('app_id'))}"
+        results.append(
+            (str(run.get("started_at") or ""), _int(run.get("id")), source, str(run.get("name")), verdict)
+        )
+    for entry in statuses:
+        state = str(entry.get("state") or "no state")
+        results.append(
+            (
+                str(entry.get("updated_at") or ""),
+                _int(entry.get("id")),
+                "status",
+                str(entry.get("context")),
+                state,
+            )
+        )
+    return results
+
+
+def _required_verdict(context: str, integration_id: int | None, results: list[_Result]) -> str:
+    """What a required check reports on a commit: ``success``, ``missing``, ``pending`` or another conclusion.
+
+    GitHub matches a required check by name: a check run's ``name`` or a
+    status's ``context``. A check the rule pins to an app (``integration_id``)
+    counts only from that app's check runs, so no other app, workflow or
+    status posting the same name stands in for it. An unpinned one needs a
+    check run of that name, and must pass in every source that reports it
+    (each app's check runs, and the commit statuses), so a green result from
+    one never hides a red one from another. A status can only refuse: anyone
+    who may write to the repository can post one, so a status alone never
+    stands for a check that ran. Within a source a re-run is a new result
+    under the same name, and the newest, by when it started, is the one that counts.
+    """
+    wanted = f"app {integration_id}" if integration_id is not None else None
+    newest: dict[str, str] = {}
+    for _, _, source, name, verdict in sorted(results):
+        if name == context and (wanted is None or source == wanted):
+            newest[source] = verdict
+    failing = sorted(verdict for verdict in newest.values() if verdict != "success")
+    if failing:
+        return failing[0]
+    if not any(source.startswith("app ") for source in newest):
+        return "missing"
+    return "success"
+
+
+#: Classic branch protection's summary of a branch, as one JSON object (readable without admin rights).
+_CLASSIC_PROTECTION_JQ = "{protected: .protected, required_status_checks: .protection.required_status_checks}"
+
+
+def _app_id(value: object, context: object, where: str) -> int | None:
+    """The app a required check is pinned to, or None for any; anything else refuses."""
+    if value is None or (isinstance(value, int) and not isinstance(value, bool)):
+        return value
+    raise GitRefused(f"the forge's answer about {where} pins {context!r} to no app id")
+
+
+def _required_checks(git: Git, policy: GitPolicy, base: str) -> set[tuple[str, int | None]]:
+    """The ``(context, app id or None)`` pairs ``base`` requires: its rulesets' and its classic protection's.
+
+    The union of both, since GitHub enforces both. A branch the forge reports
+    protected whose required-checks summary is missing or malformed refuses:
+    a check that cannot be read cannot be checked.
+    """
+    upstream = policy.upstream_repo
+    required: set[tuple[str, int | None]] = set()
+    rules_of = f"the rules of {base}"
+    for rule in _forge_lines(
+        git, policy, f"repos/{upstream}/rules/branches/{base}", _REQUIRED_CHECKS_JQ, rules_of
+    ):
+        context = rule.get("context")
+        if context:
+            required.add((str(context), _app_id(rule.get("integration_id"), context, rules_of)))
+    protection_of = f"the branch protection of {base}"
+    branch = _forge_lines(
+        git, policy, f"repos/{upstream}/branches/{base}", _CLASSIC_PROTECTION_JQ, protection_of
+    )
+    if len(branch) != 1:
+        raise GitRefused(f"the forge's answer about {protection_of} is not one object")
+    protected = branch[0].get("protected")
+    if not isinstance(protected, bool):
+        raise GitRefused(
+            f"the forge's answer about {protection_of} does not say whether {base} is protected; "
+            "refusing what cannot be checked"
+        )
+    if not protected:
+        return required
+    summary = branch[0].get("required_status_checks")
+    contexts = summary.get("contexts") if isinstance(summary, dict) else None
+    checks = summary.get("checks", []) if isinstance(summary, dict) else None
+    if not isinstance(contexts, list) or not isinstance(checks, list):
+        raise GitRefused(
+            f"{upstream} {base} is protected, but the forge's answer about {protection_of} does not list "
+            "its required checks; refusing what cannot be checked"
+        )
+    # `checks` says which app each one comes from; `contexts` names them all again, pinned or not.
+    pinned: set[str] = set()
+    for check in checks:
+        context = check.get("context") if isinstance(check, dict) else None
+        if not isinstance(context, str) or not context:
+            raise GitRefused(f"the forge's answer about {protection_of} lists a check with no name")
+        required.add((context, _app_id(check.get("app_id"), context, protection_of)))
+        pinned.add(context)
+    for context in contexts:
+        if not isinstance(context, str) or not context:
+            raise GitRefused(f"the forge's answer about {protection_of} lists a check with no name")
+        if context not in pinned:
+            required.add((context, None))
+    return required
+
+
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+#: Paths that decide what the forge's required checks run and how a branch is protected:
+#: workflows, the local composite actions they run, and the ASF repository settings.
+GATE_PATHS = (".github/workflows", ".github/actions", ".asf.yaml")
+#: The required status that holds the merge button on a pull request which must land by
+#: fast-forward. It stays pending for as long as that pull request is open, and the operation
+#: it asks for is this one, so `git-fast-forward-pr` does not wait for it.
+FAST_FORWARD_ONLY = "fast-forward-only"
+#: Commits `git-fast-forward-pr` lands at once, at most.
+MAX_LANDING = 1000
+#: The line `git cherry-pick -x` ends a message with, naming the commit picked.
+_PICKED_FROM = re.compile(r"^\(cherry picked from commit ([0-9a-f]{40}|[0-9a-f]{64})\)$", re.MULTILINE)
+
+
+def _is_gate_path(path: str) -> bool:
+    """Whether ``path`` is, is inside, or is a directory on the way to a `GATE_PATHS` entry."""
+    return any(path == g or path.startswith(f"{g}/") or g.startswith(f"{path}/") for g in GATE_PATHS)
+
+
+def _gate_entries(objects: _VerifiedObjects, commit: str, extra: Sequence[str]) -> dict[str, tuple[str, str]]:
+    """``commit``'s entries at `GATE_PATHS` and at every harness path, walked through verified trees.
+
+    ``extra`` are the policy's `harness_paths`. Harness paths count at any
+    depth, so the whole tree is walked, as `harness_entries` walks it.
+    """
+    return objects.entries(commit, lambda path: _is_gate_path(path) or is_harness_path(path, extra))
+
+
+def _check_landing(
+    git: Git,
+    policy: GitPolicy,
+    worktree: Worktree,
+    objects: _VerifiedObjects,
+    base: str,
+    tip: str,
+    expected: str,
+    between: Sequence[str],
+    *,
+    fetch: bool,
+) -> None:
+    """Refuse to fast-forward ``base`` from ``tip`` to ``expected`` unless what lands came through vetted operations.
+
+    A committer's push skips review, and `fast_forward_bases` admits any open
+    pull request against the branch, so the commits themselves must show
+    where they came from. They are read from ``expected`` back to ``tip``
+    through re-hashed parent links, and must be a linear series (the branch
+    keeps a linear history) that is the one git lists (``between``). Each
+    must carry a good signature (``%G?`` is ``G``) from a key the user trusts,
+    their gpg keyring or `gpg.ssh.allowedSignersFile`, checked as
+    `require_signed` checks a replay: `git-backport-pick` and `git-commit`
+    sign what they write, so a commit the agent made in the sandbox, or one
+    pushed to the pull request by someone whose key the user does not trust,
+    does not. A user who does not sign has nothing to prove this with, so the
+    operation refuses.
+
+    The required checks run the workflow definitions (and local actions) of
+    ``expected`` itself, and `.asf.yaml` sets the branch's protection, so a
+    commit changing `GATE_PATHS` could make them pass. A harness file is no
+    better: `git-commit` signs whatever the agent staged, and a harness file
+    on such a branch's tip is then written outside the sandbox
+    (`_on_release_line`). A commit changing either is refused unless it is a
+    `git cherry-pick -x` of a plain commit reached from the upstream
+    ``pr_base`` through re-hashed parent links, whose change to those paths
+    (each path's entry before and after) is the very same. Without ``fetch``
+    (a dry run), a ``pr_base`` commit not yet in the repository skips that
+    comparison; the real call makes it.
+    """
+    commits: list[str] = []
+    at = expected
+    while at != tip:
+        if len(commits) >= MAX_LANDING:
+            raise GitRefused(
+                f"{expected} is more than {MAX_LANDING} commits ahead of {tip}; land it in parts"
+            )
+        parents = objects.parents(at)
+        if len(parents) != 1:
+            raise GitRefused(
+                f"{at} is {'a merge' if parents else 'a root'} commit; a fast-forward of {base} lands a "
+                "linear series of commits only"
+            )
+        commits.append(at)
+        at = parents[0]
+    if sorted(commits) != sorted(between):
+        raise GitRefused(
+            f"git and the re-hashed objects disagree on the commits between {tip} and {expected}; "
+            "the repository's history has been tampered with"
+        )
+    if not git.signs_commits(worktree.path):
+        raise GitRefused(
+            "the fast-forward needs signed commits to prove the content came through vetted operations "
+            "(git-backport-pick and git-commit sign what they write), and your git configuration does not "
+            "sign commits; turn commit signing on, rebuild the branch through those operations, and retry"
+        )
+    require_signed(git, worktree, [expected, f"^{tip}"], "fast-forward", lands=True)
+
+    upstream: list[str | None] = []
+    for commit in reversed(commits):
+        extra = policy.harness_paths
+        before = _gate_entries(objects, objects.parents(commit)[0], extra)
+        after = _gate_entries(objects, commit, extra)
+        changed = _changed_harness(before, after)
+        if not changed:
+            continue
+        shown = ", ".join(changed[:10]) + (" …" if len(changed) > 10 else "")
+        refusal = (
+            f"{commit} changes {shown}, which decide what the required checks of {base} run, how it is "
+            "protected, or what steers the agent harness; such a change must land on the line through its "
+            f"own reviewed pull request first, unless it is a git-backport-pick of an upstream {policy.pr_base} "
+            "commit making the same change"
+        )
+        origins = _PICKED_FROM.findall(objects.message(commit))
+        if not origins:
+            raise GitRefused(refusal)
+        origin = origins[-1]
+        if not upstream:
+            upstream.append(_upstream_base(git, policy, worktree, fetch=fetch))
+        if upstream[0] is None:
+            continue
+        try:
+            if not git.ok(worktree.path, "cat-file", "-e", f"{origin}^{{commit}}"):
+                raise GitRefused(f"{origin} is not in the repository")
+            _require_on_base(git, worktree, policy, origin, upstream[0], "pick", what="its origin")
+        except GitRefused as exc:
+            raise GitRefused(f"{refusal} ({exc})") from None
+        origin_parents = objects.parents(origin)
+        if len(origin_parents) != 1:
+            raise GitRefused(f"{refusal} ({origin} is not a plain commit)")
+        was, now = _gate_entries(objects, origin_parents[0], extra), _gate_entries(objects, origin, extra)
+        paths = set(changed) | set(_changed_harness(was, now))
+        if any((before.get(path), after.get(path)) != (was.get(path), now.get(path)) for path in paths):
+            raise GitRefused(f"{refusal} ({origin} changes them differently)")
+
+
+def fast_forward_pr(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
+    """Land upstream pull request ``number`` by fast-forwarding its base branch to its head, ``expected``.
+
+    For a release test branch (``[git] fast_forward_bases``) built by
+    cherry-picking: each pick keeps its identity, which a merge button would
+    not. A committer's own push is not held by the branch's required checks,
+    so this operation holds it instead: every required check of the base,
+    across its active rulesets and its classic branch protection, must report
+    success on exactly ``expected``, except `FAST_FORWARD_ONLY`, which only
+    holds the merge button. The forge must report the pull request
+    open against upstream, at ``expected``, and the base's tip as upstream
+    reports it now (never a local ref) must be an ancestor of ``expected``.
+
+    The committer's push skips review too, so what lands must be shown to
+    have come through vetted operations: the commits between the base's tip
+    and ``expected``, a linear series read through re-hashed objects, must
+    each carry a good signature from a key the user trusts (their keyring or
+    allowed-signers file), which `git-backport-pick` and `git-commit` put
+    there (`_check_landing`). The required checks run the head's own
+    workflow definitions, so a commit there that changes them, or a harness
+    file, is
+    refused unless it is a verified pick of the same upstream change. The
+    push is a plain one, never forced, so the forge itself refuses anything
+    but a fast-forward.
+    """
+    worktree = resolve_worktree(git, p["checkout"], policy, "checkout")
+    check_repository_config(git, worktree)
+    number = _param(p["number"], "number")
+    if not _PR_NUMBER.fullmatch(number):
+        raise GitRefused(f"number must be a pull request number, got {number!r}")
+    expected = sha(p["expected"], "expected")
+    if not policy.fast_forward_bases:
+        raise GitRefused(
+            "the policy declares no [git] fast_forward_bases, so no branch may be fast-forwarded"
+        )
+
+    head = _pull_request_head(git, policy, number, _FF_PR_JQ)
+    # GitHub repository names are case-insensitive; the forge answers in its own casing.
+    if str(head.get("base_repo") or "").casefold() != policy.upstream_repo.casefold():
+        raise GitRefused(f"pull request #{number} is not against {policy.upstream_repo}")
+    if head.get("state") != "open":
+        raise GitRefused(f"pull request #{number} is {head.get('state')!r}, not open")
+    if head.get("head_sha") != expected:
+        raise GitRefused(f"pull request #{number}'s head is now {head.get('head_sha')}, not {expected}")
+    base = branch_name(git, worktree.path, str(head.get("base_ref") or ""), "the base branch")
+    if not any(fnmatch.fnmatchcase(base, glob) for glob in policy.fast_forward_bases):
+        raise GitRefused(
+            f"pull request #{number} is against {base!r}, which matches no [git] fast_forward_bases glob "
+            f"({', '.join(policy.fast_forward_bases)})"
+        )
+    resolve_commit(git, worktree.path, expected, "expected")
+
+    tip = _upstream_tip(git, policy, worktree, base, fetch=not dry_run)
+    if tip == expected:
+        raise GitRefused(f"{policy.upstream_repo} {base} is already at {expected}")
+    if tip is not None:
+        refusal = (
+            f"{policy.upstream_repo} {base} is now at {tip}, which is not an ancestor of {expected}: "
+            "the base moved; rebuild the branch on it"
+        )
+        if not git.ok(worktree.path, "merge-base", "--is-ancestor", tip, expected):
+            raise GitRefused(refusal)
+        between = git.run(worktree.path, "rev-list", expected, f"^{tip}").split()
+        objects = _VerifiedObjects(git, worktree.path)
+        if not objects.is_ancestor(tip, expected, between):
+            raise GitRefused(f"{refusal}; the repository's history has been tampered with")
+        _check_landing(git, policy, worktree, objects, base, tip, expected, between, fetch=not dry_run)
+
+    upstream = policy.upstream_repo
+    required = _required_checks(git, policy, base) - {(FAST_FORWARD_ONLY, None)}
+    if not required:
+        raise GitRefused(
+            f"{upstream} {base} has no required checks in its active rules or branch protection; this "
+            "operation lands only what the branch's required checks passed"
+        )
+    runs = _forge_lines(
+        git,
+        policy,
+        f"repos/{upstream}/commits/{expected}/check-runs?filter=all&per_page=100",
+        _CHECK_RUNS_JQ,
+        f"the check runs of {expected}",
+    )
+    statuses = _forge_lines(
+        git,
+        policy,
+        f"repos/{upstream}/commits/{expected}/status",
+        _STATUSES_JQ,
+        f"the statuses of {expected}",
+    )
+    results = _check_results(runs, statuses)
+    offending: dict[str, set[str]] = {}
+    for context, integration_id in required:
+        verdict = _required_verdict(context, integration_id, results)
+        if verdict != "success":
+            offending.setdefault(verdict, set()).add(context)
+    if offending:
+        listed = "; ".join(
+            f"{verdict}: {', '.join(sorted(names))}" for verdict, names in sorted(offending.items())
+        )
+        advice = ""
+        if offending.keys() & {"neutral", "skipped"}:
+            advice = (
+                ". GitHub counts a neutral or skipped check as passing, but this operation lands only a "
+                "success: re-run the check, or fix the gate job so that it reports success"
+            )
+        raise GitRefused(
+            f"the required checks of {upstream} {base} are not all green on {expected} ({listed}){advice}"
+        )
+
+    args = [
+        "push",
+        # The pre-push checks run in the sandbox before this call (see the module docstring).
+        "--no-verify",
+        "--no-follow-tags",
+        "--porcelain",
+        policy.push_url(upstream),
+        f"{expected}:refs/heads/{base}",
+    ]
+    if dry_run:
+        return " ".join(git.argv(worktree.path, *args))
+    check_repository_config(git, worktree)
+    git.run(worktree.path, *args)
+    return f"fast-forwarded {upstream} {base} from {tip} to {expected}, the head of #{number}"
+
+
 def _refuse_moved_tip(git: Git, worktree: Worktree, branch: str, tip: str, when: str) -> None:
     """Refuse unless ``branch`` is still checked out in ``worktree`` at ``tip``."""
     now = git.run(worktree.path, "symbolic-ref", "--quiet", "HEAD").strip()
@@ -1913,21 +2350,16 @@ def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
     return f"moved {branch} in {worktree.path} from {previous} to {commit}{note}"
 
 
-#: Pinned on a rebase on top of `PINNED_CONFIG`: no recorded conflict
-#: resolution is replayed (`rerere` would write content no check passed), no
-#: stash is made or popped, no other branch is moved, and no editor is started.
-REBASE_CONFIG = (
-    "rerere.enabled=false",
-    "rerere.autoUpdate=false",
-    "rebase.autoStash=false",
-    "rebase.autoSquash=false",
-    "rebase.updateRefs=false",
-    "core.editor=false",
-    "sequence.editor=false",
+#: A replayed change stays on the path its commit names: the harness checks
+#: compare paths, and git would otherwise follow a file to where it was renamed.
+RENAME_CONFIG = (
+    "merge.renames=false",
+    "merge.directoryRenames=false",
 )
 
-
-#: Pinned on a cherry-pick, for the same reasons as `REBASE_CONFIG`.
+#: Pinned on a cherry-pick on top of `PINNED_CONFIG`: no recorded conflict
+#: resolution is replayed (`rerere` would write content no check passed), and
+#: no editor is started.
 CHERRY_PICK_CONFIG = (
     "rerere.enabled=false",
     "rerere.autoUpdate=false",
@@ -1936,7 +2368,14 @@ CHERRY_PICK_CONFIG = (
 )
 
 
-def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str], operation: str) -> list[str]:
+def _signing_pin(signs: bool) -> list[str]:
+    """The ``-c commit.gpgSign=...`` pin that makes a command sign, or not, as ``signs`` says."""
+    return ["-c", f"commit.gpgSign={'true' if signs else 'false'}"]
+
+
+def require_signed(
+    git: Git, worktree: Worktree, revisions: str | Sequence[str], operation: str, *, lands: bool = False
+) -> list[str]:
     """Refuse to re-sign a commit that does not already carry the user's good signature.
 
     An operation that replays commits (a rebase, a cherry-pick, a merge) signs
@@ -1953,10 +2392,12 @@ def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str],
     Whether commits are signed is read in the repository, as the replaying
     command reads it (its own ``commit.gpgSign`` and a matching ``includeIf``
     section count). Returns the ``-c commit.gpgSign=...`` pin for that command,
-    so the setting it acts on is the one checked here.
+    so the setting it acts on is the one checked here. With ``lands`` the
+    commits are pushed as they are, not signed again (`git-fast-forward-pr`),
+    and the refusal says so.
     """
     signs = git.signs_commits(worktree.path)
-    pin = ["-c", f"commit.gpgSign={'true' if signs else 'false'}"]
+    pin = _signing_pin(signs)
     if not signs:
         return pin
     spec = [revisions] if isinstance(revisions, str) else list(revisions)
@@ -1964,6 +2405,13 @@ def require_signed(git: Git, worktree: Worktree, revisions: str | Sequence[str],
     unsigned = [fields[0] for fields in (line.split() for line in output.splitlines()) if fields[1:] != ["G"]]
     if unsigned:
         shown = ", ".join(unsigned[:10]) + (" …" if len(unsigned) > 10 else "")
+        if lands:
+            raise GitRefused(
+                f"the {operation} would land commits that carry no good signature from a key you trust (your gpg "
+                f"keyring or gpg.ssh.allowedSignersFile): {shown}. Commits made through git-backport-pick or "
+                "git-commit, which sign them, show that they came through vetted operations; rebuild the branch "
+                "through those operations and retry"
+            )
         raise GitRefused(
             f"the {operation} would sign commits that carry no good signature of yours: {shown}. Commit through "
             "git-commit, or sign those commits yourself, and retry. Signatures are checked against your global "
@@ -2005,9 +2453,9 @@ def _fetch_base(git: Git, worktree: Worktree, policy: GitPolicy) -> str:
 
 
 def _require_on_base(
-    git: Git, worktree: Worktree, policy: GitPolicy, onto: str, base: str, verb: str
+    git: Git, worktree: Worktree, policy: GitPolicy, onto: str, base: str, verb: str, what: str = "onto"
 ) -> None:
-    """Refuse an ``onto`` that is not on the upstream ``base`` just fetched.
+    """Refuse an ``onto`` that is not on the upstream ``base`` just fetched; ``what`` names it.
 
     Git answers first; then ``onto`` must also be reached from ``base`` through
     parent links read with `_VerifiedObjects`, as `git-switch` reads them. Git
@@ -2016,7 +2464,7 @@ def _require_on_base(
     commit's name could otherwise make any commit look like upstream's.
     """
     refusal = (
-        f"onto {onto} is not on {policy.upstream_repo} {policy.pr_base} (fetched just now at {base}); "
+        f"{what} {onto} is not on {policy.upstream_repo} {policy.pr_base} (fetched just now at {base}); "
         f"{verb} a commit of {policy.pr_base}"
     )
     if not git.ok(worktree.path, "merge-base", "--is-ancestor", onto, base):
@@ -2083,17 +2531,121 @@ def _conflicting_paths(git: Git, worktree: Worktree) -> list[str]:
     return list(dict.fromkeys(record.partition("\t")[2] for record in records if record))
 
 
+def _merge_tree_args(ours: str, theirs: str, *options: str) -> list[str]:
+    """The command that merges two commits in the object store; it touches no branch, index or file."""
+    return ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", *options, ours, theirs]
+
+
+def _merged_tree(git: Git, worktree: Worktree, args: Sequence[str], state: str) -> str:
+    """Run a `_merge_tree_args` command and return the tree; a conflict names the paths and says ``state``."""
+    argv, completed = git._call(worktree.path, *args)
+    tree, *paths = [field for field in (completed.stdout or "").split("\0") if field] or [""]
+    if completed.returncode != 0 or not _SHA.fullmatch(tree):
+        shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
+        raise GitFailed(
+            argv,
+            completed.returncode,
+            f"{completed.stderr or ''}conflicting paths: {shown}; {state}. Resolve the conflict in the "
+            "sandbox and commit it with git-commit\n",
+        )
+    return tree
+
+
+def _sign_option(signing: Sequence[str]) -> str:
+    """`commit-tree` signs only when told to; ``signing`` is the pin `require_signed` settled on."""
+    return "-S" if signing[-1].endswith("=true") else "--no-gpg-sign"
+
+
+_AUTHOR = re.compile(rb"([^\0<>]*?) ?<([^\0<>]*)> ([0-9]+ [+-][0-9]+)")
+
+
+def _authored(objects: _VerifiedObjects, commit: str) -> tuple[bytes, bytes, bytes]:
+    """The author line, the encoding (empty when none is named) and the message of ``commit``, as stored."""
+    head, _, message = objects.get(commit, "commit").partition(b"\n\n")
+    fields = dict(line.partition(b" ")[::2] for line in reversed(head.split(b"\n")))
+    return fields.get(b"author", b""), fields.get(b"encoding", b""), message
+
+
+def _commit_again(
+    git: Git, worktree: Worktree, objects: _VerifiedObjects, commit: str, tree: str, parent: str, sign: str
+) -> str:
+    """Commit ``tree`` on ``parent`` with the author, date, encoding and message of ``commit``."""
+    original = _authored(objects, commit)
+    author, encoding, message = original
+    ident = _AUTHOR.fullmatch(author)
+    if ident is None:
+        raise GitRefused(f"the author line of {commit} cannot be read; nothing was changed")
+    name, email, date = (os.fsdecode(part) for part in ident.groups())
+    made = git.run_bytes(
+        worktree.path,
+        "-c",
+        f"i18n.commitEncoding={os.fsdecode(encoding) or 'UTF-8'}",
+        "commit-tree",
+        sign,
+        "-p",
+        parent,
+        tree,
+        stdin=message,
+        env={"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_AUTHOR_DATE": f"@{date}"},
+    )
+    new = made.decode("ascii", "replace").strip()
+    # Git tidies a name, and converts a message that is not UTF-8 and names no other encoding.
+    if _authored(objects, new) != original:
+        raise GitRefused(
+            f"git would not keep the author, encoding or message of {commit} as they are; nothing was "
+            "changed. Write that commit again in the sandbox, commit it with git-commit, and retry"
+        )
+    return new
+
+
+def _move_branch(git: Git, worktree: Worktree, branch: str, old: str, new: str, reason: str) -> None:
+    """Move the checked-out ``branch`` from ``old`` to ``new``, then the index and the working tree.
+
+    The branch moves only if it is still at ``old``, and before any file is
+    written. If the files cannot be updated it goes back.
+    """
+    ref = f"refs/heads/{branch}"
+    moved = git._call(worktree.path, "update-ref", "-m", reason, ref, new, old)[1]
+    if moved.returncode != 0:
+        _refuse_moved_tip(git, worktree, branch, old, "just before it was updated; look at it again")
+        raise GitRefused(
+            f"{branch!r} could not be moved from {old} to {new}: {(moved.stderr or '').strip()}; nothing was changed"
+        )
+    argv, updated = git._call(worktree.path, "read-tree", "-m", "-u", old, new)
+    if updated.returncode != 0:
+        back = git._call(worktree.path, "update-ref", "-m", f"undo {reason}", ref, old, new)[1]
+        if back.returncode != 0:
+            state = f"{branch} could not be put back at {old}; check it by hand before running anything there"
+        elif _has_local_changes(git, worktree):
+            state = f"{branch} is back at {old}, but some files were written; check them with git status"
+        else:
+            state = f"{branch} is still at {old} and no file was changed"
+        raise GitFailed(argv, updated.returncode, f"{updated.stderr or ''}{state}\n", updated.stdout or "")
+    now = git.run(worktree.path, "symbolic-ref", "--quiet", "HEAD").strip()
+    at = git.run(worktree.path, "rev-parse", "--verify", ref).strip()
+    if now != ref or at != new:
+        raise GitRefused(
+            f"{branch!r} was moved to {new}, but {worktree.path} is now on {now or 'a detached HEAD'} and "
+            f"{branch!r} at {at}; check it by hand before running anything there"
+        )
+
+
 def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
-    """Rebase a clean topic branch onto an upstream commit; on a conflict, abort and report it.
+    """Rebase a clean topic branch onto an upstream commit; on a conflict, stop and report it.
 
     The rebase re-creates each commit, so it signs them per the user's global
     configuration, which the sandbox cannot reach. Nothing in it is decided by
     hand: git replays each commit already on the branch onto a commit of the
     upstream ``pr_base`` (fetched here, from the policy's URL), merging the
     two sides only where that needs no decision. A conflict is never resolved
-    out here; the rebase is aborted, the branch is left where it was, and the
-    conflicting paths are named, to be resolved in the sandbox and committed
-    through `git-commit`.
+    out here; the branch is left where it was, and the conflicting paths are
+    named, to be resolved in the sandbox and committed through `git-commit`.
+
+    `git rebase` itself does not run: it keeps its list of steps in the git
+    directory and reads it back. Each commit is merged (``git merge-tree``) and
+    committed (``git commit-tree``) in the object store instead, and the branch,
+    the index and the files change once, after the last one. A conflict before
+    that leaves all of them untouched.
     """
     worktree = resolve_worktree(git, p["worktree"], policy)
     check_repository_config(git, worktree)
@@ -2109,22 +2661,18 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             "approved, so look at it again"
         )
     _refuse_local_changes(git, policy, worktree)
-    pins = [arg for pin in REBASE_CONFIG for arg in ("-c", pin)]
-    args = [
-        *pins,
-        "rebase",
-        "--no-autosquash",
-        "--no-autostash",
-        "--no-update-refs",
-        "--no-rerere-autoupdate",
-        "--empty=drop",
-        "--end-of-options",
-        onto,
-        # Named, so the rebase acts on this branch even if HEAD is switched in between.
-        branch,
-    ]
+    elsewhere = _checked_out_elsewhere(git, worktree, branch)
+    if elsewhere:
+        raise GitRefused(
+            f"{branch!r} is also checked out in {elsewhere}; its files there would be left behind"
+        )
+    pins = [arg for pin in RENAME_CONFIG for arg in ("-c", pin)]
     if dry_run:
-        return " ".join(git.argv(worktree.path, *args))
+        shown = [*pins, *_merge_tree_args(onto, "<commit>", "--merge-base=<commit>^")]
+        return (
+            " ".join(git.argv(worktree.path, *shown))
+            + f"  # and commit-tree, to rebase each <commit> of {onto}..{previous}, oldest first"
+        )
     base = _fetch_base(git, worktree, policy)
     resolve_commit(git, worktree.path, onto, "onto")
     _require_on_base(git, worktree, policy, onto, base, "rebase onto")
@@ -2138,8 +2686,8 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             "they resolved. Rebase it in the sandbox instead"
         )
     replayed = git.run(worktree.path, "rev-list", f"{onto}..{previous}").split()
-    # Each replayed commit is written outside the sandbox, one after another; none
-    # may change a harness file, so the result carries upstream's (`onto`'s).
+    # None of the replayed commits may change a harness file, not even one that a
+    # later commit changes back, so the result carries upstream's (`onto`'s).
     objects = _VerifiedObjects(git, worktree.path)
     objects.read(replayed)
     own: set[str] = set()
@@ -2155,7 +2703,7 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         )
     _refuse_harness_changes(sorted(own), repr(branch), "rebase it")
     harness = objects.harness_entries(onto, policy.harness_paths)
-    # The branch's own are written too: a conflict is undone by going back to its tip.
+    # The branch's own are read too: other content stored under their names is refused.
     own_harness = objects.harness_entries(previous, policy.harness_paths)
     objects.read([oid for mode, oid in (*harness.values(), *own_harness.values()) if mode in _FILE_MODES])
     check_repository_config(git, worktree, [onto, *replayed])
@@ -2165,30 +2713,34 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     # The checks above took time (a fetch, signatures): nothing is written if the branch moved.
     _refuse_moved_tip(git, worktree, branch, previous, "while it was checked; look at it again")
     _refuse_links(worktree)
-    argv, completed = git._call(worktree.path, *signing, *args)
-    if completed.returncode != 0:
-        paths = _conflicting_paths(git, worktree)
-        shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
-        state = _undo_stopped(git, policy, worktree, branch, previous, "rebase", own_harness, objects)
-        raise GitFailed(
-            argv,
-            completed.returncode,
-            f"{completed.stderr or ''}conflicting paths: {shown}; {state}. Resolve the conflict in the "
-            "sandbox and commit it with git-commit\n",
-            completed.stdout or "",
-        )
-    rebased = git.run(worktree.path, "rev-parse", "--verify", f"refs/heads/{branch}").strip()
-    # The checks above saw `expected`; the rebase replayed whatever the branch
-    # held when it started. If something moved it in between, say where it was,
-    # and leave putting it back to the user: a commit named in the git directory
-    # was never checked, so it is not checked out here.
-    started = git.run(worktree.path, "rev-parse", "--verify", "ORIG_HEAD").strip()
-    if started != expected:
+    # A commit whose change upstream already has is left out, as `git rebase` does.
+    marked = git.run(worktree.path, "rev-list", "--cherry-mark", "--right-only", f"{onto}...{previous}")
+    upstreamed = {line[1:] for line in marked.split() if line.startswith("=")}
+    rebased, count = onto, 0
+    for commit in reversed(replayed):
+        parent = objects.parents(commit)[0]
+        empty = objects.tree(commit) == objects.tree(parent)
+        if commit in upstreamed and not empty:
+            continue
+        merge = [*pins, *_merge_tree_args(rebased, commit, f"--merge-base={parent}")]
+        state = f"{commit} does not apply there, nothing was changed and {branch} is still at {previous}"
+        tree = _merged_tree(git, worktree, merge, state)
+        # Dropped when nothing is left of its change; a commit that was empty from the start is kept.
+        if tree == objects.tree(rebased) and not empty:
+            continue
+        rebased = _commit_again(git, worktree, objects, commit, tree, rebased, _sign_option(signing))
+        count += 1
+    # Checked in the object store, before any file is written.
+    other = _changed_harness(harness, objects.harness_entries(rebased, policy.harness_paths))
+    if other:
         raise GitRefused(
-            f"{branch!r} moved to {started} while the rebase was starting, not the approved {expected}, and "
-            f"was then rebased to {rebased}; check it by hand before running anything there"
+            f"rebasing {branch!r} would write {', '.join(other[:10])}{' …' if len(other) > 10 else ''} other "
+            f"than upstream has it; those files steer the agent harness, so nothing was changed"
         )
-    count = git.run(worktree.path, "rev-list", "--count", f"{onto}..{rebased}").strip()
+    # Signing may have waited for the user: look at the branch and the links again.
+    _refuse_moved_tip(git, worktree, branch, previous, "while its commits were replayed; look at it again")
+    _refuse_links(worktree)
+    _move_branch(git, worktree, branch, previous, rebased, f"rebase onto {onto}")
     note = _verify_harness_written(
         git, policy, worktree, harness, objects, f"rebased {branch} in {worktree.path} onto {onto}"
     )
@@ -2206,6 +2758,30 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     own, never one the agent made unsigned in the sandbox. A merge commit is
     refused, since a pick of it needs a decision about its parents.
     """
+    return _replay_one(git, policy, p, dry_run, backport=False)
+
+
+def backport_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
+    """Replay one upstream ``pr_base`` commit onto a clean topic branch with ``-x``; on a conflict, abort.
+
+    How a release-line branch is built from what was merged upstream: each
+    squash-merge commit of ``pr_base`` is replayed in turn, recording where it
+    came from. Those commits are signed by the forge, never by the user, so
+    `cherry_pick`'s signature check would refuse every one. What stands in for
+    it is where the commit is: ``pr_base`` is fetched from the policy's URL
+    during this call, and ``commit`` must be reached from the commit that
+    fetch returned through parent links re-hashed against their names, as
+    `rebase_onto` checks ``onto``, so the commit and its history are
+    upstream's; a commit only in the local object store, or behind a ref or
+    forged object in the agent-writable `.git`, is refused. The new
+    commit is signed per the user's configuration and keeps the original
+    author. Everything else is `cherry_pick`'s.
+    """
+    return _replay_one(git, policy, p, dry_run, backport=True)
+
+
+def _replay_one(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool, *, backport: bool) -> str:
+    """The body of `cherry_pick` and, with ``backport``, of `backport_pick`."""
     worktree = resolve_worktree(git, p["worktree"], policy)
     check_repository_config(git, worktree)
     commit = sha(p["commit"], "commit")
@@ -2216,11 +2792,15 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     previous = git.run(worktree.path, "rev-parse", "HEAD").strip()
     if previous != expected:
         raise GitRefused(
-            f"{branch!r} is at {previous}, not the expected {expected}; it moved since the cherry-pick was "
-            "approved, so look at it again"
+            f"{branch!r} is at {previous}, not the expected {expected}; it moved since the "
+            f"{'backport pick' if backport else 'cherry-pick'} was approved, so look at it again"
         )
     _refuse_local_changes(git, policy, worktree)
+    # Fetched first, so a commit merged upstream since the last `git-fetch` is there to resolve.
+    base = _fetch_base(git, worktree, policy) if backport and not dry_run else None
     resolve_commit(git, worktree.path, commit, "commit")
+    if base is not None:
+        _require_on_base(git, worktree, policy, commit, base, "backport", what="commit")
     parents = git.run(worktree.path, "rev-list", "--parents", "-n", "1", commit).split()[1:]
     if len(parents) != 1:
         raise GitRefused(
@@ -2230,20 +2810,18 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         return f"{branch} in {worktree.path} already contains {commit}; nothing to replay"
     # The pick writes the commit's changes outside the sandbox: it may not change
     # a harness file, so the branch keeps the ones it has. Those must be the ones
-    # on disk already, or upstream's where the branch left it.
+    # on disk already, or upstream's where the branch left it. A backported
+    # commit is upstream's, reviewed there, so it may write a harness file, but
+    # only with the content it has itself (checked after the pick).
     objects = _VerifiedObjects(git, worktree.path)
     if objects.parents(commit) != parents:
         raise GitRefused(
             f"{commit}'s parents are not the ones git reports; the object store has been tampered with"
         )
-    _refuse_harness_changes(
-        _changed_harness(
-            objects.harness_entries(parents[0], policy.harness_paths),
-            objects.harness_entries(commit, policy.harness_paths),
-        ),
-        commit,
-        "replay it",
-    )
+    own_entries = objects.harness_entries(commit, policy.harness_paths)
+    own = _changed_harness(objects.harness_entries(parents[0], policy.harness_paths), own_entries)
+    if not backport:
+        _refuse_harness_changes(own, commit, "replay it")
     harness = _harness_from_upstream(
         git,
         policy,
@@ -2254,8 +2832,9 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         "replay a commit onto it",
         fetch=not dry_run,
         known=objects.harness_entries(previous, policy.harness_paths),
+        release_lines=backport,
     )
-    pins = [arg for pin in CHERRY_PICK_CONFIG for arg in ("-c", pin)]
+    pins = [arg for pin in (*CHERRY_PICK_CONFIG, *RENAME_CONFIG) for arg in ("-c", pin)]
     args = [
         *pins,
         "cherry-pick",
@@ -2264,6 +2843,8 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         # Implies --allow-empty. Without it, a commit whose change is already there
         # makes git report the working tree's state, which enters a submodule.
         "--keep-redundant-commits",
+        # Records `(cherry picked from commit <commit>)`, which tells a later run it is there.
+        *(["-x"] if backport else []),
         "--end-of-options",
         commit,
     ]
@@ -2272,7 +2853,12 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
     check_repository_config(git, worktree, [commit])
-    signing = require_signed(git, worktree, f"{commit}^!", "cherry-pick")
+    # A backported commit is upstream's, checked above, and carries no signature of the user's.
+    signing = (
+        _signing_pin(git.signs_commits(worktree.path))
+        if backport
+        else require_signed(git, worktree, f"{commit}^!", "cherry-pick")
+    )
     # The checks above took time (a fetch, signatures): nothing is written if the branch moved.
     _refuse_moved_tip(git, worktree, branch, previous, "while it was checked; look at it again")
     _refuse_links(worktree)
@@ -2281,11 +2867,15 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         paths = _conflicting_paths(git, worktree)
         shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
         state = _undo_stopped(git, policy, worktree, branch, previous, "cherry-pick", harness, objects)
+        # A later sync finds the change on the branch by this line.
+        keep_origin = (
+            f", ending its message with the line `(cherry picked from commit {commit})`" if backport else ""
+        )
         raise GitFailed(
             argv,
             completed.returncode,
             f"{completed.stderr or ''}conflicting paths: {shown}; {state}. Make the change in the sandbox "
-            "and commit it with git-commit\n",
+            f"and commit it with git-commit{keep_origin}\n",
             completed.stdout or "",
         )
     picked = git.run(worktree.path, "rev-parse", "HEAD").strip()
@@ -2297,16 +2887,45 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"the cherry-pick landed as {picked} on {now or 'a detached HEAD'} at {' '.join(landed) or 'no commit'}, "
             f"not on {branch!r} at the approved {expected}; check it by hand before running anything there"
         )
-    tree, before, own, parent = git.run(
+    tree, before, own_tree, parent = git.run(
         worktree.path, "rev-parse", *(f"{c}^{{tree}}" for c in (picked, expected, commit, parents[0]))
     ).split()
-    if tree == before and own != parent:
+    if tree == before and own_tree != parent:
         git.run(worktree.path, "reset", "--keep", expected)
         return f"{branch} in {worktree.path} already has the change of {commit}; nothing to replay"
-    note = _verify_harness_written(
-        git, policy, worktree, harness, objects, f"replayed {commit} onto {branch} in {worktree.path}"
-    )
-    return f"replayed {commit} onto {branch} in {worktree.path}: {previous} -> {picked}{note}"
+    done = f"replayed {commit} onto {branch} in {worktree.path}"
+    if not own:
+        note = _verify_harness_written(git, policy, worktree, harness, objects, done)
+        return f"{done}: {previous} -> {picked}{note}"
+    # A backport only: each harness path the commit changed must now be exactly as
+    # the commit has it, what upstream reviewed; every other one stays the branch's.
+    wanted = {path: entry for path, entry in harness.items() if path not in own}
+    wanted.update({path: own_entries[path] for path in own if path in own_entries})
+    # The picked commit's own tree, re-hashed, decides: the index is agent-writable.
+    # The index and the files on disk are then checked against it below.
+    written = objects.harness_entries(picked, policy.harness_paths)
+    other = _changed_harness(wanted, written)
+    if other:
+        shown = ", ".join(other[:10]) + (" …" if len(other) > 10 else "")
+        reset = git._call(worktree.path, "reset", "--keep", expected)[1]
+        if reset.returncode != 0:
+            state = f"`git reset --keep {expected}` failed; check {str(worktree.path)!r} by hand"
+        else:
+            try:
+                state = f"{branch} is back at {expected}" + _verify_harness_written(
+                    git, policy, worktree, harness, objects, f"{branch} went back to {expected}"
+                )
+            except GitRefused as exc:
+                state = str(exc)
+        raise GitRefused(
+            f"the pick of {commit} would write {shown} not as upstream's {commit} has it, and a harness file "
+            f"lands only with the content upstream reviewed; {state}. Those files steer the agent harness, "
+            "so only you may merge them: bring the change to the line through its own reviewed pull request"
+        )
+    objects.read([oid for mode, oid in wanted.values() if mode in _FILE_MODES])
+    note = _verify_harness_written(git, policy, worktree, wanted, objects, done)
+    shown = ", ".join(own)
+    return f"{done}: {previous} -> {picked}; wrote the harness files {shown} as upstream's {commit} has them{note}"
 
 
 def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
@@ -2347,7 +2966,7 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
         )
     _refuse_local_changes(git, policy, worktree)
     message = f"Merge {policy.upstream_repo} {policy.pr_base} into {branch}"
-    args = ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", previous, onto]
+    args = _merge_tree_args(previous, onto)
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
     base = _fetch_base(git, worktree, policy)
@@ -2408,18 +3027,8 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
     objects.read([oid for mode, oid in harness.values() if mode in _FILE_MODES])
     check_repository_config(git, worktree, [onto])
     signing = require_signed(git, worktree, vouched, "merge")
-    argv, completed = git._call(worktree.path, *args)
-    tree, *paths = [field for field in (completed.stdout or "").split("\0") if field] or [""]
-    if completed.returncode != 0 or not _SHA.fullmatch(tree):
-        shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
-        raise GitFailed(
-            argv,
-            completed.returncode,
-            f"{completed.stderr or ''}conflicting paths: {shown}; the merge was aborted and {branch} is still "
-            f"at {previous}. Resolve the conflict in the sandbox and commit it with git-commit\n",
-        )
-    # `commit-tree` signs only when told to; `signing` is the pin `require_signed` settled on.
-    sign = "-S" if signing[-1].endswith("=true") else "--no-gpg-sign"
+    tree = _merged_tree(git, worktree, args, f"the merge was aborted and {branch} is still at {previous}")
+    sign = _sign_option(signing)
     _refuse_links(worktree)
     merged = git.run(
         worktree.path, "commit-tree", sign, "-p", expected, "-p", onto, "-m", message, tree
@@ -2453,19 +3062,49 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
 #: outside the sandbox, and harnesses keep many of them read-only in it, which
 #: is also why a branch switch inside the sandbox fails half-way. `git-switch`
 #: writes them, so it only ever writes a version that came from upstream. A
-#: project adds its own with `[git] harness_paths`.
+#: project adds its own with `[git] harness_paths`. Each harness's page in
+#: `docs/adapters/harnesses/` names its paths; a test checks that every one the
+#: container gateway write-protects is here. Instruction files (`AGENTS.md`,
+#: `.goosehints`) are ordinary content, and so is `.env`, an application's file
+#: in most projects: one that tracks it for Aider lists it in `harness_paths`.
+#: Shell tools' files are left out too: `.envrc` (direnv asks again when it
+#: changes), `mise.toml` and `.tool-versions` (tool versions, changed often).
 HARNESS_PATHS = (
     ".claude",
     ".agents",
     ".codex",
     ".gemini",
     ".cursor",
+    ".agent",  # Antigravity, legacy spelling
+    ".freehand",
+    ".goose",
+    ".grok",
+    ".junie",
+    ".kiro",
+    ".opencode",
+    "opencode.json",
+    "opencode.jsonc",
+    ".pi",
+    ".windsurf",
+    ".devin",  # Windsurf's successor
+    ".aider.conf.yml",  # its lint-cmd and test-cmd run commands
     ".github/skills",
+    ".github/hooks",  # Copilot CLI, like the entries below
+    ".github/copilot",
+    ".github/agents",  # an agent's `mcp-servers` name commands
+    ".github/extensions",
+    ".github/lsp.json",
+    ".github/mcp.json",
+    ".github/plugin",
     ".mcp.json",
     ".vscode/mcp.json",
+    ".vscode/settings.json",  # approvals: its agent can take auto-approve rules from here
     ".vscode/tasks.json",
     ".idea/runConfigurations",
     ".claude-plugin",
+    ".codex-plugin",
+    ".cursor-plugin",
+    ".goose-plugin",
     ".apache-magpie-overrides/tools/vetted-ops",
     ".apache-magpie-local/tools/vetted-ops",
     # A Subversion working copy's personal layer; a tree can carry `.svn` as plain files.
@@ -2484,6 +3123,12 @@ def _path_key(path: str) -> str:
     return "".join(c for c in composed if unicodedata.category(c) != "Cf").casefold()
 
 
+@functools.lru_cache
+def _harness_keys(extra: tuple[str, ...]) -> tuple[str, ...]:
+    """The `_path_key` of every harness path; a tree walk asks for them once per file."""
+    return tuple(_path_key(h) for h in (*HARNESS_PATHS, *extra))
+
+
 def is_harness_path(path: str, extra: Sequence[str] = ()) -> bool:
     """Whether ``path`` is, is inside, or stands in for a directory of a harness path, at any depth.
 
@@ -2492,7 +3137,7 @@ def is_harness_path(path: str, extra: Sequence[str] = ()) -> bool:
     entry), because a symlink there would redirect every harness path below it.
     ``extra`` are the policy's `harness_paths`.
     """
-    keys = [_path_key(h) for h in (*HARNESS_PATHS, *extra)]
+    keys = _harness_keys(tuple(extra))
     parts = _path_key(path).split("/")
     for start in range(len(parts)):
         tail = "/".join(parts[start:])
@@ -2502,7 +3147,14 @@ def is_harness_path(path: str, extra: Sequence[str] = ()) -> bool:
 
 
 def _upstream_base(git: Git, policy: GitPolicy, worktree: Worktree, fetch: bool = True) -> str | None:
-    """The upstream ``pr_base`` commit, asked of the policy's URL now, with its objects present.
+    """The upstream ``pr_base`` commit, as `_upstream_tip` asks for it."""
+    return _upstream_tip(git, policy, worktree, policy.pr_base, fetch)
+
+
+def _upstream_tip(
+    git: Git, policy: GitPolicy, worktree: Worktree, branch: str, fetch: bool = True
+) -> str | None:
+    """The upstream ``branch`` commit, asked of the policy's URL now, with its objects present.
 
     Never a local ref: `refs/remotes/...` lives in the agent-writable `.git`,
     so a ref there could name a commit of the agent's own as "upstream". The
@@ -2511,12 +3163,12 @@ def _upstream_base(git: Git, policy: GitPolicy, worktree: Worktree, fetch: bool 
     dry run) a commit not yet in the repository is None.
     """
     url = policy.push_url(policy.upstream_repo)
-    ref = f"refs/heads/{policy.pr_base}"
+    ref = f"refs/heads/{branch}"
     # The URL is built from the policy and starts with a scheme or `git@`, never `-`.
     lines = git.run(worktree.path, "ls-remote", url, ref).splitlines()
     found = [line.split("\t", 1)[0] for line in lines if line.endswith(f"\t{ref}")]
     if len(found) != 1 or not _SHA.fullmatch(found[0]):
-        raise GitRefused(f"{policy.upstream_repo} has no branch {policy.pr_base!r} to check against")
+        raise GitRefused(f"{policy.upstream_repo} has no branch {branch!r} to check against")
     base = found[0]
     if not git.ok(worktree.path, "cat-file", "-e", f"{base}^{{commit}}"):
         if not fetch:
@@ -2526,7 +3178,7 @@ def _upstream_base(git: Git, policy: GitPolicy, worktree: Worktree, fetch: bool 
         )
     if not git.ok(worktree.path, "cat-file", "-e", f"{base}^{{commit}}"):
         raise GitRefused(
-            f"upstream {policy.pr_base} ({base}) is missing or damaged in the repository even after fetching "
+            f"upstream {branch} ({base}) is missing or damaged in the repository even after fetching "
             "it: it moved meanwhile (retry), or the object store has been tampered with"
         )
     return base
@@ -2593,6 +3245,12 @@ class _VerifiedObjects:
     def parents(self, oid: str) -> list[str]:
         return [value for key, value in self._commit_lines(oid) if key == "parent" and _SHA.fullmatch(value)]
 
+    def tree(self, oid: str) -> str:
+        trees = [value for key, value in self._commit_lines(oid) if key == "tree"]
+        if len(trees) != 1 or not _SHA.fullmatch(trees[0]):
+            raise GitRefused(f"commit {oid} has no single tree line")
+        return trees[0]
+
     def is_ancestor(self, ancestor: str, of: str, hint: Sequence[str] = ()) -> bool:
         """Whether ``ancestor`` is reachable from ``of`` through verified parent links.
 
@@ -2616,14 +3274,25 @@ class _VerifiedObjects:
             frontier = list(dict.fromkeys(nxt))
         return ancestor in seen
 
+    def message(self, oid: str) -> str:
+        """The message of commit ``oid``, as re-hashed: everything after its header."""
+        parts = self.get(oid, "commit").split(b"\n\n", 1)
+        return parts[1].decode("utf-8", "replace") if len(parts) == 2 else ""
+
     def harness_entries(self, commit: str, extra: Sequence[str]) -> dict[str, tuple[str, str]]:
         """Every harness path in ``commit``'s tree, as ``{path: (mode, oid)}``, walked through verified trees."""
-        trees = [value for key, value in self._commit_lines(commit) if key == "tree"]
-        if len(trees) != 1 or not _SHA.fullmatch(trees[0]):
-            raise GitRefused(f"commit {commit} has no single tree line")
+        return self.entries(commit, lambda path: is_harness_path(path, extra))
+
+    def entries(
+        self, commit: str, keep: Callable[[str], bool], descend: Callable[[str], bool] = lambda _path: True
+    ) -> dict[str, tuple[str, str]]:
+        """The non-tree entries ``keep`` takes in ``commit``'s tree, as ``{path: (mode, oid)}``.
+
+        Walked through verified trees, entering only the directories ``descend`` takes.
+        """
         width = 32 if self.git.object_format == "sha256" else 20
         entries: dict[str, tuple[str, str]] = {}
-        level = [("", trees[0])]
+        level = [("", self.tree(commit))]
         while level:
             self.read([oid for _, oid in level])
             below: list[tuple[str, str]] = []
@@ -2643,8 +3312,9 @@ class _VerifiedObjects:
                         raise GitRefused(f"tree {oid} has a malformed entry {mode} {name!r}")
                     path = f"{prefix}{name}"
                     if mode == "40000":
-                        below.append((f"{path}/", child))
-                    elif is_harness_path(path, extra):
+                        if descend(path):
+                            below.append((f"{path}/", child))
+                    elif keep(path):
                         entries[path] = (mode, child)
             level = below
         return entries
@@ -2820,6 +3490,53 @@ def _fork_point(
     return fork_point
 
 
+def _on_release_line(
+    git: Git,
+    policy: GitPolicy,
+    worktree: Worktree,
+    objects: _VerifiedObjects,
+    target: str,
+    found: dict[str, tuple[str, str]],
+) -> bool:
+    """Whether ``target`` is, or reaches, the upstream tip of a `fast_forward_bases` branch with ``found``'s harness.
+
+    The tips are asked of the policy's upstream URL now, never a local ref,
+    as `_upstream_tip` asks; a tip reached from ``target`` through parent
+    links re-hashed against their names, as `_require_on_base` checks, and
+    whose harness entries (read through verified trees) are exactly
+    ``found``, means the files written are the ones that release line has
+    upstream. A harness file reaches such a tip only through a reviewed pull
+    request, or through `git-fast-forward-pr`, which lands a harness change
+    only as a verified `-x` pick of an upstream ``pr_base`` commit making the
+    same change (`_check_landing`); a committer who pushes to the branch
+    directly, outside both, is trusted as the branch's protection trusts
+    them. A tip not in the repository is not in ``target``'s history either,
+    so nothing is fetched.
+    """
+    if not policy.fast_forward_bases:
+        return False
+    url = policy.push_url(policy.upstream_repo)
+    # The URL is built from the policy and starts with a scheme or `git@`, never `-`.
+    for line in git.run(worktree.path, "ls-remote", "--heads", url).splitlines():
+        oid, _, ref = line.partition("\t")
+        branch = ref.removeprefix("refs/heads/")
+        if branch == ref or not _SHA.fullmatch(oid):
+            continue
+        if not any(fnmatch.fnmatchcase(branch, glob) for glob in policy.fast_forward_bases):
+            continue
+        if not git.ok(worktree.path, "cat-file", "-e", f"{oid}^{{commit}}"):
+            continue
+        if oid != target:
+            if not git.ok(worktree.path, "merge-base", "--is-ancestor", oid, target):
+                continue
+            between = git.run(worktree.path, "rev-list", target, f"^{oid}").split()
+            if not objects.is_ancestor(oid, target, between):
+                continue
+        if objects.harness_entries(oid, policy.harness_paths) == found:
+            return True
+    return False
+
+
 def _harness_from_upstream(
     git: Git,
     policy: GitPolicy,
@@ -2831,6 +3548,7 @@ def _harness_from_upstream(
     *,
     fetch: bool,
     known: dict[str, tuple[str, str]] | None = None,
+    release_lines: bool = False,
 ) -> dict[str, tuple[str, str]] | None:
     """``target``'s harness entries, refused unless they are upstream's where it left upstream.
 
@@ -2842,6 +3560,12 @@ def _harness_from_upstream(
     its own it does not say what is checked out. The file contents are read
     ahead, for `_verify_harness_written`. None in a dry run that would have to
     fetch upstream first.
+
+    With ``release_lines`` (`git-worktree-add`, `git-backport-pick`), a target
+    whose harness entries are exactly those at the upstream tip of a
+    `fast_forward_bases` branch, and that is that tip or reaches it, is taken
+    too (`_on_release_line`): a release line changes its harness files in its
+    own reviewed history, which `pr_base` never had.
     """
     found = objects.harness_entries(target, policy.harness_paths)
     if known is None or found != known or not _harness_on_disk(worktree, found, objects):
@@ -2849,7 +3573,11 @@ def _harness_from_upstream(
         if fork_point is None:
             return None
         expected = objects.harness_entries(fork_point, policy.harness_paths)
-        _refuse_harness_changes(_changed_harness(expected, found), name, action)
+        changed = _changed_harness(expected, found)
+        if changed and not (
+            release_lines and _on_release_line(git, policy, worktree, objects, target, found)
+        ):
+            _refuse_harness_changes(changed, name, action)
     objects.read([oid for mode, oid in found.values() if mode in _FILE_MODES])
     return found
 
@@ -3040,6 +3768,7 @@ def worktree_add(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
         "start a worktree there",
         fetch=not dry_run,
         known=known,
+        release_lines=True,
     )
     if dry_run or found is None:
         return " ".join(git.argv(checkout.path, "worktree", "add", "-b", branch, str(path), start)) + (
@@ -3575,6 +4304,17 @@ OPS: dict[str, GitOp] = {
             push_pr_head,
         ),
         GitOp(
+            "git-fast-forward-pr",
+            ("checkout", "number", "expected"),
+            "land upstream pull request <number> by fast-forwarding its base, a [git] fast_forward_bases "
+            "branch, to its head <expected> (its full SHA): refused unless the forge reports the pull request "
+            "open at <expected>, the base's upstream tip is an ancestor of it, every commit between them is "
+            "signed by a key you trust (your keyring or allowed-signers file), none changes a workflow, a local "
+            "action, .asf.yaml or a harness file unless it is a verified pick of the same upstream change, and "
+            "every required check of the base reports success on it. Never forced. No hook runs: run the pre-push checks in the sandbox first",
+            fast_forward_pr,
+        ),
+        GitOp(
             "git-worktree-sync",
             ("worktree", "commit"),
             "move a clean linked worktree's branch to <commit> (reset --keep); refused when <commit> "
@@ -3588,7 +4328,7 @@ OPS: dict[str, GitOp] = {
             "rebase the clean topic branch checked out in <worktree> onto <onto>, a full SHA on a "
             "branch git-fetch brought in; <expected> is the branch's current full SHA. Re-signs per "
             "the user's global git config; refused when a replayed commit changes a file that steers "
-            "the agent harness; on a conflict, aborts and names the conflicting paths",
+            "the agent harness; on a conflict, changes nothing and names the conflicting paths",
             rebase_onto,
         ),
         GitOp(
@@ -3599,6 +4339,15 @@ OPS: dict[str, GitOp] = {
             "<commit> must already carry the user's signature; refused when <commit> changes a file that "
             "steers the agent harness; on a conflict, aborts and names the paths",
             cherry_pick,
+        ),
+        GitOp(
+            "git-backport-pick",
+            ("worktree", "commit", "expected"),
+            "replay one plain <commit> of the upstream pr_base (fetched by the operation) onto the clean "
+            "topic branch checked out in <worktree> with -x, keeping its author; <expected> is the branch's "
+            "current full SHA. Signs per the user's global git config; refused when <commit> is not on "
+            "upstream or changes a file that steers the agent harness; on a conflict, aborts and names the paths",
+            backport_pick,
         ),
         GitOp(
             "git-merge-upstream",

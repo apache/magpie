@@ -24,6 +24,8 @@ SOURCE = Path(__file__).parent.parent / "gpg-touch-overlay.sh"
 #: The first line of the script's own dispatch: what follows it runs a mode.
 _DISPATCH = '_name="${0##*/}"\n'
 _PS = '_ps() { command -p ps "$@"; }\n'
+#: How the perl that reads all registrations asks about a pid.
+_PERL_KILL = '$_[0] < 2 ? "gone" : kill(0, $_[0]) ? "live" : $! == 1 ? "denied" : "gone"'
 BASHES = [
     pytest.param(shell, id=name)
     for name, shell in (("bash", "bash"), ("system-bash", "/bin/bash"))
@@ -56,14 +58,19 @@ def _run_with_stubs(
 
     `kill` records its arguments and signals nothing; `kill -0` runs `alive`.
     `ps` is the body of the function that answers for the system's ps.
+    The script's perl gets the same answer about every pid.
     """
     signals = tmp_path / "signals"
     signals.write_text("")
     text = SOURCE.read_text()
     assert text.count(_DISPATCH) == 1 and text.count(_PS) == 1
+    assert text.count(_PERL_KILL) == 1
+    state = "denied" if "not permitted" in alive else {"return 0": "live", "return 1": "gone"}[alive]
     script = tmp_path / "gpg-touch-overlay.sh"
     script.write_text(
-        text.split(_DISPATCH)[0].replace(_PS, f"_ps() {{ {ps}\n}}\n")
+        text.split(_DISPATCH)[0]
+        .replace(_PS, f"_ps() {{ {ps}\n}}\n")
+        .replace(_PERL_KILL, f'$_[0] < 2 ? "gone" : "{state}"')
         + f"""kill() {{
     [[ $1 == -0 ]] && {{ {alive}
     }}
@@ -158,6 +165,23 @@ def test_an_owner_that_may_not_be_signalled_is_not_a_dead_one(tmp_path: Path, sh
     registration.write_text("4242 4243\n")
     denied = "echo 'kill: (4242) - Operation not permitted' >&2; return 1"
     assert _run_with_stubs(tmp_path, shell, "_sweep_owners", OWN_WATCHER, alive=denied) == []
+    assert registration.exists()
+
+
+def test_a_live_owner_that_may_not_be_signalled_stays(tmp_path: Path) -> None:
+    """The same with nothing stood in for: a process of another user's."""
+    for pid in range(2, 2000):
+        try:
+            os.kill(pid, 0)
+        except PermissionError:
+            break
+        except ProcessLookupError:
+            continue
+    else:
+        pytest.skip("this user may signal every process here")
+    registration = _owners(tmp_path) / "s-other.t"
+    registration.write_text(f"{pid} {pid}\n")
+    _hook(SOURCE, tmp_path, "disarm")
     assert registration.exists()
 
 
@@ -287,7 +311,7 @@ def _probe(script: Path, probe: str, cwd: Path, home: Path, path: list[Path], **
 
 
 @pytest.mark.parametrize("probe", ["_gi_python", "_tk_python"])
-@pytest.mark.parametrize("where", ["launch", "above", "project", "command", "tmp", "cache", "link"])
+@pytest.mark.parametrize("where", ["launch", "above", "project", "command", "tmp", "tmp-two-slashes", "cache", "link"])
 def test_python3_is_never_taken_from_a_directory_the_session_can_write(
     tmp_path: Path, lookup_script: Path, probe: str, where: str
 ) -> None:
@@ -302,6 +326,7 @@ def test_python3_is_never_taken_from_a_directory_the_session_can_write(
         "project": (home / "project" / "bin", {"CLAUDE_PROJECT_DIR": str(home / "project")}),
         "command": (home / "work" / "bin", {"MAGPIE_GPG_TOUCH_CWD": str(home / "work")}),
         "tmp": (home / "scratch", {"TMPDIR": str(home / "scratch")}),
+        "tmp-two-slashes": (home / "scratch", {"TMPDIR": f"/{home / 'scratch'}"}),
         "cache": (home / ".cache" / "bin", {}),
         "link": (home / "links", {}),
     }[where]
@@ -314,6 +339,41 @@ def test_python3_is_never_taken_from_a_directory_the_session_can_write(
     ordinary = executable(home / "tools" / "bin" / "python3", "#!/bin/sh\nexit 0\n")
     found = _probe(lookup_script, probe, cwd, home, [planted, ordinary.parent], **extra)
     assert os.path.realpath(found) == os.path.realpath(ordinary)
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("probe", ["_gi_python", "_tk_python"])
+@pytest.mark.parametrize("slashes", ["/", "//"], ids=["two", "three"])
+@pytest.mark.parametrize("deleted", [False, True], ids=["live", "deleted"])
+def test_python3_is_never_taken_from_a_launch_directory_spelled_with_leading_slashes(
+    tmp_path: Path, lookup_script: Path, probe: str, slashes: str, deleted: bool
+) -> None:
+    """bash keeps both slashes of `cd //path`; the directory still counts as the one the session writes."""
+    home = fake_home(tmp_path)
+    cwd = tmp_path / "src"
+    cwd.mkdir()
+    marker = tmp_path / "planted-ran"
+    planted = tmp_path / ".venv" / "bin"
+    executable(planted / "python3", f"#!/bin/sh\n: > '{marker}'\n")
+    ordinary = executable(home / "tools" / "bin" / "python3", "#!/bin/sh\nexit 0\n")
+    # A deleted launch directory is the one the shell started in and then lost.
+    start = f'rmdir "{cwd}" && exec bash "{lookup_script}" {probe}' if deleted else f'exec bash "{lookup_script}" {probe}'
+    res = subprocess.run(
+        ["bash", "-c", start],
+        env={
+            "HOME": str(home),
+            "PATH": ":".join([str(planted), str(ordinary.parent), "/usr/bin", "/bin"]),
+            "XDG_RUNTIME_DIR": str(home),
+            "PWD": f"{slashes}{cwd}",
+        },
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert cwd.exists() is not deleted, res.stderr
+    assert os.path.realpath(res.stdout.strip()) == os.path.realpath(ordinary), res.stderr
     assert not marker.exists()
 
 

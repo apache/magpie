@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -215,6 +216,57 @@ def test_rounds_converge(tmp_path):
     assert not plan.exists()
 
 
+def _managed_policy(
+    responses: dict[_Key, dict[str, Any]], role: str, name: str, statement: dict[str, Any]
+) -> None:
+    """Attach the customer managed policy *name*, holding *statement*, to *role*."""
+    arn = f"arn:aws:iam::{ACCOUNT}:policy/{name}"
+
+    def record(operation: str, params: dict[str, str], result: dict[str, Any]) -> None:
+        responses[operation, tuple(sorted(params.items()))] = {"result": result}
+
+    record("aws-iam-get-role", {"role": role}, {"Role": {"Arn": f"arn:aws:iam::{ACCOUNT}:role/{role}"}})
+    record("aws-iam-list-role-policies", {"role": role}, {"PolicyNames": []})
+    record("aws-iam-list-attached-role-policies", {"role": role}, {"AttachedPolicies": [{"PolicyArn": arn}]})
+    record("aws-iam-get-policy", {"policy_arn": arn}, {"Policy": {"DefaultVersionId": "v1"}})
+    record(
+        "aws-iam-get-policy-version",
+        {"policy_arn": arn, "version": "v1"},
+        {"PolicyVersion": {"Document": {"Statement": [statement]}}},
+    )
+
+
+@pytest.mark.parametrize(
+    ("last_action", "expected"), [("ecs:UpdateService", "PASS"), ("cloudtrail:StopLogging", "UNKNOWN")]
+)
+def test_rounds_converge_on_the_named_roles_ci_may_assume(tmp_path, monkeypatch, last_action, expected):
+    responses = _responses()
+    role_arn = f"arn:aws:iam::{ACCOUNT}:role"
+    attached = responses["aws-iam-list-attached-role-policies", (("role", "publish"),)]["result"]
+    ci_policy = attached["AttachedPolicies"][0]["PolicyArn"]
+    version = next(
+        response["result"]
+        for (operation, params), response in responses.items()
+        if operation == "aws-iam-get-policy-version" and ("policy_arn", ci_policy) in params
+    )
+    roles = [f"deploy-{number}" for number in range(6)]
+    version["PolicyVersion"]["Document"]["Statement"].append(
+        {"Effect": "Allow", "Action": "sts:AssumeRole", "Resource": [f"{role_arn}/{role}" for role in roles]}
+    )
+    for role in roles:
+        nested = {"Effect": "Allow", "Action": "sts:AssumeRole", "Resource": f"{role_arn}/{role}-task"}
+        _managed_policy(responses, role, role, nested)
+        last = {"Effect": "Allow", "Action": last_action, "Resource": "*"}
+        _managed_policy(responses, f"{role}-task", f"{role}-task", last)
+    monkeypatch.setattr(sys.modules[__name__], "_responses", lambda scenario="": responses)
+    config = _config(tmp_path, aws=_aws(ACCOUNT))
+    assert _converge(tmp_path, config, ACCOUNT, "") == 0
+    _, _, out = _evaluate(tmp_path, config)
+    row = _rows(out)["H-CL-15"]
+    assert row["status"] == expected, row["evidence"]
+    assert "not read" not in row["evidence"]
+
+
 def test_a_round_that_adds_nothing_is_the_last(tmp_path):
     config = _config(tmp_path, aws=_aws(ACCOUNT))
     summary, code, _ = _plan(tmp_path, config)
@@ -240,7 +292,8 @@ def test_a_round_that_answers_some_reads_goes_on(tmp_path):
     assert summary["round"] == 2
 
 
-def test_round_limit_reports_not_converged(tmp_path):
+def test_round_limit_reports_not_converged(tmp_path, monkeypatch):
+    monkeypatch.setattr(cloud_audit, "MAX_ROUNDS", 6)
     config = _config(tmp_path, aws=_aws(ACCOUNT))
     responses = _responses()
     for _ in range(cloud_audit.MAX_ROUNDS):
@@ -301,8 +354,8 @@ def test_a_stale_plan_is_removed_even_when_planning_fails(tmp_path):
     assert not plan.exists()
 
 
-def test_the_written_plan_is_one_batch_accepts(tmp_path):
-    cloud_batch = pytest.importorskip("vetted_ops.cloud_batch")
+def test_the_written_plan_is_one_batch_accepts(tmp_path, vetted_ops):
+    cloud_batch = vetted_ops("cloud_batch")
     _, code, plan = _plan(tmp_path, _config(tmp_path, aws=_aws(ACCOUNT)))
     assert code == 10
     loaded = cloud_batch.load_plan(plan)
@@ -557,6 +610,16 @@ def test_suggest_aws_from_role_arn(tmp_path):
     assert summary["grant"] == sorted(cloud_audit.aws.CATALOGUE_OPERATIONS)
 
 
+def test_suggest_aws_names_roles_by_arn_across_accounts(tmp_path):
+    other = AWS_WORKFLOW.replace("123456789012", "210987654321")
+    (tmp_path / "project/.github/workflows").mkdir(parents=True)
+    (tmp_path / "project/.github/workflows/other.yml").write_text(other, encoding="utf-8")
+    summary, _ = _suggest(tmp_path, "aws", AWS_WORKFLOW)
+    identities = summary["config_block"]["identities"]
+    assert len(identities) == 2
+    assert all(name.startswith("arn:aws:iam::") and name.endswith("ci-release") for name in identities)
+
+
 def test_suggest_leaves_secret_expressions_missing(tmp_path):
     import tomllib
 
@@ -805,6 +868,48 @@ def test_configured_identities_reach_the_adapter(provider, scope, reads):
     )
     assert adapter.discover_ci_identities(REPO) == ()
     assert adapter.undiscovered_identities() == ("ci-release",)
+
+
+@pytest.mark.parametrize(
+    ("provider", "scopes_key", "listed", "identity", "reads"),
+    [
+        (
+            "aws",
+            "accounts",
+            ["123456789012", "210987654321"],
+            "arn:aws:iam::210987654321:role/release",
+            {
+                "aws-iam-list-oidc-providers": {"OpenIDConnectProviderList": []},
+                "aws-iam-list-roles": {"Roles": []},
+            },
+        ),
+        (
+            "gcp",
+            "projects",
+            ["acme-widget", "acme-other"],
+            "release@acme-other.iam.gserviceaccount.com",
+            {
+                "gcp-projects-get-ancestors-iam-policy": [],
+                "gcp-wif-pools-list": [],
+                "gcp-project-get-iam-policy": {"bindings": []},
+                "gcp-service-accounts-list": [],
+            },
+        ),
+    ],
+)
+def test_an_identity_of_another_scope_needs_that_scope_configured(
+    provider, scopes_key, listed, identity, reads
+):
+    runner = cast(Any, lambda op, params: reads[op])
+
+    def left_out(audited):
+        block = {scopes_key: audited, "identities": [identity]}
+        adapter = cloud_audit.build_adapter(provider, listed[0], {"cloud": {provider: block}}, runner)
+        adapter.discover_ci_identities(REPO)
+        return adapter.undiscovered_identities()
+
+    assert left_out(listed) == ()
+    assert left_out(listed[:1]) == (identity,)
 
 
 def test_azure_string_identities_keep_their_meaning(tmp_path):

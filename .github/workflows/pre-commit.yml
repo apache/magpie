@@ -19,15 +19,20 @@
 name: prek
 
 on:  # yamllint disable-line rule:truthy
-  # Called by `ci.yml`, which owns the pull-request / push triggers and the
-  # concurrency group (a group here would share `ci.yml`'s name and cancel it).
+  # Called by `ci.yml`, which owns the triggers and the concurrency group (a
+  # group here would share `ci.yml`'s name and cancel it), and picks the runner.
   workflow_call:
+    inputs:
+      runner:
+        description: The GitHub-hosted runner label both jobs run on (`ci.yml` picks it).
+        type: string
+        required: true
 
 permissions: {}
 
-# The static checks run as two parallel jobs, gathered by the `prek-ok` job at
-# the bottom. `ci.yml` calls this workflow from its own `prek` job, so the
-# required status check named in `.asf.yaml` is `prek / prek-ok`.
+# The static checks run as two parallel jobs. `ci.yml` calls this workflow
+# from its own `prek` job and gates the result in its `ci-ok` job, the
+# required status check named in `.asf.yaml`.
 #
 # Split because one serial job made every PR wait for the sum of its parts.
 # Measured on a PR run on `ubuntu-slim` (2026-11-28): ~50s of setup before the
@@ -50,20 +55,20 @@ permissions: {}
 # them: it builds every hook env first, so what it saves serves the other job.
 # Parallel jobs saving the same key would race, and the loser saves nothing.
 #
-# Each job runs in two shapes, split by event.
+# Both jobs run on the runner `ci.yml` picks: `ubuntu-26.04` (4 vCPUs) unless
+# the pull request asks for another with a `ci-runner:<label>` label. Pull
+# requests ran on `ubuntu-slim` for a while, since a diff of a handful of files
+# gives prek's extra cores little to split, but that queue grew long enough
+# that a slim job waited many times longer for a runner than it ran.
 #
-# On a pull request the hooks run only over the files the PR changed
-# (`--from-ref` / `--to-ref`, see `PREK_SCOPE`), which is a handful of files
-# rather than ~4.9k, so the extra cores prek would split file lists across buy
-# nothing and the PR run sits on `ubuntu-slim` (1 vCPU, container-based, 5 GB,
-# killed at 15 minutes) with the other jobs #1190 moved there.
+# Each job runs in two shapes, split by event. On a pull request the hooks run
+# only over the files the PR changed (`--from-ref` / `--to-ref`, see
+# `PREK_SCOPE`). On the canary of `main` they run over the whole tree
+# (`--all-files`), the run that has to be exhaustive: it sees files a PR did
+# not touch.
 #
-# On a push to `main` the hooks run over the whole tree (`--all-files`), which
-# is where the cores do pay, and it is the run that has to be exhaustive — it
-# sees files a PR did not touch — so it stays on `ubuntu-latest`.
-#
-# `ubuntu-slim`'s 15-minute container kill does not apply on `ubuntu-latest`,
-# so every job sets `timeout-minutes: 15` to keep that ceiling on `main` too
+# `ubuntu-slim` stops a job at 15 minutes and the other runners do not, so
+# every job sets `timeout-minutes: 15` to keep that ceiling everywhere
 # (~4x the slowest run observed, including a 674s outlier on a throttled host)
 # instead of the 6-hour default.
 #
@@ -81,11 +86,11 @@ permissions: {}
 jobs:
   hooks:
     name: prek (hooks)
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && 'ubuntu-slim'
-      || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
+      # `actions: read`: the stash restore lists this repository's artifacts.
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -104,23 +109,32 @@ jobs:
       # (`tools/dev/run-workspace-check.sh`, `uv run --directory <member>`) and
       # the `uv tool install prek` below. Minimum version: root
       # `pyproject.toml`, `[tool.uv] required-version`.
-      # The two jobs share one uv cache and one prek hook-env cache, and
-      # this job is the only one that saves either. Two jobs that enable the
-      # cache under the same key otherwise race to save it when they run
-      # concurrently — "Unable to reserve cache with key …, another job may be
-      # creating this cache" — so the other restores with saving turned off.
-      #
-      # `cache-suffix` still sets this workflow's slot apart from the other
-      # workflows' (`setup-uv` derives its key from the runner, arch, Python
-      # version and lock files only), and must match in both jobs.
+      # The two jobs share one uv stash and one prek hook-env cache, and this
+      # job is the only one that saves either: two concurrent saves of one key
+      # would race.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
           UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
-          enable-cache: true
-          cache-suffix: "prek"
+          enable-cache: false
+      # uv's cache lives in an ASF stash (`apache/infrastructure-actions/stash`,
+      # a workflow artifact), not in the Actions cache: artifacts have no
+      # repository-wide 10 GB limit to evict from. A stash is looked up in this
+      # run, then this branch, then a pull request's base branch, by its exact
+      # key, so the key holds no lock hash: uv fetches what an older cache
+      # lacks. `types-links-mods` restores this job's stash.
+      # A stash that cannot be read only means uv downloads again.
+      - name: Point uv's cache at the stash directory
+        run: echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
+      - name: Restore uv's cache
+        id: uv-stash
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/restore@2ba2d16a22869fc6627d176d97bd6f8dd4ef49b9  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-prek-${{ inputs.runner }}
+          path: ${{ runner.temp }}/uv-cache
       # `--all-packages` because the root has `package = false`: without it the
       # member packages and their `[project.scripts]` entry points are skipped.
       # `--group dev` brings ruff (and the rest of the shared toolchain).
@@ -160,15 +174,20 @@ jobs:
             ~/.cache/prek/*
             !~/.cache/prek/cache
           # Bump the version whenever the archive must start over rather than
-          # carry the previous one forward through `restore-keys`.
-          key: prek-v4-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          # carry the previous one forward through `restore-keys`. The
+          # architecture is in the key because the hook envs hold native
+          # binaries, which an arm64 runner cannot use from an x64 archive.
+          key: prek-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}
           restore-keys: |
-            prek-v4-${{ runner.os }}-
+            prek-v4-${{ runner.os }}-${{ runner.arch }}-
       # Install prek via uv (rather than via the `j178/prek-action` action) so
       # the `[tool.uv] exclude-newer` cooldown in the root `pyproject.toml`
       # applies to the prek install as well.
       - name: Install prek
-        run: uv tool install prek
+        # The version `uv.lock` records: `uv tool install` does not read the lock file.
+        run: |
+          version=$(awk '/^name = "prek"$/ { getline; gsub(/[^0-9.]/, ""); print; exit }' uv.lock)
+          uv tool install "prek==${version:?}"
       # Build every hook's environment, not only those this run fires, because
       # this job writes the cache the others read. A pull request runs only the
       # hooks its diff matches, and the cache saves once per key, so without
@@ -209,14 +228,29 @@ jobs:
       - name: Prune unused prek hook environments
         if: ${{ !cancelled() }}
         run: prek cache gc
+      # Saved on `main` (the canary keeps the base branch's stash fresh) and on
+      # a pull request only when it found none to restore. `--ci` keeps what
+      # uv built from source and drops downloaded wheels, which fetch as fast
+      # as a stash restores (what `setup-uv` pruned to before).
+      - name: Prune uv's cache for the stash
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.uv-stash.outputs.stash-hit != 'true') }}
+        run: uv cache prune --ci
+      - name: Save uv's cache
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.uv-stash.outputs.stash-hit != 'true') }}
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/save@2ba2d16a22869fc6627d176d97bd6f8dd4ef49b9  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-prek-${{ inputs.runner }}
+          path: ${{ runner.temp }}/uv-cache
+          include-hidden-files: true
 
   types-links-mods:
     name: prek (type check, links, Claude Code mods)
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && 'ubuntu-slim'
-      || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
+      # `actions: read`: the stash restore lists this repository's artifacts.
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -225,16 +259,22 @@ jobs:
           # Full history on a pull request for the type-check and floor steps'
           # `--from-ref`; see `hooks`.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-      # The `hooks` job's uv cache, restored only: that job alone saves it.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
           UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
-          enable-cache: true
-          cache-suffix: "prek"
-          save-cache: false
+          enable-cache: false
+      # The `hooks` job's uv stash, restored only: that job alone saves it.
+      - name: Point uv's cache at the stash directory
+        run: echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
+      - name: Restore uv's cache (saved by the hooks job)
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/restore@2ba2d16a22869fc6627d176d97bd6f8dd4ef49b9  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-prek-${{ inputs.runner }}
+          path: ${{ runner.temp }}/uv-cache
       # `check-claude-floor` runs through `magpie-python`, which only runs an
       # installed interpreter; `uv sync` installs one but links none onto
       # PATH, so install 3.14 explicitly, as the `hooks` job does.
@@ -258,11 +298,14 @@ jobs:
           path: |
             ~/.cache/prek/*
             !~/.cache/prek/cache
-          key: prek-v4-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          key: prek-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}
           restore-keys: |
-            prek-v4-${{ runner.os }}-
+            prek-v4-${{ runner.os }}-${{ runner.arch }}-
       - name: Install prek
-        run: uv tool install prek
+        # The version `uv.lock` records: `uv tool install` does not read the lock file.
+        run: |
+          version=$(awk '/^name = "prek"$/ { getline; gsub(/[^0-9.]/, ""); print; exit }' uv.lock)
+          uv tool install "prek==${version:?}"
       # The link check runs over the whole repository on every event, `main`
       # and pull request alike — `PREK_SCOPE` does not apply.
       #
@@ -283,20 +326,27 @@ jobs:
       # hook is `language: rust`, so prek would `cargo install` it, a
       # multi-minute compile on `ubuntu-slim`'s one vCPU and the biggest thing
       # in the hook-env cache (#2175). The release tarball is pinned by version
-      # and SHA-256 (the digest GitHub reports for the asset); the static musl
-      # build runs on both runner images. The arguments are the hook's own,
+      # and SHA-256 (the digest GitHub reports for each asset), one per runner
+      # architecture; the static musl builds run on every runner image. The
+      # arguments are the hook's own,
       # from `.pre-commit-config.yaml`: keep the two in step. Contributors
       # still run the hook locally through prek.
       - name: Install lychee (pinned prebuilt release)
         env:
           LYCHEE_VERSION: "0.24.2"
-          LYCHEE_SHA256: "73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5"
+          LYCHEE_SHA256_X64: "73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5"
+          LYCHEE_SHA256_ARM64: "5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535"
         run: |
+          case "${RUNNER_ARCH}" in
+            X64) arch=x86_64; sha="${LYCHEE_SHA256_X64}" ;;
+            ARM64) arch=aarch64; sha="${LYCHEE_SHA256_ARM64}" ;;
+            *) echo "::error::no pinned lychee build for ${RUNNER_ARCH}"; exit 1 ;;
+          esac
           dir="$RUNNER_TEMP/lychee"
           mkdir -p "$dir/bin"
           curl -sSfL --retry 3 --retry-all-errors --retry-delay 2 -o "$dir/lychee.tar.gz" \
-            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-x86_64-unknown-linux-musl.tar.gz"
-          echo "${LYCHEE_SHA256}  $dir/lychee.tar.gz" | sha256sum --check --strict
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-${arch}-unknown-linux-musl.tar.gz"
+          echo "${sha}  $dir/lychee.tar.gz" | sha256sum --check --strict
           tar -xzf "$dir/lychee.tar.gz" -C "$dir"
           bin="$(find "$dir" -path "$dir/bin" -prune -o -type f -name lychee -print | head -n 1)"
           test -n "$bin"
@@ -353,30 +403,3 @@ jobs:
             github.event.pull_request.base.sha)
             || '--all-files' }}
         run: prek run check-claude-floor --hook-stage manual --color=always $PREK_SCOPE
-
-  prek-ok:
-    # The required status check (`.asf.yaml`: `prek / prek-ok`, called from
-    # `ci.yml`). Gathering the jobs here
-    # means adding, removing or renaming one needs no `.asf.yaml` change.
-    name: prek-ok
-    runs-on: ubuntu-slim
-    needs: [hooks, types-links-mods]
-    # `always()` — without it this job is *skipped* when a needed job fails,
-    # and a skipped required check does not block merging.
-    if: always()
-    permissions: {}
-    steps:
-      - name: Assert every static-check job passed
-        shell: bash
-        env:
-          HOOKS: ${{ needs.hooks.result }}
-          TYPES_LINKS_MODS: ${{ needs.types-links-mods.result }}
-        # Each job always runs, so anything but `success` (`failure`,
-        # `cancelled`, or an unexpected `skipped`) fails the gate.
-        run: |
-          status=0
-          for pair in "hooks=$HOOKS" "types-links-mods=$TYPES_LINKS_MODS"; do
-            echo "$pair"
-            [ "${pair#*=}" = "success" ] || status=1
-          done
-          exit "$status"

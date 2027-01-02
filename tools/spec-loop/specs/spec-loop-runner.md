@@ -52,7 +52,8 @@ and never opens a pull request.
   marker helpers used by the runner and fixture tests.
 - `tools/spec-loop/tests/test_runner_fixtures.sh` — deterministic
   fixture tests for prompt assembly, harness command construction, and
-  `.last-sync` marker helpers; executed by `spec-validate`.
+  `.last-sync` marker helpers; executed by the
+  `spec-loop-runner-fixtures` prek hook when the runner changes.
 - `tools/spec-loop/PROMPT_plan.md` — gap-analysis prompt that rewrites
   `IMPLEMENTATION_PLAN.md`.
 - `tools/spec-loop/PROMPT_build.md` — implementation prompt for exactly
@@ -101,12 +102,13 @@ and never opens a pull request.
 - **Deterministic scope mapping.** When `.last-sync` names a previous sync,
   the runner lists the paths changed since it
   (`git diff --name-only <prev>..<BASE_HEAD> -- <SPEC_LOOP_UPDATE_PATHSPEC>`, defined once
-  in `lib.sh`: `plugins skills .claude/skills tools docs projects organizations .github`
+  in `lib.sh`: `plugins skills .agents/skills .claude/skills tools docs projects organizations .github`
   plus `AGENTS.md` and `README.md`),
   pipes them through `spec-scope`, and appends the specs it returns as
   likely relevant. `spec-scope` maps a skill edit, which git reports under
   `plugins/<plugin>/skills/<alias>/`, back to `skills/<name>/` through the
   `skills/` symlinks, so a spec's 'Skill: `<name>`' bullet matches it.
+  Changes to `.agents/skills/magpie-<name>` and its Claude Code relay also match that bullet.
   The mapping is advisory: a `spec-scope` failure is
   silently skipped and the agent still reads the raw path list.
 - **Single flight.** Before its first iteration the runner creates the

@@ -1511,3 +1511,31 @@ def test_collect_snapshot_passes_publishing_targets(contract, baseline) -> None:
     assert seen == [("s3://live",), ("s3://dist",)]
     assert default.publishing_targets == ("s3://live",)
     assert explicit.publishing_targets == ("s3://dist",)
+
+
+@pytest.mark.parametrize("measure", [f"H-CL-0{number}" for number in range(1, 9)])
+def test_no_identity_measure_passes_with_a_configured_identity_left_out(contract, baseline, measure) -> None:
+    assert contract.evaluate_measure(measure, baseline.snapshot, baseline.parameters)["status"] == "PASS"
+    snapshot = replace(baseline.snapshot, undiscovered_identities=("release",))
+    result = contract.evaluate_measure(measure, snapshot, baseline.parameters)
+    assert result["status"] == "UNKNOWN"
+    assert "release" in result["evidence"]
+    assert "long-lived credential" in result["confirm"]
+
+
+def test_a_static_credential_stays_a_gap_with_a_configured_identity_left_out(contract, baseline) -> None:
+    (state,) = baseline.snapshot.identities
+    credential = contract.StaticCredential("access key", "AKIA", None, None)
+    snapshot = replace(
+        baseline.snapshot,
+        identities=(replace(state, static_credentials=(credential,)),),
+        undiscovered_identities=("release",),
+    )
+    assert contract.evaluate_measure("H-CL-01", snapshot, baseline.parameters)["status"] == "GAP"
+
+
+def test_hcl15_pass_names_what_it_does_not_judge(contract, baseline) -> None:
+    snapshot = replace(baseline.snapshot, audit_logging=_audit(contract))
+    result = contract.evaluate_measure("H-CL-15", snapshot, baseline.parameters)
+    assert result["status"] == "PASS"
+    assert "not judged" in result["evidence"]

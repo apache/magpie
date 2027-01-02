@@ -196,7 +196,7 @@ Before running its default behaviour, this skill consults
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/release-verify-rc.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
+See [Project rules](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -279,7 +279,8 @@ it saves the configuration, builds `commands` (one resolved command per step) an
 ## Step 1 — Fetch RC inventory
 
 Download `staging_url` (derived in Step 0) into a scratch directory `<staging-copy>`
-(on dist.apache.org, `svn export <staging_url> <staging-copy>`)
+(on dist.apache.org, `svn export <staging_url> <staging-copy>`;
+under `release_dist_backend = atr`, the user runs `atr download <atr-project> <version> <file> <staging-copy>` per file in their own terminal)
 and `keys_file_url` into a file `<keys-file>` beside it.
 If either download fails, stop: the step is `FAIL`, reported with the URL that failed.
 

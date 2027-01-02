@@ -471,6 +471,106 @@ def test_version_manifest_outside_tree_is_fail(tmp_path: Path, capsys: pytest.Ca
     assert out["results"] == [{"file": manifest.partition("=")[0], "extracted": None, "match": False, "detail": "outside --tree"}]
 
 
+def _plugins(tree: Path, **versions: str) -> None:
+    for name, version in versions.items():
+        manifest = tree / "plugins" / f"foo-{name}" / "meta" / "VERSION"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(f"{version}\n")
+
+
+def test_version_manifest_pattern_checks_every_match(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tree = tmp_path / "rc"
+    _plugins(tree, b="2.11.0", a="2.11.0")
+    (tree / "plugins" / "other").mkdir()  # another prefix
+    (tree / "plugins" / "foo-docs").mkdir()  # holds no such file
+    (tree / "plugins" / "foo-notes.txt").write_text("not a directory\n")
+    pattern = "plugins/foo-<name>/meta/VERSION"
+    out = run(capsys, "version", "--tree", str(tree), "--expected", "2.11.0", "--manifest", pattern)
+    assert out["status"] == "PASS"
+    assert out["results"] == [
+        {"file": "plugins/foo-a/meta/VERSION", "extracted": "2.11.0", "match": True},
+        {"file": "plugins/foo-b/meta/VERSION", "extracted": "2.11.0", "match": True},
+    ]
+
+    _plugins(tree, c="2.11.0.dev0")
+    out = run(capsys, "version", "--tree", str(tree), "--expected", "2.11.0", "--manifest", pattern)
+    assert out["status"] == "FAIL"
+    assert [r["match"] for r in out["results"]] == [True, True, False]
+
+
+def test_version_manifest_pattern_takes_a_regex(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tree = tmp_path / "rc"
+    for name in ("a", "b"):
+        (tree / name).mkdir(parents=True)
+        (tree / name / "plugin.json").write_text('{"version": "2.11.0"}\n')
+    manifest = '<name>/plugin.json="version": "(?P<v>[^"]+)"'
+    out = run(capsys, "version", "--tree", str(tree), "--expected", "2.11.0", "--manifest", manifest)
+    assert out["status"] == "PASS"
+    assert [r["file"] for r in out["results"]] == ["a/plugin.json", "b/plugin.json"]
+
+
+def test_version_manifest_pattern_stays_within_one_segment(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tree = tmp_path / "rc"
+    (tree / "a" / "b").mkdir(parents=True)
+    (tree / "a" / "b" / "VERSION").write_text("2.11.0\n")
+    out = run(capsys, "version", "--tree", str(tree), "--expected", "2.11.0", "--manifest", "<name>/VERSION")
+    assert out["status"] == "FAIL"
+    assert out["results"] == [{"file": "<name>/VERSION", "extracted": None, "match": False, "detail": "no file matches <name>/VERSION"}]
+    out = run(capsys, "version", "--tree", str(tree), "--expected", "2.11.0", "--manifest", "<one>/<two>/VERSION")
+    assert out["status"] == "PASS"
+
+
+def test_version_manifest_pattern_without_a_match_is_fail_beside_a_good_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tree = tmp_path / "rc"
+    tree.mkdir()
+    (tree / "VERSION").write_text("2.11.0\n")
+    pattern = "plugins/foo-<name>/VERSION"
+    out = run(capsys, "version", "--tree", str(tree), "--expected", "2.11.0", "--manifest", "VERSION", "--manifest", pattern)
+    assert out["status"] == "FAIL"
+    assert out["results"][1]["file"] == pattern and pattern in out["results"][1]["detail"]
+
+
+@pytest.mark.parametrize("link", ["file", "directory", "parent"])
+def test_version_manifest_pattern_match_outside_tree_is_fail(tmp_path: Path, capsys: pytest.CaptureFixture[str], link: str) -> None:
+    tree = tmp_path / "rc"
+    outside = tmp_path / "outside" / "foo-z" / "VERSION"
+    outside.parent.mkdir(parents=True)
+    outside.write_text("2.11.0\n")
+    if link == "parent":
+        tree.mkdir()
+        os.symlink("../outside", tree / "plugins")
+        rows = ["plugins"]
+    else:
+        (tree / "plugins" / "foo-a").mkdir(parents=True)
+        (tree / "plugins" / "foo-a" / "VERSION").write_text("2.11.0\n")
+        rows = ["plugins/foo-a/VERSION", "plugins/foo-z/VERSION"]
+        if link == "directory":
+            os.symlink("../../outside/foo-z", tree / "plugins" / "foo-z")
+        else:
+            (tree / "plugins" / "foo-z").mkdir()
+            os.symlink("../../../outside/foo-z/VERSION", tree / "plugins" / "foo-z" / "VERSION")
+    out = run(capsys, "version", "--tree", str(tree), "--expected", "2.11.0", "--manifest", "plugins/foo-<name>/VERSION")
+    assert out["status"] == "FAIL"
+    assert [r["file"] for r in out["results"]] == rows
+    assert out["results"][-1] == {"file": rows[-1], "extracted": None, "match": False, "detail": "outside --tree"}
+
+
+@pytest.mark.parametrize(
+    "start",
+    ["../<name>/VERSION", "{outside}/<name>/VERSION", "a/../<name>/VERSION", "a//<name>/VERSION", "<name>/VERSION/", "`<name>/VERSION`"],
+)
+def test_version_manifest_pattern_that_is_not_a_plain_relative_path_is_fail(tmp_path: Path, capsys: pytest.CaptureFixture[str], start: str) -> None:
+    tree = tmp_path / "rc"
+    tree.mkdir()
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "VERSION").write_text("2.11.0\n")
+    manifest = start.format(outside=tmp_path)
+    out = run(capsys, "version", "--tree", str(tree), "--expected", "2.11.0", "--manifest", manifest)
+    assert out["status"] == "FAIL"
+    assert [r["detail"] for r in out["results"]] == [f"a path with a <word> part is relative, without .., empty parts or backticks: {manifest}"]
+    assert "other" not in json.dumps(out)
+
+
 def test_version_manifest_normalizing_inside_tree_is_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     tree = tmp_path / "rc"
     (tree / "sub").mkdir(parents=True)
@@ -587,6 +687,174 @@ def test_unknown_format_needs_pattern(tmp_path: Path) -> None:
     assert rv.extract_version(tmp_path / "meta.txt", r"release: (\S+)") == ("1.2.3", None)
 
 
+LOCK = 'version = 1\n[[package]]\nname = "dep"\nversion = "9.0"\nsource = { registry = "https://pypi.org/simple" }\n'
+
+
+def _lock(source: str, version: str = "1.2.3", name: str = "foo") -> str:
+    return f'{LOCK}[[package]]\nname = "{name}"\nversion = "{version}"\nsource = {source}\n'
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "expected"),
+    [
+        ("plugin.json", '{"name": "x", "version": "1.2.3", "author": {"version": "9"}}', "1.2.3"),
+        ("marketplace.json", '{"version": "1.2.3", "plugins": []}', "1.2.3"),
+        ("marketplace.json", '{"metadata": {"version": "1.2.3"}, "plugins": [{"name": "a"}]}', "1.2.3"),
+        ("marketplace.json", '{"plugins": [{"name": "a", "version": "1.2.3"}, {"name": "b", "version": "1.2.3"}]}', "1.2.3"),
+        ("uv.lock", _lock('{ virtual = "." }'), "1.2.3"),
+        ("uv.lock", _lock('{ editable = "." }'), "1.2.3"),
+        ("uv.lock", _lock('{ virtual = "." }') + _lock('{ editable = "tools/x" }', "0.1.0", "x").removeprefix(LOCK), "1.2.3"),
+    ],
+)
+def test_plugin_and_lock_formats(tmp_path: Path, name: str, content: str, expected: str) -> None:
+    (tmp_path / name).write_text(content)
+    assert rv.extract_version(tmp_path / name) == (expected, None)
+
+
+def test_uv_lock_falls_back_to_the_name_in_the_pyproject_beside_it(tmp_path: Path) -> None:
+    (tmp_path / "uv.lock").write_text(_lock('{ directory = "." }', name="foo-bar"))
+    assert rv.extract_version(tmp_path / "uv.lock")[0] is None
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "Foo_Bar"\n')
+    assert rv.extract_version(tmp_path / "uv.lock") == ("1.2.3", None)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "detail"),
+    [
+        ("plugin.json", '{"name": "x"}', "no version key"),
+        ("plugin.json", '{"version": 1}', "no version key"),
+        ("marketplace.json", '{"plugins": [{"name": "a"}]}', "no version key"),
+        ("marketplace.json", '{"plugins": [{"name": "a", "version": 1}]}', "the version of plugin a is not a string"),
+        ("marketplace.json", '{"version": "1.2.3", "plugins": [{"name": "a", "version": "1.2.2"}]}', "versions differ: 1.2.3 (top level); 1.2.2 (plugin a)"),
+        ("marketplace.json", '{"version": "1.2.3", "metadata": {"version": "1.2.2"}}', "versions differ: 1.2.3 (top level); 1.2.2 (metadata)"),
+        (
+            "marketplace.json",
+            '{"version": "1.2.3", "plugins": [{"name": "a", "version": "1.2.3"}, {"name": "b"}, {"name": "c"}]}',
+            "no version for plugin b, plugin c, while other plugins have one",
+        ),
+        ("uv.lock", LOCK, "no package for this project"),
+        ("uv.lock", '[[package]]\nname = "foo"\nversion = ["1.2.3"]\nsource = { virtual = "." }\n', "no version for foo"),
+        ("uv.lock", '[[package]]\nname = "foo"\nsource = { virtual = "." }\n', "no version for foo"),
+    ],
+)
+def test_plugin_and_lock_formats_without_one_version(tmp_path: Path, name: str, content: str, detail: str) -> None:
+    (tmp_path / name).write_text(content)
+    assert rv.extract_version(tmp_path / name) == (None, detail)
+
+
+@pytest.mark.parametrize(("name", "content"), [("plugin.json", "[]"), ("marketplace.json", '{"plugins": ["a"]}'), ("uv.lock", "x")])
+def test_version_malformed_manifest_is_fail(tmp_path: Path, name: str, content: str) -> None:
+    (tmp_path / name).write_text(content)
+    out = rv.version_consistency(tmp_path, "1.2.3", [name])
+    assert out["status"] == "FAIL" and out["results"][0]["detail"].startswith("could not parse: ")
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "detail"),
+    [
+        ("plugin.json", '{"version": "1.2.2", "version": "1.2.3"}', "duplicate key 'version'"),
+        ("marketplace.json", '{"plugins": [{"name": "a", "version": "1.2.2", "version": "1.2.3"}]}', "duplicate key 'version'"),
+        ("marketplace.json", '{"plugins": 5, "version": "1.2.3"}', "plugins is not a list"),
+        ("uv.lock", "package = 5\n", "package is not a list of tables"),
+        ("uv.lock", "package = [5]\n", "package is not a list of tables"),
+        ("pyproject.toml", "[project]\ndynamic = 5\n", "dynamic is not a list"),
+        ("pyproject.toml", "project = 5\n", "project is not a table"),
+        ("pyproject.toml", "[tool]\npoetry = 5\n", "poetry is not a table"),
+        ("Cargo.toml", "package = 5\n", "package is not a table"),
+    ],
+)
+def test_version_wrong_type_or_duplicate_key_is_fail(tmp_path: Path, name: str, content: str, detail: str) -> None:
+    (tmp_path / name).write_text(content)
+    out = rv.version_consistency(tmp_path, "1.2.3", [name])
+    assert out["status"] == "FAIL"
+    assert out["results"][0]["detail"].startswith(f"could not parse: {detail}")
+
+
+def test_uv_lock_beside_a_pyproject_of_the_wrong_type_is_fail(tmp_path: Path) -> None:
+    (tmp_path / "uv.lock").write_text(LOCK)
+    (tmp_path / "pyproject.toml").write_text("project = 5\n")
+    out = rv.version_consistency(tmp_path, "1.2.3", ["uv.lock"])
+    assert out["results"][0]["detail"] == "could not parse: project is not a table"
+
+
+def _marketplace(tree: Path, sources: list[Any], manifests: list[str], root: str = "") -> None:
+    plugins = [{"name": f"p{n}", "version": "1.2.3", "source": s} for n, s in enumerate(sources)]
+    files = {".claude-plugin/marketplace.json": {"plugins": plugins}, **{m: {"version": "1.2.3"} for m in manifests}}
+    for name, content in files.items():
+        touch(tree / root / name)
+        (tree / root / name).write_text(json.dumps(content))
+
+
+CLAUDE = "plugins/<name>/.claude-plugin/plugin.json"
+CODEX = "plugins/<name>/.codex-plugin/plugin.json"
+
+
+def test_version_names_a_marketplace_plugin_without_the_file_its_neighbours_have(tmp_path: Path) -> None:
+    sources = ["./plugins/a", "./plugins/b", "./other/c", {"source": "github", "repo": "o/r"}]
+    _marketplace(tmp_path, sources, ["plugins/a/.claude-plugin/plugin.json", "plugins/a/.codex-plugin/plugin.json"])
+    out = rv.version_consistency(tmp_path, "1.2.3", [".claude-plugin/marketplace.json", CLAUDE, CODEX])
+    assert out["status"] == "FAIL"
+    assert [r for r in out["results"] if not r["match"]] == [
+        {
+            "file": "plugins/b/.claude-plugin/plugin.json",
+            "extracted": None,
+            "match": False,
+            "detail": "file not found: .claude-plugin/marketplace.json lists this plugin",
+        }
+    ]
+    touch(tmp_path / "plugins/b/.claude-plugin/plugin.json")
+    (tmp_path / "plugins/b/.claude-plugin/plugin.json").write_text('{"version": "1.2.3"}')
+    out = rv.version_consistency(tmp_path, "1.2.3", [".claude-plugin/marketplace.json", CLAUDE, CODEX])
+    assert out["status"] == "PASS"
+    assert out["pattern_files"] == {CLAUDE: 2, CODEX: 1}
+
+
+def test_version_reads_a_marketplace_source_from_the_marketplace_root(tmp_path: Path) -> None:
+    _marketplace(tmp_path, ["./plugins/a", "./plugins/b"], ["plugins/a/.claude-plugin/plugin.json"], root="sub")
+    out = rv.version_consistency(tmp_path, "1.2.3", ["sub/.claude-plugin/marketplace.json", f"sub/{CLAUDE}"])
+    assert [r["file"] for r in out["results"] if not r["match"]] == ["sub/plugins/b/.claude-plugin/plugin.json"]
+
+
+def test_version_without_a_pattern_reports_no_pattern_files(tmp_path: Path) -> None:
+    (tmp_path / "VERSION").write_text("1.2.3\n")
+    assert "pattern_files" not in rv.version_consistency(tmp_path, "1.2.3", ["VERSION"])
+
+
+PLUGIN_REPO_MANIFESTS = [
+    "pyproject.toml",
+    "uv.lock",
+    ".claude-plugin/plugin.json",
+    ".claude-plugin/marketplace.json",
+    "plugin.json",
+    ".codex-plugin/plugin.json",
+    "plugins/foo-<name>/.claude-plugin/plugin.json",
+    "plugins/foo-<family>/.codex-plugin/plugin.json",
+]
+
+
+@pytest.mark.parametrize("stale", [None, "plugins/foo-b/.codex-plugin/plugin.json", ".claude-plugin/marketplace.json"])
+def test_version_of_a_plugin_repository_needs_no_regex(tmp_path: Path, capsys: pytest.CaptureFixture[str], stale: str | None) -> None:
+    manifest = '{"version": "1.2.3"}'
+    files = {
+        "pyproject.toml": '[project]\nname = "foo"\nversion = "1.2.3"\n',
+        "uv.lock": _lock('{ virtual = "." }'),
+        ".claude-plugin/marketplace.json": '{"plugins": [{"name": "foo-a", "version": "1.2.3"}, {"name": "foo-b", "version": "1.2.3"}]}',
+        "plugin.json": manifest,
+        **{f"{base}{kind}/plugin.json": manifest for base in ("", "plugins/foo-a/", "plugins/foo-b/") for kind in (".claude-plugin", ".codex-plugin")},
+    }
+    if stale:
+        head, _, tail = files[stale].rpartition("1.2.3")
+        files[stale] = f"{head}1.2.2{tail}"
+    for name, content in files.items():
+        touch(tmp_path / name)
+        (tmp_path / name).write_text(content)
+    argv = [arg for m in PLUGIN_REPO_MANIFESTS for arg in ("--manifest", m)]
+    out = run(capsys, "version", "--tree", str(tmp_path), "--rc-tag", "1.2.3-rc1", *argv)
+    assert out["status"] == ("FAIL" if stale else "PASS")
+    assert [r["file"] for r in out["results"] if not r["match"]] == ([stale] if stale else [])
+    assert len(out["results"]) == len(files)
+
+
 def test_dynamic_version_is_null(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\ndynamic = ["version"]\n')
     assert rv.extract_version(tmp_path / "pyproject.toml")[0] is None
@@ -595,47 +863,128 @@ def test_dynamic_version_is_null(tmp_path: Path) -> None:
 # ---------------------------------------------------------------- verdict
 
 
+def complete(**statuses: str | None) -> list[dict[str, Any]]:
+    """Every step of a run, `PASS` unless named (with `_` for `-`) in ``statuses``."""
+    return [{"step": k, "status": statuses.get(k.replace("-", "_"), "PASS")} for k in rv.STEP_ORDER]
+
+
+def without(steps: list[dict[str, Any]], *names: str) -> list[dict[str, Any]]:
+    return [s for s in steps if s["step"] not in names]
+
+
 def test_verdict_order() -> None:
-    steps = [{"step": "inventory", "status": "PASS"}, {"step": "checksums", "status": "WARN"}]
-    assert rv.verdict(steps, {})["overall"] == "PASS-WITH-WARNINGS"
-    assert rv.verdict([*steps, {"step": "signatures", "status": "FAIL"}], {})["overall"] == "FAIL"
-    out = rv.verdict([{"step": "inventory", "status": "PASS"}, {"step": "source-tree-integrity", "status": "SKIP"}], {"reproducibility": "SKIP"})
+    assert rv.verdict(complete(checksums="WARN"), {})["overall"] == "PASS-WITH-WARNINGS"
+    assert rv.verdict(complete(checksums="WARN", signatures="FAIL"), {})["overall"] == "FAIL"
+    out = rv.verdict(without(complete(source_tree_integrity="SKIP"), "reproducibility"), {"reproducibility": "SKIP"})
     assert out["overall"] == "PASS"
     assert out["skip_steps"] == ["source-tree-integrity", "reproducibility"]
     assert out["warn_steps"] == [] and out["fail_steps"] == []
 
 
 def test_verdict_review_needs_resolution_and_fail_is_final() -> None:
-    steps = [{"step": "notice-license", "status": "REVIEW"}, {"step": "signatures", "status": "FAIL"}]
-    out = rv.verdict(steps[:1], {})
+    steps = complete(notice_license="REVIEW")
+    out = rv.verdict(steps, {})
     assert out["overall"] is None and out["unresolved"] == ["notice-license"]
-    assert rv.verdict(steps[:1], {"notice-license": "WARN"})["overall"] == "PASS-WITH-WARNINGS"
-    out = rv.verdict(steps, {"signatures": "PASS", "notice-license": "PASS"})
+    assert rv.verdict(steps, {"notice-license": "WARN"})["overall"] == "PASS-WITH-WARNINGS"
+    out = rv.verdict(complete(notice_license="REVIEW", signatures="FAIL"), {"signatures": "PASS", "notice-license": "PASS"})
     assert out["overall"] == "FAIL"
     assert out["ignored_overrides"] == ["signatures=PASS (tool status FAIL is final)"]
 
 
 def test_verdict_pending_step_is_unresolved_not_a_pass() -> None:
-    steps = [{"step": "signatures", "status": "PASS"}, {"step": "jvm-artefacts", "status": None, "pending": ["pass --report"]}]
+    steps = complete(jvm_artefacts=None)
     out = rv.verdict(steps, {})
     assert out["overall"] is None and out["unresolved"] == ["jvm-artefacts"]
     out = rv.verdict(steps, {"jvm-artefacts": "WARN"})
     assert out["overall"] == "PASS-WITH-WARNINGS" and out["unresolved"] == []
     assert "ignored_overrides" not in out
-    assert rv.verdict([*steps, {"step": "checksums", "status": "FAIL"}], {})["overall"] == "FAIL"
+    assert rv.verdict(complete(jvm_artefacts=None, checksums="FAIL"), {})["overall"] == "FAIL"
+
+
+ELSEWHERE = ("rat-license-headers", "jvm-artefacts", "nexus-staging", "reproducibility")
+HERE = tuple(k for k in rv.STEP_ORDER if k not in ELSEWHERE)
+
+
+@pytest.mark.parametrize("missing", rv.STEP_ORDER)
+def test_verdict_step_without_a_result_is_unresolved(missing: str) -> None:
+    out = rv.verdict(without(complete(), missing), {})
+    assert out["overall"] is None and out["unresolved"] == [missing]
+
+
+@pytest.mark.parametrize("missing", ELSEWHERE)
+def test_verdict_takes_the_status_of_a_step_run_elsewhere(missing: str) -> None:
+    # A step that does not apply is recorded, and named among the skipped ones.
+    out = rv.verdict(without(complete(), missing), {missing: "SKIP"})
+    assert out["overall"] == "PASS" and out["unresolved"] == [] and out["skip_steps"] == [missing]
+
+
+@pytest.mark.parametrize("status", ["PASS", "SKIP", "WARN"])
+@pytest.mark.parametrize("step", HERE)
+def test_verdict_status_never_replaces_a_result_this_tool_computes(step: str, status: str) -> None:
+    out = rv.verdict(without(complete(), step), {step: status})
+    assert out["overall"] is None and out["unresolved"] == [step] and out["skip_steps"] == []
+    (ignored,) = out["ignored_overrides"]
+    assert ignored.startswith(f"{step}={status} ") and "no result" in ignored
+    # A step that could not run at all, such as a failed download, can still be recorded as failed.
+    assert rv.verdict(without(complete(), step), {step: "FAIL"})["fail_steps"] == [step]
+    # With an undecided result the override resolves it.
+    for undecided in ("REVIEW", None):
+        out = rv.verdict(complete(**{step.replace("-", "_"): undecided}), {step: status})
+        assert out["unresolved"] == [] and out["overall"] == ("PASS-WITH-WARNINGS" if status == "WARN" else "PASS")
+
+
+def test_verdict_without_any_result_names_every_step() -> None:
+    out = rv.verdict([], {})
+    assert out["overall"] is None and out["unresolved"] == list(rv.STEP_ORDER)
+
+
+def test_verdict_failure_still_names_the_steps_without_a_result() -> None:
+    out = rv.verdict([{"step": "signatures", "status": "FAIL"}], {})
+    assert out["overall"] == "FAIL" and out["fail_steps"] == ["signatures"]
+    assert out["unresolved"] == [k for k in rv.STEP_ORDER if k != "signatures"]
+
+
+def test_verdict_result_of_another_step_never_stands_in_for_a_missing_one() -> None:
+    steps = [*without(complete(), "signatures"), {"step": "signature", "status": "PASS"}]
+    out = rv.verdict(steps, {})
+    assert out["overall"] is None and out["unresolved"] == ["signatures"]
+    # A project's own extra step counts next to the standard ones.
+    extra = {"step": "docker-image", "status": "FAIL"}
+    assert rv.verdict([*complete(), extra], {})["fail_steps"] == ["docker-image"]
+
+
+def test_verdict_from_a_status_alone(capsys: pytest.CaptureFixture[str]) -> None:
+    out = run(capsys, "verdict", "--status", "inventory=FAIL")
+    assert out["overall"] == "FAIL" and out["fail_steps"] == ["inventory"]
+    assert "signatures" in out["unresolved"]
+    out = run(capsys, "verdict", "--status", "reproducibility=PASS")
+    assert out["overall"] is None and "inventory" in out["unresolved"]
+    assert run(capsys, "verdict")["overall"] is None
 
 
 def test_verdict_reads_files(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (tmp_path / "a.json").write_text(json.dumps({"step": "inventory", "status": "PASS"}))
-    (tmp_path / "b.json").write_text(json.dumps({"steps": [{"step": "checksums", "status": "PASS"}]}))
+    first, *rest = without(complete(), "rat-license-headers")
+    (tmp_path / "a.json").write_text(json.dumps(first))
+    (tmp_path / "b.json").write_text(json.dumps({"steps": rest}))
     out = run(capsys, "verdict", str(tmp_path / "a.json"), str(tmp_path / "b.json"), "--status", "rat-license-headers=PASS")
     assert out["overall"] == "PASS"
-    assert [s["step"] for s in out["step_summary"]] == ["inventory", "checksums", "rat-license-headers"]
+    assert [s["step"] for s in out["step_summary"]] == list(rv.STEP_ORDER)
+    out = run(capsys, "verdict", str(tmp_path / "a.json"), "--status", "rat-license-headers=PASS")
+    assert out["overall"] is None and "signatures" in out["unresolved"]
 
 
-def test_bad_status_override_is_error(capsys: pytest.CaptureFixture[str]) -> None:
-    out = run(capsys, "verdict", "/nonexistent.json", "--status", "x=MAYBE")
-    assert out["_rc"] == 2
+def test_bad_status_override_is_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    results = tmp_path / "steps.json"
+    results.write_text(json.dumps({"steps": complete()}))
+    out = run(capsys, "verdict", str(results), "--status", "signatures=MAYBE")
+    assert out["_rc"] == 2 and "PASS|WARN|FAIL|SKIP" in out["error"]
+
+
+def test_status_for_an_unknown_step_is_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    results = tmp_path / "steps.json"
+    results.write_text(json.dumps({"steps": complete()}))
+    out = run(capsys, "verdict", str(results), "--status", "rat=PASS")
+    assert out["_rc"] == 2 and "'rat'" in out["error"] and "rat-license-headers" in out["error"]
 
 
 # ---------------------------------------------------------------- signatures
@@ -753,6 +1102,7 @@ def test_all_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = run(
         capsys, "all", "--dir", str(d), "--tree", str(tree), "--expect", "artefact.tar.gz", "--keys", str(GPG_FIXTURES / "KEYS"),
         "--rc-tag", "2.11.0-rc1", "--manifest", "VERSION", "--status", "rat-license-headers=PASS", "--status", "reproducibility=SKIP",
+        "--status", "jvm-artefacts=SKIP", "--status", "nexus-staging=SKIP",
     )  # fmt: skip
     statuses = {s["step"]: s["status"] for s in out["steps"]}
     # other.tar.gz / .asc are staged but not expected → inventory WARN
@@ -767,7 +1117,7 @@ def test_all_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     }
     assert out["verdict"]["overall"] == "PASS-WITH-WARNINGS"
     assert out["verdict"]["warn_steps"] == ["inventory"]
-    assert out["verdict"]["skip_steps"] == ["source-tree-integrity", "reproducibility"]
+    assert out["verdict"]["skip_steps"] == ["jvm-artefacts", "nexus-staging", "source-tree-integrity", "reproducibility"]
 
 
 def test_verdict_includes_jvm_artefacts_in_step_order() -> None:

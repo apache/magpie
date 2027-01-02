@@ -50,7 +50,7 @@ def _installed_launcher(tmp_path_factory: pytest.TempPathFactory) -> None:
     uv = shutil.which("uv")
     if uv is not None:
         found = subprocess.run(
-            [uv, "python", "dir", "--no-config"], capture_output=True, text=True
+            [uv, "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True
         )
         WITH_LAUNCHER["UV_PYTHON_INSTALL_DIR"] = found.stdout.strip()
     home = tmp_path_factory.mktemp("home")
