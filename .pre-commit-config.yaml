@@ -955,3 +955,19 @@ repos:
         # A deletion or a move out of checks/ can leave no matching path.
         always_run: true
         pass_filenames: false
+  - repo: local
+    hooks:
+      - id: check-asf-yaml-no-teams
+        name: .asf.yaml names no teams
+        language: pygrep
+        entry: '(bypass_teams|type:\s*Team)'
+        files: ^\.asf\.yaml$
+  # The required `zizmor` check of CI, locally: same version (root uv.lock), same
+  # configuration and persona, without the audits that need the GitHub API.
+  - repo: local
+    hooks:
+      - id: zizmor
+        name: zizmor (GitHub Actions security lint)
+        language: system
+        entry: uv run --frozen --group dev zizmor --offline --config .zizmor.yml --persona regular
+        files: ^(\.github/workflows/[^/]+\.ya?ml|\.github/dependabot\.ya?ml|(.*/)?action\.ya?ml)$

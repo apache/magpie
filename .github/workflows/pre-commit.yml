@@ -184,7 +184,10 @@ jobs:
       # the `[tool.uv] exclude-newer` cooldown in the root `pyproject.toml`
       # applies to the prek install as well.
       - name: Install prek
-        run: uv tool install prek
+        # The version `uv.lock` records: `uv tool install` does not read the lock file.
+        run: |
+          version=$(awk '/^name = "prek"$/ { getline; gsub(/[^0-9.]/, ""); print; exit }' uv.lock)
+          uv tool install "prek==${version:?}"
       # Build every hook's environment, not only those this run fires, because
       # this job writes the cache the others read. A pull request runs only the
       # hooks its diff matches, and the cache saves once per key, so without
@@ -299,7 +302,10 @@ jobs:
           restore-keys: |
             prek-v4-${{ runner.os }}-${{ runner.arch }}-
       - name: Install prek
-        run: uv tool install prek
+        # The version `uv.lock` records: `uv tool install` does not read the lock file.
+        run: |
+          version=$(awk '/^name = "prek"$/ { getline; gsub(/[^0-9.]/, ""); print; exit }' uv.lock)
+          uv tool install "prek==${version:?}"
       # The link check runs over the whole repository on every event, `main`
       # and pull request alike — `PREK_SCOPE` does not apply.
       #
