@@ -264,13 +264,10 @@ The selector is single-issue by design; bulk invocation comes from
    `PATH`, matching the expected build.
 3. **Scratch directory** exists or is creatable per
    [`<project-config>/reproducer-conventions.md`](../../../magpie-setup/templates/reproducer-conventions.md).
-4. **Working tree** — `<upstream>` checkout, `git status` clean (or
-   `--allow-dirty` if explicitly opted in). The `git` calls here
-   and in [`runtime-recipes.md`](runtime-recipes.md) are the **Git
-   binding** of the framework's source-control capability
-   ([`tools/github/source-control.md`](../../../../tools/github/source-control.md));
-   a non-Git VCS under *Tools enabled → Source control* substitutes
-   its binding.
+4. **Working tree** — run `uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend "<vcs_backend>" clean`
+   using `environment.upstream_clone` for `<checkout>` and the project's `vcs_backend` (default `git`).
+   Continue on exit 0, or on 1 (dirty) only with explicit `--allow-dirty`.
+   Stop and report any error, even with `--allow-dirty`.
 5. **Override consultation** — see *Adopter overrides* above; the generated
    pre-flight block reports snapshot drift.
 6. **Credential-isolation verified** — run

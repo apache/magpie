@@ -73,9 +73,9 @@ Re-read the draft once with the report's text beside it. Verify:
   [`<project-config>/canned-responses.md`](../../../magpie-setup/templates/canned-responses.md);
 - the linked sibling issue (if `DUPLICATE`) is open or closed
   appropriately for the proposed merge direction;
-- the fixing commit (if `ALREADY-FIXED`) actually touches the
-  cited code path — verified by `git log` not pattern-matched
-  from the issue body.
+- for `ALREADY-FIXED`, the fixing revision appears in Step 2's
+  `magpie-vcs log` results for the cited path.
+  An issue-key match alone is insufficient.
 
 A draft that fails the self-check is rewritten before being
 shown to the user, not surfaced as a half-baked proposal.

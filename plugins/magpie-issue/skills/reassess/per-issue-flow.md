@@ -90,17 +90,15 @@ The orchestrator collects these into the campaign-level aggregate
 
 ### 5. Reset for next issue
 
-Per [`issue-reproducer/runtime-recipes.md` → *"Working-tree
-hygiene"*](../reproducer/runtime-recipes.md#working-tree-hygiene),
-the reproducer resets the working tree on its way out. The campaign
-shouldn't need to do anything extra here, but it should **verify**
-the reset happened before moving on (`git status` clean) —
-campaign-scale drift from working-tree leak is hard to debug. (The
-`git status` check is the **Git binding** of the framework's
-source-control capability
-([`tools/github/source-control.md`](../../../../tools/github/source-control.md));
-a project on a non-Git VCS enabled under *Tools enabled → Source
-control* substitutes that tool's working-tree-status binding.)
+After the [reproducer resets the working tree](../reproducer/runtime-recipes.md#working-tree-hygiene),
+use the reproducer's local path for `<checkout>` and the project's `vcs_backend` (default `git`).
+
+```bash
+uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend "<vcs_backend>" clean
+```
+
+Only exit 0 permits the next issue.
+On a dirty tree (exit 1) or a failed check, stop and report the problem.
 
 ## Bulk-mode subagent fanout
 

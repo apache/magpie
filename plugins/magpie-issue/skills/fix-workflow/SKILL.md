@@ -234,15 +234,18 @@ Default mode is **draft-and-stop**: draft the fix, run the tests, produce the ha
 
 ## Source control
 
-The `git …` invocations are the **Git binding** of the framework's source-control capability ([`tools/github/source-control.md`](../../../../tools/github/source-control.md)) on the project's `<upstream>` working copy.
-If the manifest enables a non-Git VCS under *Tools enabled → Source control*, substitute that tool's binding for the same abstract operations (working-tree status, branch, stage, commit, diff, push); the skill logic is unchanged.
+For the remaining Git operations (branch, stage, commit, diff, push), use the project's
+[source-control binding](../../../../tools/github/source-control.md) on the local `<upstream>` working copy.
 
 ---
 
 ## Step 0 — Pre-flight check
 
 1. **Issue exists and is triaged.** Fetch from `<issue-tracker>`; classification must be `BUG` or `FEATURE-REQUEST`, otherwise stop and suggest [`issue-triage`](../triage/SKILL.md).
-2. **Working tree clean.** `git status -s` in `<upstream>` returns empty (or `--allow-dirty` was passed).
+2. **Working tree clean.** Run `uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend "<vcs_backend>" clean`
+   using `environment.upstream_clone` for `<checkout>` and the project's `vcs_backend` (default `git`).
+   Continue on exit 0. On exit 1 (dirty), proceed only with `--allow-dirty` and after confirming the changes are unrelated.
+   Stop and report any error, even with `--allow-dirty`.
 3. **On a branch from `<default-branch>`.** If on `<default-branch>` itself, propose a fix branch per the project's branch-name pattern.
 4. **Runtime invocable.** `<runtime> --version` runs.
 5. **Project config resolved** — `project.md`, `fix-workflow.md`,

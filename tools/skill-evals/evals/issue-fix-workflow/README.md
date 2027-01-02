@@ -5,10 +5,11 @@
 
 Behavioral evals for the `issue-fix-workflow` skill.
 
-## Suites (20 cases total)
+## Suites (21 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
+| step-0-working-tree | Step 0 (working tree) | 1 | clean checkout, unrelated and overlapping changes, failed check with `--allow-dirty` |
 | step-2-locate-area | Step 2 (locate area to change) | 3 | stack-trace, maintainer-pointer, symbol-grep |
 | step-3-failing-test | Step 3 (failing test first) | 3 | test fails as expected, missing issue key, test passes on main (surface-gap) |
 | step-4-production-change | Step 4 (smallest production change) | 3 | minimal fix proceeds, symptom masks root cause, drive-by in diff |

@@ -279,7 +279,7 @@ On a project with `vcs_backend: svn`:
 
 - **Forge skills** read `upstream_repo` as a GitHub slug for pull requests, issues, Actions or the API: the `pr-management` family, `contributor-growth`, `reviewer-routing`, `pre-first-pr-check`, `ci-runner-audit` and `workflow-security-audit`.
   They apply only when the project really has a GitHub repository; with `upstream_repo` left `TODO`, they name the missing value when they need it instead of guessing one.
-- **Dev-loop skills** run `git` inline in the upstream checkout: `security-issue-fix`, `issue-fix-workflow`, `issue-reproducer`, `issue-reassess`, `pairing-self-review`, `pairing-multi-agent-review`, `pr-management-code-review` and `pr-management-stack-review`.
+- **Dev-loop skills** run `git` inline in the upstream checkout: `security-issue-fix`, `issue-fix-workflow`, `issue-reproducer`, `pairing-self-review`, `pairing-multi-agent-review`, `pr-management-code-review` and `pr-management-stack-review`.
   They work against an SVN working copy only once they call `magpie-vcs`; until then they need a Git checkout.
 - **Skills that resolve `<default-branch>`** get `trunk`: the `issue` triage, stale-sweep, backlog and reassess-stats skills, `audit-finding-fix`, `flaky-test-triage`, the dependency and licence audits, `security-issue-invalidate`, `security-model-verify` and `release-prepare`.
   `trunk` is right wherever they only name the line of work; where they build a GitHub URL or a Git ref from it, they need the GitHub repository or Git checkout above.
