@@ -1242,6 +1242,9 @@ selector parameter narrows a sweep and cannot re-aim it.
 | `cr-path-commits` | `path` | the commits that touched a path | code-review |
 | `cr-commit-pulls` | `commit_hash` | the merged PRs a commit belongs to | code-review |
 | `pr-list-milestone` | `milestone base` (policy `milestones` / `milestones_patterns`) | the upstream PRs merged into `base` under that milestone, oldest merge first, with number, title, merge commit, merge time and labels: the list a release-line sync replays | release-backport-sync |
+| `repo-milestone-list` | *(none)* | all upstream milestones (`state=all`, open and closed) so callers detect missing or closed target releases without substituting another | release-assignment (#3772) |
+| `repo-issue-list-unassigned` | *(none)* | open upstream issues with no milestone assigned (`no:milestone`, capped at `--limit 1000`) | release-assignment (#3772) |
+| `repo-pr-list-unassigned` | `state` (policy `pr_states`) | upstream PRs in `state` with no milestone assigned (`no:milestone`, capped at `--limit 1000`), including `mergedAt` and `closingIssuesReferences` | release-assignment (#3772) |
 
 ### The issue-board-sync reads
 

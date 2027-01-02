@@ -2402,6 +2402,65 @@ _register(
 
 _register(
     Op(
+        name="repo-milestone-list",
+        params=(),
+        summary="List the upstream repository's milestones (open and closed).",
+        build=lambda cfg: ["gh", "api", f"repos/{_upstream(cfg)}/milestones?state=all", "--paginate"],
+    )
+)
+
+_register(
+    Op(
+        name="repo-issue-list-unassigned",
+        params=(),
+        summary="List open upstream issues with no milestone assigned.",
+        build=lambda cfg: [
+            "gh",
+            "issue",
+            "list",
+            "--repo",
+            _upstream(cfg),
+            "--state",
+            "open",
+            "--search",
+            "no:milestone",
+            "--limit",
+            "1000",
+            "--json",
+            "number,title,state,labels,milestone,updatedAt,author,url",
+        ],
+    )
+)
+
+_register(
+    Op(
+        name="repo-pr-list-unassigned",
+        params=("state",),
+        summary="List upstream PRs in the requested state with no milestone assigned.",
+        enums={"state": "pr_states"},
+        build=lambda cfg, state: [
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            _upstream(cfg),
+            "--state",
+            state,
+            "--search",
+            "no:milestone",
+            "--limit",
+            "1000",
+            "--json",
+            (
+                "number,title,state,isDraft,author,labels,milestone,mergedAt,"
+                "updatedAt,url,headRefName,baseRefName,closingIssuesReferences"
+            ),
+        ],
+    )
+)
+
+_register(
+    Op(
         name="pr-diff",
         params=("number",),
         summary="Read one upstream PR's diff.",
