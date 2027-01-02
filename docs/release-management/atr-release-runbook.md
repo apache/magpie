@@ -238,7 +238,7 @@ source-backed value:
 | `homepage` | the project site |
 | `download_page` | the page listing the source tarball with its `.asc`, `.sha512` and `KEYS`; may use `{{VERSION}}` |
 | `repositories` | the GitHub repositories that build the release; this also gates which repositories' workflows may upload |
-| `lifecycle_page` (optional) | leave empty where it does not fit, such as Airflow providers |
+| `lifecycle_page` (optional) | leave empty where it does not fit a sub-project |
 | `bug_database`, `mailing_lists` (optional) | the project's issue tracker and mailing-list page |
 
 Apply the values from the Metadata tab, or propose an adopter PR with a
@@ -257,7 +257,7 @@ Then check the Finish tab's **Default publish location** against the existing
 `dist/release` layout before starting or uploading anything; ATR cannot move
 files once published. A sub-project defaults to
 `<committee>/<project>-{{VERSION}}/`. Where the project publishes a different
-layout, such as the flat `providers/` tree used by Airflow providers, set
+layout, such as a flat `providers/` tree for sub-projects, set
 `policy.download_path_suffix` in `.asf.yaml` or change the Finish tab setting
 so Finish resolves to the existing path before the first release. Candidates
 stay per version inside ATR either way.

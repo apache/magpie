@@ -33,7 +33,7 @@ Read the ATR project's Metadata tab at `<atr_platform_url>/projects/<atr-project
 `homepage` (the project site),
 `download_page` (the page listing the source tarball with its `.asc`, `.sha512` and `KEYS`, which may use `{{VERSION}}`),
 and `repositories` (the GitHub repositories that build the release, which also gates which repositories' workflows may upload).
-Suggest the optional `lifecycle_page` only where it applies (leave it empty for sub-projects such as Airflow providers), plus `bug_database` and `mailing_lists` where the project has them.
+Suggest the optional `lifecycle_page` only where it applies (leave it empty for sub-projects where it does not fit), plus `bug_database` and `mailing_lists` where the project has them.
 Show both ways to apply the values: the Metadata tab at `<atr_platform_url>/projects/<atr-project>`, and a ready `project.metadata` block for an adopter PR to `.asf.yaml`:
 
 ```yaml
@@ -49,7 +49,7 @@ project:
 **Default publish location (before the first release).**
 Check the Finish tab's Default publish location against the existing `dist/release` layout before starting or uploading anything; ATR cannot move files once published.
 For a sub-project ATR defaults to `<committee>/<project>-{{VERSION}}/`.
-Where the project publishes a different layout, such as the flat `providers/` tree used by Airflow providers, set `policy.download_path_suffix` in `.asf.yaml` (or change the Finish tab setting) so Finish resolves to the existing path before the first release.
+Where the project publishes a different layout, such as a flat `providers/` tree for sub-projects, set `policy.download_path_suffix` in `.asf.yaml` (or change the Finish tab setting) so Finish resolves to the existing path before the first release.
 Candidates stay per version inside ATR either way.
 
 **Pre-upload SSH check (when using `atr rsync`).**
