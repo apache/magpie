@@ -274,7 +274,8 @@ Both require the full name, including slashes, and ignore case.
 | CODEOWNERS | 2 when the member owns a changed path |
 | Load penalty | −1 per open review request above 2, down to −5 |
 
-When any roster area matches the item, only members with a match are eligible; when none does, all are.
+When any roster area matches the item, consider only members with a match. Otherwise, consider the whole roster.
+For a PR, exclude its author from both reviewer slots even if they are the only match. Issues still allow self-assignment.
 OVERLOADED members are never primary; the backup is the next-highest eligible member, OVERLOADED only when no one else remains.
 No non-overloaded eligible member is NO ELIGIBLE REVIEWER. Ties break alphabetically.
 
@@ -287,7 +288,9 @@ Print `proposal` as-is and read the `classification` document. Then ask:
 - `yes` / `confirm` — print `next_step`, the exact `gh` command for the maintainer to run; the skill never runs it.
 - `no` / `cancel` — discard; suggest `pr-management-triage` or manual assignment.
 - `swap` — swap primary and backup; re-display for confirmation.
-- `override <handle>` — replace the primary with a handle that is in the roster; refuse any other.
+- `override <handle>` — replace the primary with a roster member. Refuse anyone outside the roster.
+  For a PR, reject a handle matching `pr_author` from `propose`, ignoring case.
+  For an issue, allow the issue author if they are on the roster.
 
 ## Step 5 — Recap
 

@@ -25,7 +25,8 @@
 
 Eligibility: when any roster area matches the item (a label, a path prefix,
 or an area the agent inferred from the title), only members with a match are
-eligible; when none does, every member is. A member at or above
+eligible. Otherwise consider the whole roster. In either case, exclude the
+PR author from both reviewer slots. A member at or above
 `max_reviews` open reviews is OVERLOADED: never primary, but still a backup
 when no one else remains. No non-overloaded eligible member means NO
 ELIGIBLE REVIEWER. Ties break alphabetically by handle. A backup is proposed
@@ -44,6 +45,7 @@ OWNER_POINTS = 2
 LOAD_FREE, LOAD_FLOOR = 2, -5
 
 NO_ROSTER = "NO ELIGIBLE REVIEWER — roster empty or unresolved. Needs maintainer call."
+AUTHOR_ONLY = "NO ELIGIBLE REVIEWER — only the PR author qualifies. Needs maintainer call."
 ALL_OVERLOADED = (
     "NO ELIGIBLE REVIEWER — all roster members overloaded or no area match. Needs maintainer call."
 )
@@ -56,6 +58,7 @@ class Item:
     title: str
     labels: list[str]
     paths: list[str]
+    author: str | None = None
 
 
 @dataclass
@@ -133,9 +136,10 @@ def score(
             )
         )
     touched = sorted({a for s in scored for a in s.areas})
-    if touched:
-        for s in scored:
-            s.eligible = bool(s.areas)
+    # Keep the area restriction even when only the PR author matches.
+    author = item.author.lower() if item.kind == "pr" and item.author else None
+    for s in scored:
+        s.eligible = (not touched or bool(s.areas)) and s.handle.lower() != author
     order = sorted(scored, key=lambda s: (s.overloaded, -s.score, s.handle.lower()))
     eligible = [s for s in order if s.eligible]
     primary = next((s for s in eligible if not s.overloaded), None)
@@ -146,7 +150,8 @@ def score(
         "candidates": [s.as_dict() for s in order],
     }
     if primary is None:
-        result.update(no_eligible_reviewer=True, message=ALL_OVERLOADED, primary=None, backup=None)
+        message = ALL_OVERLOADED if eligible else AUTHOR_ONLY
+        result.update(no_eligible_reviewer=True, message=message, primary=None, backup=None)
         return result
     rest = [s for s in eligible if s is not primary]
     backup = next((s for s in rest if not s.overloaded), None) or (rest[0] if rest else None)
