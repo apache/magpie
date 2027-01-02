@@ -93,6 +93,23 @@ export GITLAB_AUTH_SCHEME="Bearer"
 
 ## Operations
 
+Use `mr get` for the raw GitLab response or add `--proposal` for the [change-request `get(id)` result](../change-request/README.md#getid-to-proposal).
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr get <project> <mr_iid> --proposal
+```
+
+The proposal uses the project IID as `id`, the author's username as `author` and the target branch as `base`.
+It includes the MR's commits, unified diff, review state, mergeability and pipeline checks.
+For open MRs, a request for changes takes precedence over approval.
+The proposal reports `approved` when GitLab's `/approvals` response confirms that a reviewer approved and all approval rules are met.
+If GitLab returns 404 for the MR itself, the result is JSON `null`.
+
+The command follows all commit and [file diff](https://docs.gitlab.com/api/merge_requests/#list-merge-request-diffs) pages and checks the MR version again before returning.
+Retry if GitLab is still preparing the diff or the version changes during the read.
+When GitLab limits the diff or cannot represent the changes as unified text, `diff` holds the [plain diff download URL](https://docs.gitlab.com/user/project/merge_requests/changes/#as-a-diff).
+That URL follows the latest version of the MR.
+
 See [tool.md](tool.md) for the full operations catalogue and contract mapping.
 
 ## Usage

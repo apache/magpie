@@ -41,6 +41,7 @@ Standalone comments (`individual_note: true`) are excluded from that count.
 | Read MR | `magpie-gitlab mr get <project> <mr_iid>` |
 | Read MR status (`status(id)`) | `magpie-gitlab mr status <project> <mr_iid>` |
 | MR Diff | `magpie-gitlab mr diff <project> <mr_iid>` |
+| Read a [change proposal](README.md#operations) (`get(id)`) | `magpie-gitlab mr get <project> <mr_iid> --proposal` |
 | MR Commits | `magpie-gitlab mr commits <project> <mr_iid>` |
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |

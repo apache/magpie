@@ -21,6 +21,7 @@ import pathlib
 import sys
 from datetime import UTC, datetime, timedelta
 
+from . import proposal
 from .activity import first_reply, list_commented, list_created, list_filed, list_triaged
 from .client import get_project, load_config, require_confirmation
 from .discussions import normalize_mr_discussions
@@ -140,6 +141,11 @@ def main() -> int:
         help="Last updated at least N days ago",
     )
     mr_get = mr_subs.add_parser("get")
+    mr_get.add_argument(
+        "--proposal",
+        action="store_true",
+        help="Include the diff, commits and review status in a change-request proposal",
+    )
     mr_get.add_argument("project")
     mr_get.add_argument("mr_iid", type=int)
     mr_status = mr_subs.add_parser("status")
@@ -264,6 +270,10 @@ def main() -> int:
                     updated_before=args.updated_before,
                 )
             elif args.action == "get":
+                if args.proposal:
+                    result = proposal.get_mr_proposal(args.project, args.mr_iid, config)
+                    print(json.dumps(result, indent=2))
+                    return 0
                 res = get_mr(args.project, args.mr_iid, config)
             elif args.action == "status":
                 res = get_mr_status(args.project, args.mr_iid, config)

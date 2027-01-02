@@ -398,6 +398,10 @@ by swapping the adapter, not the skill.
   `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and
   defaults to `CI_SERVER_URL` when the token is `CI_JOB_TOKEN` and to
   `https://gitlab.com` without a token.
+  `mr get` returns the raw MR by default.
+  `mr get --proposal` implements `get(id)` with the MR summary, target branch, commits, unified diff and status fields.
+  It bypasses the list page cap, uses the MR's `.diff` URL for incomplete diffs and rejects mixed versions.
+  A 404 on the MR itself yields `null`.
   Redirects that change origin or downgrade HTTPS to HTTP are refused so
   the token cannot leak.
   Paginated reads follow `X-Next-Page` until `--limit` items are collected
