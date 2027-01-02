@@ -188,7 +188,20 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
     "git-merge-upstream",
     "git-push-pr-head",
 ]
-
+# repo-hardening-audit reads the repository's settings. Its only write is the
+# ASF allowlist comment, which runs through `vetted-op` and asks every time.
+"repo-hardening-audit" = [
+    "ruleset-list", "ruleset-get", "branch-protection-get",
+    "environment-list", "environment-get", "environment-branch-policies",
+    "secret-names", "environment-secret-names",
+    "variable-names", "environment-variable-names",
+    "actions-permissions", "actions-selected-actions",
+    "actions-workflow-permissions", "actions-fork-pr-approval",
+    "repo-settings", "immutable-releases", "dependabot-alerts-status",
+    "repo-viewer-permissions", "run-list", "repo-tree", "repo-file-text",
+    "branch-heads", "asf-allowlist", "asf-allowlist-issues",
+    "asf-allowlist-report",
+]
 # pr-management-triage reads a whole sweep through `vetted-op-read --save`,
 # so the pages land in the workspace for `pr-management triage classify`
 # rather than in the agent's context. Confirmed PR label additions use
