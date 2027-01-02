@@ -1,5 +1,5 @@
 # Workflows, settings and release scripts need a code-owner review.
-/.github/ @amoghrajesh @andreahlert @CalvinKirs @choo121600 @clr-apache @csutherl @dpol1 @eladkal @gopidesupavan @iemejia @jamesfredley @jbonofre @johnslavik @justinmclean @Kaap10 @KatalKavya96 @madrob @onlyarnav @paulk-asert @potiuk @ppkarwasz @rbowen @rmaucher @rusackas @RussellSpitzer @rzo1 @shahar1 @tisonkun @zeroshade
-/.asf.yaml @amoghrajesh @andreahlert @CalvinKirs @choo121600 @clr-apache @csutherl @dpol1 @eladkal @gopidesupavan @iemejia @jamesfredley @jbonofre @johnslavik @justinmclean @Kaap10 @KatalKavya96 @madrob @onlyarnav @paulk-asert @potiuk @ppkarwasz @rbowen @rmaucher @rusackas @RussellSpitzer @rzo1 @shahar1 @tisonkun @zeroshade
-/tools/vetted-ops/src/vetted_ops/release_plan.py @amoghrajesh @andreahlert @CalvinKirs @choo121600 @clr-apache @csutherl @dpol1 @eladkal @gopidesupavan @iemejia @jamesfredley @jbonofre @johnslavik @justinmclean @Kaap10 @KatalKavya96 @madrob @onlyarnav @paulk-asert @potiuk @ppkarwasz @rbowen @rmaucher @rusackas @RussellSpitzer @rzo1 @shahar1 @tisonkun @zeroshade
-/tools/vetted-ops/src/vetted_ops/release_plan_issue.py @amoghrajesh @andreahlert @CalvinKirs @choo121600 @clr-apache @csutherl @dpol1 @eladkal @gopidesupavan @iemejia @jamesfredley @jbonofre @johnslavik @justinmclean @Kaap10 @KatalKavya96 @madrob @onlyarnav @paulk-asert @potiuk @ppkarwasz @rbowen @rmaucher @rusackas @RussellSpitzer @rzo1 @shahar1 @tisonkun @zeroshade
+/.github/ @choo121600 @Kaap10 @potiuk
+/.asf.yaml @choo121600 @Kaap10 @potiuk
+/tools/vetted-ops/src/vetted_ops/release_plan.py @choo121600 @Kaap10 @potiuk
+/tools/vetted-ops/src/vetted_ops/release_plan_issue.py @choo121600 @Kaap10 @potiuk
