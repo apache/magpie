@@ -58,7 +58,10 @@ def test_openhands_denies_blocked_command(
     )
     rc = agent_guard.cli(["--openhands"])
     assert rc == agent_guard.DENY_EXIT
-    assert capsys.readouterr().out.strip() != ""
+    data = json.loads(capsys.readouterr().out)
+    assert data["decision"] == "deny"
+    assert isinstance(data["reason"], str)
+    assert data["reason"]
 
 
 def test_openhands_ignores_other_tools(
