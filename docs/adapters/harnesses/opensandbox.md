@@ -33,8 +33,9 @@ This page documents the phase 1 launch shape and limits tracked in
 [#2551](https://github.com/apache/magpie/issues/2551), following the
 [proposed integration](../../designs/2026-12-08-opensandbox-integration.md).
 The integration is not validated end to end yet; phases 2 to 4 cover the
-Credential Vault mapping, vetted-operation reachability, `sandbox-lint` checks
-and setup-skill routing.
+Credential Vault mapping, vetted-operation reachability, setup-skill routing
+and a behavioural eval. `sandbox-lint --opensandbox` statically validates the
+request and server configuration.
 
 ## When to use it
 
@@ -210,9 +211,9 @@ are documented in [Secure agent setup](../../setup/secure-agent-setup.md) and th
 
 ## Known limitations
 
-- Proposed integration, not built or live-verified end to end yet.
-- `sandbox-lint` checks, setup-skill routing and a behavioural eval are phases 3
-  and 4 of the design, not part of this launch-shape documentation.
+- Not live-verified end to end yet. `sandbox-lint --opensandbox` validates the
+  request JSON and server TOML statically; the Credential Vault mapping,
+  setup-skill routing and a behavioural eval remain open.
 - Vetted-operation reachability from inside the whole-agent sandbox is unresolved
   and must not be solved by widening the sandbox boundary.
 - gVisor cannot be combined with egress policy or the Credential Vault; use

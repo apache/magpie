@@ -1862,6 +1862,25 @@ def _load_toml(p: Path) -> dict[str, Any]:
     return data
 
 
+def _lint_opensandbox(request_path: Path, server_path: Path | None) -> int:
+    """Lint an OpenSandbox whole-agent request and optional server config."""
+    from sandbox_lint.opensandbox import check_opensandbox_invariants
+
+    request = _load_json(request_path)
+    server = _load_toml(server_path) if server_path is not None else None
+    errors = check_opensandbox_invariants(request, server)
+    if not errors:
+        print(
+            f"sandbox-lint: OK ({request_path} and {server_path} satisfy the OpenSandbox "
+            "whole-agent invariants; static checks only)"
+        )
+        return 0
+    print(f"sandbox-lint: OpenSandbox whole-agent violations in {request_path}:", file=sys.stderr)
+    for e in errors:
+        print(f"  - {e}", file=sys.stderr)
+    return 1
+
+
 def _lint_opencode(config_path: Path) -> int:
     """Lint an OpenCode opencode.json permission policy (invariants only)."""
     from sandbox_lint.opencode import check_opencode_invariants
@@ -2007,6 +2026,7 @@ def main(argv: list[str] | None = None) -> int:
             "or lint an OpenCode opencode.json permission policy (--opencode); "
             "or lint a project Codex profile (--codex); "
             "or lint a user-scope Antigravity profile (--antigravity); "
+            "or lint an OpenSandbox whole-agent request (--opensandbox); "
             "or validate the harness-neutral OS-level posture for runtimes "
             "without a dedicated config file (--any-harness)."
         ),
@@ -2087,6 +2107,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     mode.add_argument(
+        "--opensandbox",
+        type=Path,
+        default=None,
+        metavar="REQUEST_JSON",
+        help=(
+            "Lint an OpenSandbox whole-agent sandbox request JSON against the "
+            "OpenSandbox invariants; requires --opensandbox-server."
+        ),
+    )
+    mode.add_argument(
         "--any-harness",
         nargs="?",
         const=True,  # True when flag given without a path → auto-detect framework root
@@ -2102,6 +2132,13 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--opensandbox-server",
+        type=Path,
+        default=None,
+        metavar="SERVER_TOML",
+        help="With --opensandbox: the OpenSandbox server config TOML to verify runtime and egress mode.",
+    )
+    parser.add_argument(
         "--guard-from-plugin",
         action="store_true",
         help="Codex only: verify plugin guard registration/trust separately, without requiring a duplicate project hook.",
@@ -2109,7 +2146,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.guard_from_plugin and args.codex is None:
         parser.error("--guard-from-plugin requires --codex")
+    if args.opensandbox_server is not None and args.opensandbox is None:
+        parser.error("--opensandbox-server requires --opensandbox")
 
+    if args.opensandbox is not None:
+        return _lint_opensandbox(args.opensandbox, args.opensandbox_server)
     if args.antigravity is not None:
         return _lint_antigravity(args.antigravity, args.antigravity_hooks)
     if args.codex is not None:
