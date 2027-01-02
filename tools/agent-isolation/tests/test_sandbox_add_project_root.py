@@ -1195,6 +1195,43 @@ class TestStaging:
         assert not settings.is_symlink()
         assert str(repo) in settings.read_text()
 
+    @pytest.mark.parametrize("command", ["mv", "jq"])
+    def test_a_folder_swapped_for_a_link_is_not_followed(self, tmp_path: Path, command: str) -> None:
+        """The first `jq` or `mv` call swaps `.claude/` for a link to `~/.claude`."""
+        repo = _make_git_repo(tmp_path)
+        _seed_settings(repo)
+        folder = repo / ".claude"
+        before = (folder / "settings.local.json").read_text()
+        moved = tmp_path / "moved"
+        claude = tmp_path / "home" / ".claude"
+        claude.mkdir(parents=True)
+        user_settings = claude / "settings.local.json"
+        user_settings.write_text('{"mine": true}\n')
+        fake_bin = tmp_path / "swapping_bin"
+        fake_bin.mkdir()
+        fake = fake_bin / command
+        real, real_mv = shutil.which(command), shutil.which("mv")
+        fake.write_text(
+            f'#!/bin/sh\nif [ ! -e "{moved}" ]; then\n'
+            f'  "{real_mv}" "{folder}" "{moved}"\n  ln -s "{claude}" "{folder}"\nfi\n'
+            f'exec "{real}" "$@"\n'
+        )
+        fake.chmod(0o755)
+        result = _run(
+            repo,
+            extra_env={
+                "HOME": str(tmp_path / "home"),
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        assert folder.is_symlink()
+        assert user_settings.read_text() == '{"mine": true}\n'
+        assert [p.name for p in claude.iterdir()] == ["settings.local.json"]
+        assert "mine" not in (moved / "settings.local.json").read_text()
+        if command == "jq":
+            assert (moved / "settings.local.json").read_text() == before
+
     def test_an_unwritable_home_leaves_the_file_untouched(self, tmp_path: Path) -> None:
         repo = _make_git_repo(tmp_path)
         settings = _seed_settings(repo)

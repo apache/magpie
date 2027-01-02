@@ -51,6 +51,9 @@ src = ["src", "tests"]
 minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
+markers = [
+  "repo_docs: reads the repository's Markdown; the `security-management-doc-tests` hook runs these on any .md change",
+]
 
 [tool.uv]
 # `uvx --from <local-directory>` installs this package non-editably. Include
@@ -64,11 +67,14 @@ dev = ["magpie-dev"]
 
 [tool.magpie.checks]
 # Repository files consumed by this member's tests (paths are repo-relative).
+# The scan of every launch recipe in the docs is marked `repo_docs` instead, and
+# the `security-management-doc-tests` prek hook runs it alone on any `.md`
+# change; a wide pattern here would run the whole suite on every docs edit.
 reads = [
   "organizations/ASF/organization.md",
-  "plugins/magpie-security/**/*.md",
-  "plugins/magpie-security-tools/**/*.md",
+  "organizations/independent/organization.md",
+  "plugins/magpie-security/skills/*/tracker-body-template.md",
+  "plugins/magpie-setup/templates/project.md",
   "tools/forwarder-relay/README.md",
-  "tools/**/*.md",
-  "docs/**/*.md",
+  "tools/vetted-ops/src/vetted_ops/release_plan.py",
 ]

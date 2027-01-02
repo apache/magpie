@@ -35,6 +35,11 @@ Every path below uses the [`apache/magpie`](https://github.com/apache/magpie)
 repository directly as the marketplace. No vendor directory, no account, no
 registry sits in between.
 
+The commands follow `stable`, the latest voted release.
+To follow the development version instead, put `main` where a command says `stable`.
+The `stable` branch starts with release `0.9.0`; until that is out, use `main`.
+Release lines and exact releases are in [Stable and development channels](marketplace.md#stable-and-development-channels).
+
 ## The recommended baseline
 
 Install `magpie-setup`, `magpie-vetted-ops` and `magpie-utilities`, plus `magpie-agent-guard` where your agent's marketplace offers it:
@@ -58,7 +63,7 @@ part of setting up rather than a later hardening pass.
 Add the marketplace, then install the baseline and whichever families you want:
 
 ```text
-/plugin marketplace add apache/magpie
+/plugin marketplace add apache/magpie@stable
 /plugin install magpie-setup@apache-magpie
 /plugin install magpie-vetted-ops@apache-magpie
 /plugin install magpie-agent-guard@apache-magpie
@@ -71,15 +76,14 @@ The pattern is `/plugin install magpie-<family>@apache-magpie`.
 `magpie-security-tools` carries the framework tools the family skills run (`<framework>/tools/<tool>`); every family that runs one needs it, whatever its name says. Confirm what
 landed with `/plugin`.
 
-To follow releases instead of `main`, add the marketplace at a release ref:
-`/plugin marketplace add apache/magpie@stable`.
-The refs, and when each one exists, are in [Stable and development channels](marketplace.md#stable-and-development-channels).
+For the development version, add the marketplace from `main` instead:
+`/plugin marketplace add apache/magpie@main`.
 
 **Turn auto-update on — it is off by default here.** Claude Code enables
 auto-update for its own official marketplaces, but *third-party* marketplaces,
 which `apache-magpie` is, start with it **disabled**. Left alone, your installed
 copy never moves: `claude plugin update` answers *"already at the latest
-version"* however far ahead `main` has gone, because the check compares version
+version"* however many releases have come out since, because the check compares version
 strings and nothing refreshed the catalogue. Enable it once:
 
 1. run `/plugin`
@@ -121,7 +125,7 @@ because nothing is installed yet to hear the request.
 ## OpenAI Codex CLI
 
 ```bash
-codex plugin marketplace add apache/magpie
+codex plugin marketplace add apache/magpie@stable
 codex plugin add magpie-setup@apache-magpie
 codex plugin add magpie-utilities@apache-magpie
 ```
@@ -134,7 +138,7 @@ Add further families the same way.
 Verify with `/plugins` inside Codex, or `codex plugin list` from the shell.
 
 Codex has no auto-update setting for marketplaces, so refreshing is a manual
-step — `codex plugin marketplace upgrade apache-magpie` re-pulls the Magpie Git snapshot.
+step — `codex plugin marketplace upgrade apache-magpie` re-pulls the branch you added.
 Run it when you want the newer skills; nothing moves on its own.
 
 Once the baseline is in, ask for the rest in plain language — *install the
@@ -150,8 +154,15 @@ package:
 https://github.com/apache/magpie
 ```
 
-You can also add `apache/magpie` as a plugin marketplace and install
-individual families from it.
+That URL installs from `main`.
+
+You can also add `apache/magpie` as a plugin marketplace and install individual families from it.
+Copilot CLI writes the ref after a `#`, not an `@`:
+
+```bash
+copilot plugin marketplace add apache/magpie#stable
+copilot plugin install magpie-setup@apache-magpie
+```
 
 ## Grok Build
 
@@ -179,15 +190,18 @@ Antigravity replaced Gemini CLI, which Google retired for individual accounts
 on 2026-06-18. Install Magpie as an Antigravity plugin from the CLI:
 
 ```bash
-agy plugin install https://github.com/apache/magpie
+agy plugin install https://github.com/apache/magpie/tree/stable
 ```
 
 The repository root is the plugin: Antigravity reads the root `plugin.json`
 and the skills under `skills/`, so the whole framework arrives as one plugin
 and there is nothing further to pick. Plugins installed in the Antigravity App
 sync to the CLI. Verify with `agy plugin list`, or `/plugin` inside a session;
-every skill is also a slash command (`/magpie:setup`). To refresh, run the same
-install command again.
+every skill is also a slash command (`/magpie:setup`).
+
+To refresh, run the same install command again, with the same `/tree/<ref>`:
+without it, the command installs `main`.
+A `#stable` at the end of the URL is ignored and installs `main` too.
 
 Coming from Gemini CLI with the old Magpie extension installed?
 `agy plugin import gemini` converts it, but a fresh install from the
@@ -250,12 +264,12 @@ secure setup for Pi — the action guard, the permission rules and the OS sandbo
 for bash:
 
 ```bash
-pi install git:github.com/apache/magpie
+pi install git:github.com/apache/magpie@stable
 ```
 
 Install it for the user, never per project: do not add `-l`. Verify with
 `pi list`; every skill is also a `/skill:<name>` command. Refresh with
-`pi update --extensions`, and remove everything with
+`pi update --extensions`, which follows the branch you installed from, and remove everything with
 `pi remove git:github.com/apache/magpie`.
 [The Pi harness guide](../adapters/harnesses/pi.md) covers what the extension enforces
 and how to verify it.
@@ -279,6 +293,7 @@ Goose through `agent-iso goose`, which runs the whole process in the sandbox
 in approve mode. Verify with `goose skills list`. Refresh with
 `goose plugin update magpie` followed by the same `npm ci` (the update drops
 `node_modules`), and remove everything by deleting `~/.agents/plugins/magpie/`.
+Goose's install command takes no ref, so it always installs from `main`.
 [The Goose harness guide](../adapters/harnesses/goose.md) covers what the hook and the
 sandbox enforce and how to verify them.
 

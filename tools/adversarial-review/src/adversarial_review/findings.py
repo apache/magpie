@@ -171,9 +171,13 @@ def normalize_path(finding: Finding, repo_dir: Path) -> Finding:
     without `./` or a diff's `a/` / `b/` prefix, including for a deleted file."""
     path = finding.file.strip()
     root = repo_dir.resolve()
-    if path.startswith("/"):
+    source = Path(path)
+    if source.root and (not source.drive or source.drive.casefold() == root.drive.casefold()):
+        # A rooted Windows path like \repo\src\x.py inherits the repository's drive.
         with contextlib.suppress(ValueError):
-            path = str(Path(path).resolve().relative_to(root))
+            path = (root / source).resolve().relative_to(root).as_posix()
+    elif not source.anchor:
+        path = path.replace(os.sep, "/")
     while path.startswith("./"):
         path = path[2:]
     if path[:2] in ("a/", "b/") and not (root / path).exists():

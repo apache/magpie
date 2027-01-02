@@ -34,7 +34,9 @@ packages = ["src/agent_isolation"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"
-addopts = "-ra -q"
+# `--dist loadgroup`: under `-n`, the tests of one `xdist_group` share a
+# worker (`tests/test_gpg_touch_overlay.py` watches host-wide processes).
+addopts = "-ra -q --dist loadgroup"
 testpaths = ["tests"]
 
 [dependency-groups]

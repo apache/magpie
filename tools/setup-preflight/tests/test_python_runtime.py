@@ -390,6 +390,26 @@ def test_a_uv_link_in_the_project_is_refused(tree: Path, variable: str | None, b
     assert not (tree / "ran").exists()
 
 
+@pytest.mark.parametrize("variable", [None, "CLAUDE_PROJECT_DIR", "GROK_WORKSPACE_ROOT"])
+def test_a_uv_link_in_the_project_root_is_refused(tree: Path, variable: str | None) -> None:
+    project = tree / "home/project"
+    link = project / "uv"
+    link.symlink_to(_script(tree / "elsewhere/bin/uv", f'touch "{tree}/ran"'))
+    extra = {variable: str(project)} if variable else {}
+    cwd = tree / "home/other" if variable else project
+    done = _start(tree, cwd, [project, tree / "home/.local/bin"], extra)
+    assert done.returncode == 2, done.stderr
+    assert f"refused the uv on PATH ({link})" in done.stderr
+    assert not (tree / "ran").exists()
+
+
+def test_uv_gets_a_path_without_the_project_root(tree: Path) -> None:
+    project = tree / "home/project"
+    done = _start(tree, project, [tree / "home/.local/bin", project], {})
+    assert done.returncode == 0, done.stderr
+    assert str(project) not in (tree / "uv-path").read_text().strip().split(os.pathsep)
+
+
 @pytest.mark.parametrize("cache", ["home/.cache", "caches"])
 def test_a_uv_link_in_a_cache_is_refused(tree: Path, cache: str) -> None:
     link = tree / cache / "bin/uv"

@@ -111,6 +111,7 @@ def _approve(project: Path, approved: Path) -> Path:
 # --- the catalogue ------------------------------------------------------------
 
 
+@pytest.mark.repo_docs
 def test_the_packaged_catalogue_is_the_readmes_example() -> None:
     expected = grant.catalogue_text(README.read_text(encoding="utf-8"))
     assert PACKAGED.read_text(encoding="utf-8") == expected, (

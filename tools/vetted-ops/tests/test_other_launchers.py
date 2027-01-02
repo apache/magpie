@@ -69,6 +69,36 @@ def test_it_runs_the_tool_on_its_own_protected_cache(tmp_path: Path, tool: str, 
     ]
 
 
+@pytest.mark.parametrize(("tool", "launcher"), ALL)
+def test_uv_gets_no_setting_from_the_callers_environment(tmp_path: Path, tool: str, launcher: Path) -> None:
+    cache = _cache(tmp_path / "home", tool)
+    cache.mkdir(parents=True)
+    _start(tmp_path, launcher)  # creates the stand-in uv
+    uv = tmp_path / "home" / ".local" / "bin" / "uv"
+    uv.write_text("#!/bin/sh\nenv\n", encoding="utf-8")
+    names = (
+        *("UV_CONFIG_FILE", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS", "UV_INDEX"),
+        *("UV_INDEX_URL", "UV_OVERRIDE", "UV_PYTHON", "UV_PYTHON_INSTALL_DIR", "UV_PROJECT", "UV_NO_CACHE"),
+        "UV_A_SETTING_ADDED_LATER",
+    )
+    env = {k: v for k, v in os.environ.items() if k != "SANDBOX_RUNTIME"}
+    env |= {"HOME": str(tmp_path / "home"), "PATH": f"{uv.parent}{os.pathsep}{os.environ['PATH']}"}
+    env |= dict.fromkeys(names, "/elsewhere") | {"UV_CACHE_DIR": "/elsewhere", "KEPT": "yes"}
+    # neither a value that is not text nor one over several lines hides a later name
+    raw = {os.fsencode(k): os.fsencode(v) for k, v in env.items()}
+    raw[b"UV_AAA"] = b"\xff\xfe"
+    raw[b"AAA"] = b"one\nUV_NOT-A-NAME=two"
+    done = subprocess.run(
+        [str(launcher), "x"], capture_output=True, env=raw, cwd=tmp_path / "repo", check=False
+    )
+    assert done.returncode == 0, done.stderr
+    lines = done.stdout.splitlines()
+    assert [line for line in lines if line.startswith(b"UV_") and line != b"UV_NOT-A-NAME=two"] == [
+        b"UV_CACHE_DIR=" + os.fsencode(cache.resolve())
+    ]
+    assert b"KEPT=yes" in lines
+
+
 @pytest.mark.parametrize(("tool", "launcher"), CASES)
 def test_a_missing_cache_is_refused_and_named(tmp_path: Path, tool: str, launcher: Path) -> None:
     done = _start(tmp_path, launcher, "run")

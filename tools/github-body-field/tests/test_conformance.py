@@ -159,13 +159,40 @@ def _adapters() -> dict[str, Callable[[], Adapter]]:
 ADAPTERS = _adapters()
 
 
-def run_case(adapter: Adapter, case: dict[str, Any]) -> dict[str, Any] | None:
-    """The case's outcome through ``adapter``, in the ``expect`` shape; None when it lacks the operation."""
+def _applies(adapter: Adapter, case: dict[str, Any]) -> bool:
+    """Whether ``adapter`` has to pass the case: it provides the operation, and
+    the contract does not let it differ there."""
+    if getattr(adapter, case["op"]) is None:
+        return False
+    if adapter.lenient_names and {"case-sensitive", "inner-whitespace"} & set(case["tags"]):
+        return False  # a documented lenient name lookup (BF-NAME-2)
+    # Escaping field boundaries only is allowed (BF-WRITE-1).
+    return adapter.escapes_loose or "escape-loose" not in case["tags"]
+
+
+def _conformance_params() -> list[Any]:
+    params: list[Any] = []
+    for implementation in sorted(ADAPTERS):
+        try:
+            adapter = ADAPTERS[implementation]()
+        except pytest.skip.Exception:
+            adapter = None  # no source tree: the test itself skips, and says so
+        params += [
+            pytest.param(implementation, case, id=f"{case['id']}-{implementation}")
+            for case in CASES
+            if adapter is None or _applies(adapter, case)
+        ]
+    return params
+
+
+CONFORMANCE_PARAMS = _conformance_params()
+
+
+def run_case(adapter: Adapter, case: dict[str, Any]) -> dict[str, Any]:
+    """The case's outcome through ``adapter``, in the ``expect`` shape."""
     args = case["args"]
     body = case["body"]
     op = getattr(adapter, case["op"])
-    if op is None:
-        return None
     try:
         if case["op"] in ("list_fields", "escape_text", "escape_body"):
             return {"value": op(body)}
@@ -189,19 +216,16 @@ def _lf(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-@pytest.mark.parametrize("implementation", sorted(ADAPTERS))
-@pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
+def test_every_case_is_run_through_an_implementation() -> None:
+    assert {case["id"] for case in CASES} == {param.values[1]["id"] for param in CONFORMANCE_PARAMS}
+
+
+@pytest.mark.parametrize(("implementation", "case"), CONFORMANCE_PARAMS)
 def test_conformance(implementation: str, case: dict[str, Any]) -> None:
     adapter = ADAPTERS[implementation]()
-    if adapter.lenient_names and {"case-sensitive", "inner-whitespace"} & set(case["tags"]):
-        pytest.skip(f"{implementation} documents a lenient name lookup (BF-NAME-2)")
-    if not adapter.escapes_loose and "escape-loose" in case["tags"]:
-        pytest.skip(f"{implementation} escapes field boundaries only (BF-WRITE-1)")
     if adapter.lf_only and case["op"] == "escape_text":
         case = {**case, "body": _lf(case["body"]), "expect": {"value": _lf(case["expect"]["value"])}}
     got = run_case(adapter, case)
-    if got is None:
-        pytest.skip(f"{implementation} does not provide {case['op']}")
     expected = case["expect"]
     if adapter.stripped_values and case["op"] == "extract" and "value" in expected and "value" in got:
         expected, got = {"value": expected["value"].strip()}, {"value": got["value"].strip()}

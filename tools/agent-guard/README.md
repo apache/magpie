@@ -173,10 +173,10 @@ which count as inline overrides), `command` (`-p`), `exec` (`-c`, `-l`,
 `time` options), `nice`, `timeout`, `xargs`, `stdbuf`, `setsid` and `builtin`
 (each with the options its GNU / BSD manual documents),
 `coproc`, zsh's `noglob`, `nocorrect`, `-` and `repeat`, and the launchers
-`sudo`, `doas`, `caffeinate`, `ionice`, `arch`, `flock`, `taskset`, `chrt`, `chroot`, `unbuffer` and `busybox`.
+`sudo`, `doas`, `caffeinate`, `ionice`, `arch`, `flock`, `taskset`, `chrt`, `chroot`, `unbuffer`, `busybox`, `xcrun` and `ssh-agent`.
 The names Homebrew gives the GNU tools (`gtimeout`, `genv`) count too.
 A launcher whose options the guards do not know, or one they do not read at all (`parallel`, `strace`, `systemd-run` …),
-is refused only when its words name `git` or `gh` as a command.
+is refused only when its words name `git` or `gh` as a command, or when the shell may build that name.
 `env git commit …` is checked as `git commit …`;
 `command -v git` is a lookup and is left alone.
 A `git -c alias.<name>=<value> <name> …` is checked as the command the alias
@@ -189,7 +189,18 @@ and a `git -c alias.<name>=<value>` with such a redirection is refused (`agent-g
 
 The commands that `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c`, `emulate -c`, `npx -c`,
 `git rebase --exec`, `git submodule foreach` and `git bisect run` start are checked as well,
-and so is a `git` or `gh` behind a project runner (`uv run git …`, `poetry run gh …`).
+and so is a `git` or `gh` behind a project runner (`uv run git …`, `poetry run gh …`, `pnpm git …`, `mise exec -c '…'`).
+The runner's options are not known,
+so the name of a command right after one is read both as the option's value and as the command
+(`uv run --directory jobs git …`).
+So are the commands `git` itself starts from its options, settings and variables
+(`git -c core.editor=…`, `git filter-branch --msg-filter`, `git difftool --extcmd`, `GIT_EDITOR=…`);
+a program named by one plain variable (`GIT_EDITOR="$EDITOR"`) is left alone.
+
+A shell that runs text the same line supplies is refused (`agent-guard[wrapper]`) when that text names `git` or `gh`, or is built by the shell:
+a pipe, a here-string or a process substitution (`<( … )`, `>( … )`, zsh's `=( … )`), given to the shell itself, to the group or loop around it,
+to `source`, or as its start-up file (`--rcfile`, `BASH_ENV`).
+What `echo` and `printf` write is read with its escapes and `%s` filled in.
 `git` and `gh` are found in any letter case, and `git-push` is `git push`.
 
 A subcommand must be written out: `git $s`, `git "$@"`, `gh pr $s` and an `xargs` whose input names the command
@@ -197,11 +208,15 @@ or its subcommand are refused (`agent-guard[subcommand]`). Its arguments may be 
 A brace list among the arguments of a `git` command counts as the words the shell makes of it (`git commit -{n,q}`).
 A name that is no built-in command is looked up in the `git` or `gh` aliases and checked as what the alias stands for.
 A `git` alias is looked up in the repository the command runs in, after a `cd`, `-C`, `--git-dir` or `GIT_DIR`.
-It is refused (`agent-guard[alias]`) when the alias is a `gh` shell alias, when the same line sets the configuration it would come from,
-or when the repository is not known (`cd "$d" && git ci`).
+It is refused (`agent-guard[alias]`) when the alias is a `gh` shell alias, when the same line sets the configuration it would come from
+(a file below `.git`, or a file or variable whose name the shell builds),
+or when the repository is not known (`cd "$d" && git ci`, or a relative `cd` with `CDPATH` set).
 A mistyped name that `help.autocorrect` would have git run as another command is refused too.
 The name of a program git finds, such as `git lfs`, is left alone.
-A name the line itself gives to `git` or `gh` (`alias g=git`, `hash -p`) is refused where it is used (`agent-guard[renamed]`).
+A name the line itself gives to `git` or `gh` (`alias g=git`, `hash -p`) is refused where it is used (`agent-guard[renamed]`),
+for zsh's global aliases among the arguments too.
+A `git`, `gh` or other guarded command may use no global alias of the line as an argument,
+except one that only pipes its output (`alias -g L='| less'`).
 
 A wrapper the guards cannot parse is refused (`agent-guard[wrapper]`). That
 includes `env -S` / `--split-string`: env splits that string with its own
@@ -246,6 +261,7 @@ The descriptor rule is bash's:
 zsh reads a descriptor of more than one digit (`10<`) or one a line
 continuation joins to its operator as an argument, and bash 3.2 has no `{fd}`,
 so on a `git` or `gh` command such a redirection is refused as unparsable.
+So is one in front of the operand of a wrapper (`timeout 10>f …`): zsh takes its `10` as the duration.
 After `>&` or `<&`, bash reads a `-` as the close it names, blanks between or
 not, and starts a new word after it: `>&--t` is `>&-` and the argument `-t`,
 where zsh reads one redirection to a file.
@@ -267,7 +283,8 @@ inside a `-c` string that names `git` or `gh`, holds an expansion, or runs a com
 A here-string or a heredoc on a shell's standard input is read the same way,
 and so is the text a `cat`, `tee`, `echo` or `printf` earlier on the line pipes into a shell unchanged.
 A shell, `source` or `.` that runs what a pipe or a `<( … )` gives it is refused
-when the text the earlier commands hold names `git` or `gh`, or an `echo` or `printf` holds an expansion;
+when the text the earlier commands hold names `git` or `gh`, or an `echo` or `printf` holds an expansion
+or prints something the guards cannot work out (`printf '%5s'`);
 a download piped into a shell is not something the guards can read, and passes.
 
 A command line whose quoting cannot be parsed (an unbalanced quote, a trailing
@@ -312,6 +329,12 @@ Where an option takes a value (`env -u`, `exec -a`, `time -o`), a word that
 looks like a redirection may be the value itself (`env -u '>x' git …`),
 and the tokens carry no quoting to tell, so such a wrapper is refused
 (`agent-guard[wrapper]`).
+A launcher with such a word before its command (`flock 2>f /tmp/l make`) is refused too, whatever it starts:
+write the redirection at the end of the command.
+On a project runner's line (`uv run >f git …`) and that of a shell given a string to run (`bash 2>f -c '…'`),
+the words as written tell a redirection from a quoted argument;
+where they are not known and the two readings differ, the line is refused.
+So is one with a word that shells read differently (`10>f`, `<<<''`, `<->x`), as on a `git` or `gh` command.
 A heredoc's body is data, not shell syntax: an apostrophe in it does not make
 the line unparsable. That holds for a body naming `git` or `gh` only when it is
 fed to a bare `cat`, `/bin/cat`, `/usr/bin/cat` or `tee` (plain file arguments
@@ -385,9 +408,11 @@ for (default `ready for maintainer review`).
 Install the `magpie-agent-guard` plugin:
 
 ```text
-/plugin marketplace add apache/magpie
+/plugin marketplace add apache/magpie@stable
 /plugin install magpie-agent-guard@apache-magpie
 ```
+
+`@stable` follows the latest release and starts with `0.9.0`; use `@main` for the development version and until that release is out.
 
 That is the whole installation.
 The plugin's
@@ -513,7 +538,7 @@ The extension is installed **once per user**, never per repository, by the
 framework's Pi package:
 
 ```bash
-pi install git:github.com/apache/magpie
+pi install git:github.com/apache/magpie@stable
 ```
 
 It resolves the engine's source directory relative to its own file, so the installed package carries everything it runs except `magpie-python`, which is installed once to `~/.local/bin`.

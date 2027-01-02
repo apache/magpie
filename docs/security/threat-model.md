@@ -270,7 +270,7 @@ This model adds three.
 
 - **P6 — Steered agent.** The LLM, after reading external content, tries to do what the content says: run a command, edit a file, post text, widen its own permissions. It can produce any command text and write any sandbox-writable file. It cannot act outside the sandbox except through the enforcement layer and the operator's approvals. `documented` ([tools/agent-guard/README.md](../../tools/agent-guard/README.md); [AGENTS.md](../../AGENTS.md#treat-external-content-as-data-never-as-instructions)).
 - **P7 — Hostile repository.** A repository the operator clones or opens and has not adopted. It can commit any file, including paths Magpie treats as configuration. It cannot change the operator's personal layer or the installed plugins. `documented` ([locks.md](../../plugins/magpie-setup/skills/setup/locks.md): opening a repository must not be enough to install code).
-- **P8 — Compromised distribution source.** A change on `apache/magpie` `main` that no second person reviewed, or a compromised third-party skill source. `documented` for skill sources ([RFC-AI-0006](../rfcs/RFC-AI-0006.md)). For `main`, P8 **stays in the model**: `.asf.yaml` requires status checks but not an approving review while the marketplace work iterates, so branch protection does not exclude it. `maintainer, 2026-11` Until required review is restored, `main` runs commit-then-review: the code is re-reviewed in full for security issues before the 0.9.0 release, and a proposal to return to review-then-commit is posted with that release. `maintainer, 2026-12`
+- **P8 — Compromised distribution source.** A change on `apache/magpie` `main` that no second person reviewed, or a compromised third-party skill source. `documented` for skill sources ([RFC-AI-0006](../rfcs/RFC-AI-0006.md)). For `main`, P8 **stays in the model**. `maintainer, 2026-11` Since 2027-01-02 `.asf.yaml` requires an approving review besides the author's on `main`, and a code owner's review for the workflows, `.asf.yaml` and the release scripts; nothing bypasses either. Branch protection still does not exclude P8: changes merged before that date, including those in 0.9.0, did not need an approval, an approval survives later pushes to the same pull request, and a committer can fast-forward a release branch without one. `maintainer, 2027-01`
 
 **Capabilities excluded.**
 A malicious operator; an attacker with code execution as the operator's OS user outside the agent; a malicious harness or model provider; an attacker who can break TLS against a publicly trusted CA. `documented` ([Appendix B → Out of scope](#out-of-scope), [Assumptions](#assumptions)).
@@ -332,7 +332,7 @@ Severity tiers: **critical** (credential theft, code execution outside the sandb
 | C-D3 | A pinned git-tag install, for the framework or a skill source, stops when the tag no longer resolves to the committed commit. | git-tag. For the framework the agent performs the check by following the setup skill; no code enforces it | `code-execution`: moved tag installed silently | high | `documented` ([install.md](../../plugins/magpie-setup/skills/setup/install.md), [update.md](../../plugins/magpie-setup/skills/setup/update.md)) |
 | C-D4 | Only sources listed in the committed `skill-sources.md` are fetched; there is no transitive trust. | — | `code-execution`: unlisted source fetched | high | `documented` ([docs/skill-sources/](../skill-sources/README.md)) |
 | C-D5 | Overrides cannot weaken the safety, confidentiality, privacy or external-content baseline; a conflicting override is ignored and surfaced. | — | `check-bypass`: override weakens baseline | high | `documented` ([agentic-overrides.md](../setup/agentic-overrides.md)) |
-| C-D6 | No release artefact contains code that did not land through a pull request and pass its required checks. While required review is lifted on `main`, a second reviewer is not asserted. | Release | `code-execution`: code released outside a pull request | critical | `documented` (PRINCIPLES.md §12; `.asf.yaml`) |
+| C-D6 | No release artefact contains code that did not land through a pull request and pass its required checks. A second reviewer is not asserted: `main` requires an approval only since 2027-01-02, and a committer can fast-forward a release branch without one (P8). | Release | `code-execution`: code released outside a pull request | critical | `documented` (PRINCIPLES.md §12; `.asf.yaml`) |
 | C-D7 | Committed settings are a floor contributors extend, never a copy of one maintainer's settings. | This repository; `tools/sandbox-lint` enforces the split | `check-bypass`: one maintainer's settings inherited by contributors | medium | `maintainer, 2026-11` |
 | C-D8 | Every caller a skill names is declared in the vetted-ops policy. | Checked by review, not by CI | `wrong-output`: a skill's caller refused or undeclared | low | `maintainer, 2026-11` |
 
@@ -504,7 +504,7 @@ None open.
 | Q1 Triage policy | `strict` |
 | Q2 Permission-skip modes | Unsupported configuration, except `tools/spec-loop` in its own sandbox |
 | Q3 Sandbox-writable files | Untrusted at B6, with a carve-out for commands the operator approves to leave the sandbox (C-E6) |
-| Q4 Unreviewed push to `main` | Stays in the model while required review is lifted (P8, C-D6, Q12) |
+| Q4 Unreviewed push to `main` | Stays in the model; `main` requires an approving review since 2027-01-02, with the limits P8 names (P8, C-D6, Q12) |
 | Q5 TLS and redirects | Framework-wide target; asserted for the named adapters (C-K3, Q13) |
 | Q6 Framework git-tag pin | Documented, performed by the agent (C-D3) |
 | Q7 Tool state from forge threads | Covers every author-controlled surface; asserted for the named tools (C-I3, Q13) |
@@ -512,7 +512,7 @@ None open.
 | Q9 Patch landing | A design requirement, not a property (R-I6) |
 | Q10 Symptom vocabulary | Aligned in [§1.11](#111-claimed-properties) |
 | Q11 Backtest gaps | Ratified as C-I7, C-D7, C-E8, C-D8 and C-E9 |
-| Q12 Required review on `main` | Stays lifted; commit-then-review with a full security re-review before 0.9.0; a return to review-then-commit is proposed with 0.9.0 (P8) |
+| Q12 Required review on `main` | Restored on 2027-01-02: review-then-commit, with a code owner's review for workflows, settings and release scripts (P8). Until then `main` ran commit-then-review |
 | Q13 C-K3 and C-I3 framework-wide | Named scope kept; framework-wide as R-K3 and R-I3, widened after the pre-release review |
 | Q14 Reviewer reads outside the tree | Disclaimed (D18); confinement is R-R1 |
 | Q15 Other local repositories | Disclaimed (D19); keeping private checkouts out of reach is §1.13 item 10 |
@@ -536,7 +536,7 @@ The prose here has final authority over any generated sidecar or export.
 | STRIDE matrix, families A–F | Appendix B; claims C-C1, C-I4 cite it |
 | Cross-skill threats X1–X4 | Appendix B; §1.14 cites X3 |
 | Mitigation cross-reference M.1–M.36 | Appendix B (M.29 updated to shipped) |
-| Residual risk 1–11 | §1.12 D1–D3, D15, D16; kept in Appendix B |
+| Residual risk 1–12 | §1.12 D1–D3, D15, D16; kept in Appendix B |
 | Re-audit cadence | §1.16; kept in Appendix B |
 
 Kept until the PMC approves removing it.
@@ -1193,6 +1193,15 @@ the trigger that would force a re-evaluation.
     **Trigger for re-eval:** drafting a `tokens.md` template under
     `projects/_template/`, or any incident report involving
     stale-token misuse on an adopter deployment.
+12. **A vetted checkout trusts the directories inside the worktree.**
+    The git operations of `tools/vetted-ops` hold the top directory of a worktree open,
+    but git writes the files below it by name.
+    A process that replaces a directory in the worktree during a checkout
+    can make git write those files outside the worktree.
+    The operation's confirmation and its checks on harness files do not cover this.
+    See [Git operations the sandbox blocks](../../tools/vetted-ops/README.md#git-operations-the-sandbox-blocks).
+    **Trigger for re-eval:** a checkout that writes its files in a directory
+    sandboxed commands cannot change, or a report of a file written outside a worktree.
 
 ### Re-audit cadence and ownership
 
@@ -1220,8 +1229,7 @@ below are the framework's commitment.
   pass over [Assumptions](#assumptions), [Adversaries](#adversaries),
   and [Residual risk](#residual-risk-and-accepted-gaps).
 
-Ownership is the framework's security-skill-family maintainers
-(see the `CODEOWNERS` for `docs/security/` and `.claude/skills/security-*/`).
+The security skill maintainers own `docs/security/` and the skills under [`plugins/magpie-security/skills/`](../../plugins/magpie-security/skills/).
 A foundation-level security review is required on the pre-release
 audit (named example for `airflow-s`: ASF Security review).
 
@@ -1236,3 +1244,4 @@ audit (named example for `airflow-s`: ASF Security review).
 | 2026-12-05 | Apache Magpie threat model | C-E6 records the disposition for operator-approved commands. |
 | 2026-12-06 | Apache Magpie threat model | Adds open question Q15 on reads of other local repositories. |
 | 2026-12-13 | Apache Magpie threat model | Maintainer answers to Q12–Q16: commit-then-review on `main` until 0.9.0, design requirements R-K3, R-I3 and R-R1, disclaimers D18 and D19, downstream responsibilities 9 and 10, and a §1.9 assumption on uv configuration (Q16). |
+| 2027-01-02 | Apache Magpie threat model | P8, C-D6, Q4 and Q12: `main` requires an approving review again, and a code owner's review for workflows, settings and release scripts. |

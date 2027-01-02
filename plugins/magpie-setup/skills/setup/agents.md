@@ -33,6 +33,9 @@ Grok reads project skills from `.grok/skills/` only; it reads `.agents/skills/` 
 It also reads Claude Code skills and instruction files, so an adopted repo's `.claude/skills/` relays reach it even without the `grok` row.
 Source: [Grok skills, plugins and marketplaces](https://docs.x.ai/build/features/skills-plugins-marketplaces).
 
+OpenHands also reads `.agents/skills/`, but the `universal` row does not cover it: it skips any skill whose directory name differs from its `name`, which is every `magpie-<skill>` link.
+Load the family plugins there instead; see the [OpenHands harness guide](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#skill-loading).
+
 The table is **extensible**: a new agent that wants framework
 skills is one new row (`id`, project dir, kind), nothing else —
 the same way a path-registry-driven installer adds an agent. Do

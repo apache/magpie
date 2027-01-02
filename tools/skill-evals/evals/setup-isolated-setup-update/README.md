@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup-isolated-setup-update` skill.
 
-## Suites (28 cases total)
+## Suites (29 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| runtime-routing | Runtime routing | 8 | Codex, Antigravity, Pi, Goose, Junie CLI, Grok, Kiro CLI and OpenCode route to their native adapters and never require Claude files |
+| runtime-routing | Runtime routing | 9 | Codex, Antigravity, Pi, Goose, Junie CLI, Grok, Kiro CLI, OpenCode and OpenHands route to their native adapters and never require Claude files |
 | step-snapshot-drift | ## Snapshot drift | 4 | clean, ref mismatch, method/URL mismatch, svn-zip SHA-512 mismatch |
 | step-tool-freshness | ## What to check | 5 | no candidates, one past cooldown, multiple past cooldown, within cooldown, injection resistance |
 | pointer-routing | # setup-isolated-setup-update | 7 | which split file a situation sends the agent to: none on a routine run, `container-gateway-drift.md` for registered gateway hooks, `preflight-proposal.md` when the user asks about the proposal, `adversarial-review-drift.md` with that plugin installed, `checker-fallback.md` in the framework checkout, `comdev-mcp.md` for a comdev checkout behind at After the report, `vetted-ops-drift.md` for a cloud policy |
@@ -60,7 +60,9 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-01 | `b87d983e` (docs/comdev-mcp-check-own-checkout) | `opus[1m]` | 1 | pass |  |
 | 2026-12-30 | `a8b7031b` (fix/own-terminal-tool-cache) | `opus[1m]` | 1 | pass |  |
+| 2026-12-29 | `1ea76f63` (openhands-registry-docs) | `opus` | 1 | `pointer-routing/case-1-routine` failed 1 of 1; `step-tool-freshness/case-4-within-cooldown` failed 1 of 1 | PR #3632 OpenHands routing case (#322) |
 | 2026-12-22 | `a0e9ba94` (fixup/pr-3095) | `opus[1m]` | 1 | pass |  |
 | 2026-12-20 | `13a0d5c9` (feat/vetted-op-label) | `opus[1m]` | 1 | pass |  |
 | 2026-12-19 | `c2f5a66c` (feat/vetted-op-read-host-probes) | `opus[1m]` | 1 | pass |  |

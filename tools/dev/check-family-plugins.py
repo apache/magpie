@@ -59,6 +59,7 @@ release bump therefore has one edit point: `pyproject.toml`, then `--fix`.
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -451,6 +452,8 @@ SECURITY_TOOLS = {
     # the `repo_health.hardening` config loader it reads first.
     "tools/repo-hardening": "repo_hardening",
     "tools/repo-health-config": "repo_health_config",
+    # The rules `issue-board-sync` plans by.
+    "tools/board-sync": "board_sync",
 }
 SECURITY_STATS_DASHBOARD_FILES = (
     "run.sh",
@@ -951,12 +954,25 @@ def _packaged_pyproject(src: Path, copies: dict[str, str]) -> bytes:
 TEMPLATE_URL_RE = re.compile(r"[A-Z][A-Z_]*_URL")
 
 
+@functools.cache
+def _copied_sources(root: Path, rels: tuple[str, ...]) -> tuple[frozenset[Path], frozenset[Path]]:
+    """Every copied source under *root*, resolved, and the directories among them.
+
+    Kept for the run: resolving them again for each link was most of its time.
+    """
+    resolved = frozenset((root / rel).resolve() for rel in rels)
+    return resolved, frozenset(source for source in resolved if source.is_dir())
+
+
 def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
     """Keep shipped links local and point framework links at their public source."""
     if src.name == "pyproject.toml":
         return _packaged_pyproject(src, copies)
     if src.suffix != ".md":
         return src.read_bytes()
+
+    root = Path.cwd().resolve()
+    sources, source_dirs = _copied_sources(root, tuple(copies.values()))
 
     def rebase(match: re.Match[str]) -> str:
         target, title = match.group(1), match.group(2) or ""
@@ -966,14 +982,12 @@ def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
         if TEMPLATE_URL_RE.fullmatch(path):
             return match.group(0)
         resolved = (src.parent / path).resolve()
-        for src_rel in copies.values():
-            source = Path(src_rel).resolve()
-            if resolved == source or (source.is_dir() and resolved.is_relative_to(source)):
-                # Every copied tree preserves its layout beneath the tool root.
-                # Current runtime README links are relative to that same root.
-                return match.group(0)
+        if resolved in sources or not source_dirs.isdisjoint(resolved.parents):
+            # Every copied tree preserves its layout beneath the tool root.
+            # Current runtime README links are relative to that same root.
+            return match.group(0)
         try:
-            relative = resolved.relative_to(Path.cwd().resolve()).as_posix()
+            relative = resolved.relative_to(root).as_posix()
         except ValueError:
             # An outside-repository link has no public framework equivalent.
             # Preserve it for the link checker to report against the source.
