@@ -61,7 +61,9 @@ before the PR is created, through one shared block.
   `substrate:review`, harness `agnostic`. Three subcommands:
   - `detect` — for each backend, whether its CLI is on `PATH` and answers a
     cheap probe, and which backend is the running harness (`self`),
-    recognised from the environment variables each harness sets.
+    using the same detector as `setup-detect-harness`.
+    Session markers take precedence over name hints.
+    Conflicts at the selected level leave `self` unset and require an explicit `--self` before `run` starts reviewers.
   - `run` — builds the input from `--target branch` (with `--base`),
     `pr:<N>` (with `--repo`, through `gh`) or `diff:<path>`, plus `--title`
     and `--body-file`, runs every requested reviewer, and prints the merged

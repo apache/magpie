@@ -35,9 +35,8 @@ verdict is rendered, never written:
   none. Read only where the harness is `claude` or left out.
 * `skill`, `hash` — the invoking skill's `name:` and `surface_hash:`.
 * `reconciled` — dict written to personal layer `reconciled.json`, or `null`.
-* `harness` — the harness whose session the case runs in (`codex`,
-  `copilot`, `antigravity`, or `claude`). The renderer puts that harness's
-  session markers in the environment and a stub listing command on `PATH`
+* `harness` — the harness whose session the case runs in (see `HARNESS_ENV`).
+  The renderer puts session markers in the environment and a stub listing command on `PATH`
   that prints `plugins`, so the checker detects the harness itself and
   reads the listing the way that harness's session would produce it.
   Left out for no markers at all, which the checker reports as an unknown
@@ -79,16 +78,14 @@ WELCOME_DUE = "welcome-due"
 DEFAULT_SKILL = "issue-triage"
 DEFAULT_HASH = "sha256:2edc90a1b7f3440d"
 
-#: The session markers each harness self-detects by, mirroring the
-#: checker's own `HARNESS_LISTINGS` marker order (the listing command is
-#: the checker's business, not the renderer's).
+#: Sample confirmed sessions for the checker's harness detector.
 HARNESS_ENV: dict[str, dict[str, str]] = {
-    "codex": {"CODEX_SANDBOX": "1"},
+    "codex": {"CODEX_THREAD_ID": "probe"},
     "copilot": {"COPILOT_CLI": "1"},
     "antigravity": {"ANTIGRAVITY_CONVERSATION_ID": "probe"},
     "pi": {"PI_SESSION_ID": "probe"},
-    "goose": {"AGENT_SESSION_ID": "probe"},
-    "claude": {"CLAUDECODE": "1"},
+    "goose": {"AGENT": "goose", "GOOSE_TERMINAL": "1"},
+    "claude": {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "probe"},
 }
 #: The listing executable, where it is not named after the harness.
 HARNESS_BIN: dict[str, str] = {"antigravity": "agy"}
@@ -209,9 +206,8 @@ def run_checker(state: dict[str, object], repo_root: Path, scratch: Path) -> str
         # listing arguments, parsing and the checker itself unchanged.
         launcher = (
             "from setup_preflight import cli, installed; "
-            f"name = {harness!r}; stub = {str(bin_dir / (harness + '.bat'))!r}; "
-            "[(argv.__setitem__(0, stub)) for h, _, argv in installed.HARNESS_LISTINGS "
-            "if h == name and argv is not None]; "
+            f"argv = installed.HARNESS_LISTINGS.get({harness!r})\n"
+            f"if argv is not None: argv[0] = {str(bin_dir / (binary + '.bat'))!r}\n"
             "raise SystemExit(cli.main())"
         )
         args[1:3] = ["-c", launcher]

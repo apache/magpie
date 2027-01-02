@@ -34,6 +34,9 @@ adversarial-review = "adversarial_review:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/adversarial_review"]
 
+# Dereference the shared detector so the source archive builds outside the checkout.
+[tool.hatch.build.targets.sdist.hooks.custom]
+
 [tool.uv]
 exclude-newer = "7 days"
 
@@ -60,6 +63,7 @@ testpaths = ["tests"]
 # Repository files consumed by this member's tests (paths are repo-relative).
 reads = [
   "plugins/magpie-pr-management/skills/code-review/adversarial.md",
+  "plugins/magpie-setup/skills/setup/setup_preflight/harness.py",
   "plugins/magpie-setup/templates/adversarial-review.md",
   "projects/_template/adversarial-review.md",
   "tools/adversarial-review/commands/adversarial-review.md",

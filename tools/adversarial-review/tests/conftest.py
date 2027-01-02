@@ -17,29 +17,10 @@
 # under the License.
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-
-HARNESS_MARKERS = (
-    "CLAUDECODE",
-    "ANTIGRAVITY_CONVERSATION_ID",
-    "CODEX_SANDBOX",
-    "CODEX_THREAD_ID",
-    "COPILOT_CLI",
-    "GROK_SESSION_ID",
-    "PI_SESSION_ID",
-    "AGENT_SESSION_ID",
-)
-
-
-@pytest.fixture(autouse=True)
-def _clean_harness_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Tests must not see the harness that happens to be running them."""
-    for var in HARNESS_MARKERS:
-        monkeypatch.delenv(var, raising=False)
-    yield
 
 
 @pytest.fixture

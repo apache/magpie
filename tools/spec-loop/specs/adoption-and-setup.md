@@ -1034,10 +1034,13 @@ committed version with drift detection.
    The installed versions come from the running harness's own listing
    (`claude plugin list --json`, `codex plugin list --json`,
    `agy plugin list --json`, where the one `magpie` plugin carries the floor),
-   the harness detected from its environment markers innermost-first, and the
-   below-floor finding names that harness (`facts.harness`) and its commands;
-   a harness with no listing command (Copilot CLI) or a listing that cannot be
-   produced leaves the floor
+   using the same session check as `setup-detect-harness` with `--require-session`.
+   Pre-flight and upgrade run no listing command on a name hint alone or conflicting session markers.
+   A supplied `--plugin-list` array can provide family versions without a session.
+   Conflicting signals leave the floor unknown.
+   A partial listing can show an exact family version is too old even when it cannot establish which plugins are missing.
+   The below-floor finding names the listing client (`facts.harness`) when known.
+   A harness with no listing command (Copilot CLI) or a listing that cannot be produced leaves the floor
    unknown (#1673; eval cases `preflight-floor` 16–18).
 10. A pre-flight whose lock names a `url` other than `apache/magpie` runs
     nothing and asks first.

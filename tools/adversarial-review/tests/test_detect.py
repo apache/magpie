@@ -20,43 +20,52 @@ import json
 import pytest
 
 from adversarial_review import main
-from adversarial_review.detect import detect, resolve_self, running_harness
+from adversarial_review.detect import detect, resolve_self
 
 
 @pytest.mark.parametrize(
     ("env", "expected"),
     [
         ({}, None),
-        ({"CLAUDECODE": "1"}, "claude"),
+        ({"CLAUDECODE": "1"}, None),
+        ({"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s"}, "claude"),
         ({"CLAUDECODE": "0"}, None),
         ({"ANTIGRAVITY_CONVERSATION_ID": "abc"}, "antigravity"),
         ({"CODEX_SANDBOX": "seatbelt"}, "codex"),
         ({"CODEX_THREAD_ID": "abc"}, "codex"),
+        ({"GEMINI_CLI": "1", "CLAUDECODE": "1"}, None),  # no Gemini reviewer
         ({"COPILOT_CLI": "1"}, "copilot"),
         ({"GROK_SESSION_ID": "abc"}, "grok"),
         ({"PI_SESSION_ID": "abc"}, "pi"),
         ({"PI_SESSION_ID": "abc", "CLAUDECODE": "1"}, "pi"),  # pi started inside Claude Code
         ({"CLAUDECODE": "1", "CODEX_SANDBOX": "seatbelt"}, "codex"),  # codex started inside Claude Code
         ({"GROK_SESSION_ID": "abc", "CLAUDECODE": "1"}, "grok"),  # grok started inside Claude Code
+        ({"GOOSE_TERMINAL": "1", "AGENT": "goose", "CLAUDECODE": "1"}, "goose"),
         ({"AGENT_SESSION_ID": "abc"}, "goose"),
         ({"AGENT_SESSION_ID": "abc", "CLAUDECODE": "1"}, "goose"),  # goose started inside Claude Code
         # Goose's marker is generic: a harness-specific marker wins over it.
         ({"AGENT_SESSION_ID": "abc", "PI_SESSION_ID": "x"}, "pi"),
     ],
 )
-def test_running_harness(env, expected):
-    assert running_harness(env) == expected
+def test_resolve_self_from_environment(env, expected):
+    assert resolve_self(None, env) == expected
 
 
 def test_leaked_companion_vars_do_not_mark_codex():
-    env = {"CLAUDECODE": "1", "CODEX_COMPANION_SESSION_ID": "x", "CODEX_COMPANION_TRANSCRIPT_PATH": "/x"}
-    assert running_harness(env) == "claude"
+    env = {
+        "CLAUDECODE": "1",
+        "AI_AGENT": "claude-code",
+        "CODEX_COMPANION_SESSION_ID": "x",
+        "CODEX_COMPANION_TRANSCRIPT_PATH": "/x",
+    }
+    assert resolve_self(None, env) == "claude"
 
 
 def test_resolve_self_override():
-    assert resolve_self("none", {"CLAUDECODE": "1"}) is None
-    assert resolve_self("antigravity", {"CLAUDECODE": "1"}) == "antigravity"
-    assert resolve_self(None, {"CLAUDECODE": "1"}) == "claude"
+    env = {"CLAUDECODE": "1", "AI_AGENT": "claude-code"}
+    assert resolve_self("none", env) is None
+    assert resolve_self("antigravity", env) == "antigravity"
+    assert resolve_self(None, env) == "claude"
     with pytest.raises(ValueError, match="unknown harness"):
         resolve_self("vim", {})
 
@@ -89,7 +98,7 @@ def test_detect_probe_timeout(stub_bin):
 def test_detect_subcommand_prints_json(stub_bin, capsys):
     bin_dir, make = stub_bin
     make("codex", 'print("codex-cli 0.154.0")')
-    assert main(["detect"], env={"PATH": str(bin_dir), "CLAUDECODE": "1"}) == 0
+    assert main(["detect"], env={"PATH": str(bin_dir), "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s"}) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["self"] == "claude"
     assert [b["name"] for b in out["backends"]] == [

@@ -50,7 +50,16 @@ from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 
-from .core import LOCAL_METHOD, SNAPSHOT_METHODS, STAMP_NAME, Finding, configured_at_all, project_findings
+from .core import (
+    LOCAL_METHOD,
+    SNAPSHOT_METHODS,
+    STAMP_NAME,
+    Finding,
+    configured_at_all,
+    floor_requirements,
+    project_findings,
+)
+from .harness import detect_harness
 from .installed import read_installed
 from .layers import (
     FRAMEWORK_ROOTS,
@@ -372,9 +381,13 @@ def gather(
     try:
         lock = load(root / LOCK_NAME)
         install = _install(lock.method if lock else None)
+        listing_known = installed is not None
+        if installed is not None and lock is not None and install == "marketplace":
+            _, listing_known = floor_requirements(lock, installed, harness)
         project = [asdict(f) for f in project_findings(root, installed, harness)]
     except MalformedLock as exc:
         install = "unreadable"
+        listing_known = False
         project = [
             {"scope": "project", "code": "lock-unreadable", "section": "step-2", "facts": {"error": str(exc)}}
         ]
@@ -382,7 +395,7 @@ def gather(
         "layers": describe(root),
         "configured": configured_at_all(root),
         "install": install,
-        "listing_known": installed is not None,
+        "listing_known": listing_known,
         "project_findings": project,
         "shadowed": shadowed(root),
         "isolated": isolated_summary(root, today, home),
@@ -433,6 +446,9 @@ def main(argv: list[str] | None = None) -> int:
             harness, installed = read_installed(args.plugin_list)
         else:
             harness, installed = None, None
+        # Session checks still apply when a listing was unavailable or unnecessary.
+        if installed is None:
+            harness = detect_harness(os.environ, require_session=True)
         print(json.dumps(gather(root, installed, harness), indent=2, sort_keys=True))
         return 0
     if args.action == "status":

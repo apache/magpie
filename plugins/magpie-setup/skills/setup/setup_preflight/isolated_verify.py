@@ -66,8 +66,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .cli import _running_harness
 from .gateway import _read_regular, managed_settings_files
+from .harness import detect_harness
 from .layers import main_worktree
 
 #: The check prose the agent falls back to for each mechanical check.
@@ -225,6 +225,7 @@ def _strings(data: object, *keys: str) -> list[str]:
 class Verifier:
     def __init__(self, ctx: Context) -> None:
         self.ctx = ctx
+        self.harness = detect_harness(ctx.env, require_session=True)
         root, home = ctx.root, ctx.home
         main = main_worktree(root)
         self.managed = [load(path, "managed") for path in managed_settings_files(ctx.managed_dirs)]
@@ -526,7 +527,6 @@ class Verifier:
 
     def check_5(self) -> dict:
         framework, _, _ = self.framework()
-        harness, _ = _running_harness(self.ctx.env)
         parts: list[tuple[str, str]] = []
         out = self.ctx.run(["claude", "--version"])
         match = _VERSION_RE.search(out or "")
@@ -538,6 +538,7 @@ class Verifier:
             except (OSError, tomllib.TOMLDecodeError) as error:
                 parts.append(("unknown", f"{PINNED}: {error}"))
         floor = _get(manifest, "tools", "claude-code", "min_version")
+        claude_session = self.harness == "claude"
         shown = running or "not available"
         if framework is None:
             parts.append(
@@ -548,20 +549,13 @@ class Verifier:
                 ("unknown", f"claude-code {shown}; no [tools.claude-code] min_version in the manifest")
             )
         elif running is None:
-            parts.append(
-                (
-                    "unknown" if harness == "claude" else "warn",
-                    f"claude --version: not available; floor {floor}",
-                )
-            )
+            status = "unknown" if claude_session else "warn"
+            parts.append((status, f"claude --version: not available; floor {floor}"))
         elif _key(running) < _key(floor):
-            status = "fail" if harness == "claude" else "warn"
-            note = (
-                ""
-                if harness == "claude"
-                else " (not running under Claude Code: floor not enforced as a hard gate)"
-            )
-            parts.append((status, f"claude-code {running} is below the min_version floor {floor}{note}"))
+            message = f"claude-code {running} is below the min_version floor {floor}"
+            if not claude_session:
+                message += " (Claude Code session not confirmed, so the floor is advisory)"
+            parts.append(("fail" if claude_session else "warn", message))
         else:
             parts.append(("pass", f"claude-code {running}, at or above the min_version floor {floor}"))
         if self.ctx.system != "Linux":
@@ -1250,7 +1244,6 @@ class Verifier:
 
     def run(self) -> dict:
         framework, how, rejected = self.framework()
-        harness, _ = _running_harness(self.ctx.env)
         findings = [
             self.check_1(),
             self.check_2(),
@@ -1293,7 +1286,7 @@ class Verifier:
         ]
         facts = {
             "platform": self.ctx.system,
-            "harness": harness,
+            "harness": self.harness,
             "project_root": str(self.ctx.root),
             "framework_checkout": str(framework) if framework else None,
             "framework_found_via": how,

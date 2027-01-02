@@ -143,7 +143,7 @@ def verifier(
     ctx = Context(
         root=root,
         home=home,
-        env={"CLAUDECODE": "1"} if env is None else env,
+        env={"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s"} if env is None else env,
         system=system,
         framework_arg=framework,
         managed_dirs=(managed,),
@@ -478,9 +478,21 @@ def test_check_5_below_the_floor_under_claude_code_is_a_hard_fail(setup) -> None
     assert "below the min_version floor 2.1.202" in result["evidence"][0]
 
 
-def test_check_5_below_the_floor_under_another_harness_is_a_warning(setup) -> None:
+@pytest.mark.parametrize(
+    ("env", "harness"),
+    [
+        ({"AI_AGENT": "claude-code"}, None),
+        ({"CLAUDECODE": "1", "GOOSE_TERMINAL": "1", "AGENT": "goose"}, "goose"),
+        ({"CODEX_THREAD_ID": "t", "PI_SESSION_ID": "p"}, None),
+    ],
+)
+def test_check_5_below_the_floor_without_a_confirmed_claude_session_is_a_warning(setup, env, harness) -> None:
     run = Fake({"claude --version": "2.1.100"})
-    assert finding(verifier(setup, env={"CODEX_SANDBOX": "seatbelt"}, run=run), "5")["status"] == "warn"
+    report = verifier(setup, env=env, run=run).run()
+    assert report["facts"]["harness"] == harness
+    check = next(f for f in report["findings"] if f["check"] == "5")
+    assert check["status"] == "warn"
+    assert "Claude Code session not confirmed" in check["evidence"][0]
 
 
 def test_check_5_compares_versions_numerically(setup) -> None:

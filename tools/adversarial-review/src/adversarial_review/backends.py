@@ -16,8 +16,8 @@
 # specific language governing permissions and limitations
 # under the License.
 """
-One adapter per reviewer CLI: its headless, read-only command line, how the
-harness it belongs to is recognised, and where its final answer sits in its output.
+One adapter per reviewer CLI: its headless, read-only command line
+and where its final answer sits in its output.
 
 The command lines are this package's security surface. Each one keeps the
 reviewer read-only, and none carries the prompt in argv: the diff can exceed
@@ -107,8 +107,6 @@ class Invocation:
 @dataclass(frozen=True)
 class Backend:
     name: str
-    # (environment variable, required value — None means any non-empty value)
-    self_markers: tuple[tuple[str, str | None], ...]
     build: Callable[[RunContext], Invocation]
     extract: Callable[[str, RunContext], str]
     # Why this reviewer must not run on ctx.repo_dir, or None when it may.
@@ -446,24 +444,12 @@ def _grok_extract(stdout: str, ctx: RunContext) -> str:
     return text
 
 
-# Order matters for self-detection: a harness started from inside another
-# inherits the outer one's variables, so the innermost candidates are checked
-# first and Claude Code's widely inherited CLAUDECODE comes last.
 BACKENDS: dict[str, Backend] = {
-    "codex": Backend("codex", (("CODEX_SANDBOX", None), ("CODEX_THREAD_ID", None)), _codex, _codex_extract),
-    "copilot": Backend("copilot", (("COPILOT_CLI", None),), _copilot, _plain_extract),
-    "antigravity": Backend(
-        "antigravity",
-        (("ANTIGRAVITY_CONVERSATION_ID", None),),
-        _antigravity,
-        _antigravity_extract,
-        _antigravity_refuse,
-        cli="agy",
-    ),
-    "pi": Backend("pi", (("PI_SESSION_ID", None),), _pi, _plain_extract),
-    "grok": Backend("grok", (("GROK_SESSION_ID", None),), _grok, _grok_extract),
-    # Goose's marker has a generic name, so it is checked after every
-    # harness-specific one, just before Claude Code's widely inherited one.
-    "goose": Backend("goose", (("AGENT_SESSION_ID", None),), _goose, _plain_extract),
-    "claude": Backend("claude", (("CLAUDECODE", "1"),), _claude, _claude_extract),
+    "codex": Backend("codex", _codex, _codex_extract),
+    "copilot": Backend("copilot", _copilot, _plain_extract),
+    "antigravity": Backend("antigravity", _antigravity, _antigravity_extract, _antigravity_refuse, cli="agy"),
+    "pi": Backend("pi", _pi, _plain_extract),
+    "grok": Backend("grok", _grok, _grok_extract),
+    "goose": Backend("goose", _goose, _plain_extract),
+    "claude": Backend("claude", _claude, _claude_extract),
 }

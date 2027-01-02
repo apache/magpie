@@ -314,7 +314,7 @@ def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     env = pinned_git_env(env)
     try:
         cfg = config.resolve(Path(args.project_root), env)
-        me = resolve_self(args.self_name, env)
+        me = resolve_self(args.self_name, env, reject_ambiguous=True)
         requested = _parse_reviewers(args.reviewers) if args.reviewers else list(cfg.reviewers)
         if args.timeout_minutes is not None and args.timeout_minutes <= 0:
             raise InputError("--timeout-minutes must be greater than 0")
