@@ -124,18 +124,31 @@ because nothing is installed yet to hear the request.
 
 ## OpenAI Codex CLI
 
+In your terminal, add the marketplace and check which plugins Codex lists as installed.
+
 ```bash
 codex plugin marketplace add apache/magpie@stable
+codex plugin list
+```
+
+Check for `magpie-setup` and `magpie-vetted-ops` even though the marketplace marks both as `INSTALLED_BY_DEFAULT`.
+Also install `magpie-security-tools` for the framework scripts that `magpie-setup` uses and `magpie-utilities` for the quick start’s `list-skills` command.
+Run only the commands for plugins missing from the installed list.
+
+```bash
 codex plugin add magpie-setup@apache-magpie
+codex plugin add magpie-vetted-ops@apache-magpie
+codex plugin add magpie-security-tools@apache-magpie
 codex plugin add magpie-utilities@apache-magpie
 ```
 
-`magpie-setup` and `magpie-vetted-ops` install by default when you add the marketplace, so their lines are only needed if you removed them.
-`magpie-utilities` is not installed by default, so add it explicitly.
+Run `codex plugin list` again or open `/plugins` in Codex to confirm the plugins are installed.
+In Codex, open `/hooks`, review and trust the `SessionStart` hook from `magpie-security-tools`, then start a new session.
+The hook uses `~/.local/bin/magpie-python` to create the framework copy that the `status` skill needs.
+
 `magpie-agent-guard` is available as an optional install in [Magpie's Codex marketplace](../../.agents/plugins/marketplace.json).
 See the Codex harness guide for [hook setup](../adapters/harnesses/codex.md#install) and [verification](../adapters/harnesses/codex.md#verify).
 Add further families the same way.
-Verify with `/plugins` inside Codex, or `codex plugin list` from the shell.
 
 Codex has no auto-update setting for marketplaces, so refreshing is a manual
 step — `codex plugin marketplace upgrade apache-magpie` re-pulls the branch you added.
