@@ -155,6 +155,43 @@ def test_egress_mode_must_be_dns_nft() -> None:
     assert any("dns+nft" in e for e in errs)
 
 
+def test_credential_host_subpath_and_config_dir_flagged() -> None:
+    for host_path in (
+        "/home/alice/.config/gh/hosts.yml",
+        "/home/alice/.config",
+        "/.config",
+        "/home/alice/.config/gcloud/credentials.json",
+    ):
+        request = _request()
+        request["volumes"][0]["host"]["path"] = host_path
+        errs = check_opensandbox_invariants(request, _server())
+        assert any("credential" in e or "home" in e for e in errs), host_path
+
+
+def test_catch_all_allow_patterns_flagged_but_deny_is_valid() -> None:
+    for target in ("*", "*.*", "0.0.0.0/0", "::/0", "0.0.0.0/1", "::/1"):
+        request = _request()
+        request["networkPolicy"]["egress"].append({"action": "allow", "target": target})
+        errs = check_opensandbox_invariants(request, _server())
+        assert any("all destinations" in e for e in errs), target
+
+    request = _request()
+    request["networkPolicy"]["egress"].append({"action": "deny", "target": "*"})
+    assert check_opensandbox_invariants(request, _server()) == []
+
+    request = _request()
+    request["networkPolicy"]["egress"][0]["target"] = "10.0.0.0/8"
+    assert check_opensandbox_invariants(request, _server()) == []
+
+
+def test_mount_path_normalized_and_must_be_absolute() -> None:
+    for mount_path in ("/root/", "//", "/home/agent/", "/", "~", "relative", "/.config"):
+        request = _request()
+        request["volumes"][0]["mountPath"] = mount_path
+        errs = check_opensandbox_invariants(request, _server())
+        assert any("mountPath" in e for e in errs), mount_path
+
+
 def test_cli_opensandbox_clean(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     request_path = tmp_path / "sandbox-request.json"
     server_path = tmp_path / "server.toml"

@@ -25,6 +25,7 @@ defaults to deny, credentials stay placeholders in the request, and a runtime
 that cannot enforce egress or the vault is refused rather than downgraded.
 """
 
+import ipaddress
 import re
 from pathlib import PurePosixPath
 from typing import Any
@@ -51,14 +52,37 @@ FORBIDDEN_HOST_PARTS = frozenset(
     }
 )
 FORBIDDEN_HOST_PATHS = frozenset({"/", "/root", "/home", "/Users"})
-FORBIDDEN_HOST_SUFFIXES = ("/.config/gh", "/.config/gcloud", "/.config/apache-magpie")
-FORBIDDEN_MOUNT_PATHS = frozenset({"/", "/root", "/home", "/home/agent", "~"})
-FORBIDDEN_EGRESS_TARGETS = frozenset({"*", "0.0.0.0/0", "::/0"})
+FORBIDDEN_HOST_SUFFIXES = ("/.config", "/.config/gh", "/.config/gcloud", "/.config/apache-magpie")
+FORBIDDEN_MOUNT_PATHS = frozenset({"/", "/root", "/home", "/home/agent", "/.config", "~"})
+FORBIDDEN_EGRESS_TARGETS = frozenset({"*", "*.*", "0.0.0.0/0", "::/0"})
+MIN_EGRESS_PREFIX = {4: 8, 6: 16}
 SECURE_RUNTIMES = ("kata", "firecracker")
 
 
 def _normalize_mount(path: str) -> str:
-    return str(PurePosixPath(path))
+    normalized = str(PurePosixPath(path))
+    # POSIX preserves a leading double slash; collapse it so // resolves to /.
+    if normalized.startswith("//"):
+        normalized = "/" + normalized.lstrip("/")
+    return normalized
+
+
+def _host_path_forbidden(normalized: str) -> bool:
+    return any(
+        normalized == suffix or normalized.endswith(suffix) or f"{suffix}/" in normalized
+        for suffix in FORBIDDEN_HOST_SUFFIXES
+    )
+
+
+def _is_catch_all_target(target: str) -> bool:
+    target = target.strip().lower()
+    if target in FORBIDDEN_EGRESS_TARGETS:
+        return True
+    try:
+        network = ipaddress.ip_network(target, strict=False)
+    except ValueError:
+        return False
+    return network.prefixlen < MIN_EGRESS_PREFIX[network.version]
 
 
 def _host_path_errors(path: Any, index: int) -> list[str]:
@@ -71,11 +95,7 @@ def _host_path_errors(path: Any, index: int) -> list[str]:
     normalized = _normalize_mount(path)
     parts = PurePosixPath(normalized).parts
     errors: list[str] = []
-    if (
-        normalized in FORBIDDEN_HOST_PATHS
-        or normalized in FORBIDDEN_HOST_SUFFIXES
-        or any(normalized.endswith(suffix) for suffix in FORBIDDEN_HOST_SUFFIXES)
-    ):
+    if normalized in FORBIDDEN_HOST_PATHS or _host_path_forbidden(normalized):
         errors.append(f"volumes[{index}].host.path: must not mount a home or credential path ({path!r})")
     if len(parts) == 3 and parts[1] in {"home", "Users"}:
         errors.append(f"volumes[{index}].host.path: must mount the project, not a home directory ({path!r})")
@@ -124,7 +144,7 @@ def _check_network_policy(policy: Any) -> list[str]:
         target = rule.get("target")
         if not isinstance(target, str) or not target.strip():
             errors.append(f"networkPolicy.egress[{index}].target: must be a non-empty host, IP or CIDR")
-        elif target.strip() in FORBIDDEN_EGRESS_TARGETS:
+        elif action == "allow" and _is_catch_all_target(target):
             errors.append(f"networkPolicy.egress[{index}].target: must not allow all destinations")
     return errors
 
@@ -147,7 +167,9 @@ def _check_volumes(volumes: Any) -> list[str]:
     mount_path = volume.get("mountPath")
     if not isinstance(mount_path, str) or not mount_path.strip():
         errors.append("volumes[0].mountPath: must be a non-empty project path")
-    elif mount_path in FORBIDDEN_MOUNT_PATHS or ".." in PurePosixPath(mount_path).parts:
+    elif not mount_path.startswith("/"):
+        errors.append(f"volumes[0].mountPath: must be an absolute path ({mount_path!r})")
+    elif _normalize_mount(mount_path) in FORBIDDEN_MOUNT_PATHS or ".." in PurePosixPath(mount_path).parts:
         errors.append(f"volumes[0].mountPath: must not target {mount_path!r}")
     host = volume.get("host")
     if host is not None:
