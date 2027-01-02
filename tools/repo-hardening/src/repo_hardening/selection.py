@@ -53,7 +53,10 @@ PROJECT_FILE = "project.md"
 EXIT_NEEDS_PERMISSIONS = 3
 
 # `| organization | ASF |` in the project table, backticks optional.
-_TABLE_ROW = re.compile(r"^\s*\|\s*`?organization`?\s*\|\s*`?([^|`]*?)`?\s*\|", re.MULTILINE)
+# A note in parentheses may follow the value: `ASF` (derived: apache/ GitHub org).
+_TABLE_ROW = re.compile(
+    r"^\s*\|\s*`?organization`?\s*\|\s*`?([^|`(\n]*?)`?\s*(?:\([^|\n]*\)\s*)?\|", re.MULTILINE
+)
 # `organization: ASF` as a plain key line, backticks optional.
 _KEY_LINE = re.compile(r"^\s*-?\s*`?organization`?\s*:\s*`?([A-Za-z][\w-]*)`?\s*$", re.MULTILINE)
 # A value the template has not filled in yet.
