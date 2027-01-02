@@ -27,7 +27,7 @@ from magpie_discourse.client import DiscourseConfig, DiscourseError, get_json
 
 DEFAULT_LIMIT = 100
 _DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
-_TIMESTAMP = re.compile(_DATE + r"T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})")
+_TIMESTAMP = re.compile(_DATE + r"T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-5][0-9])")
 
 
 def _timestamp(value: Any, field: str, *, allow_date: bool = False) -> datetime:

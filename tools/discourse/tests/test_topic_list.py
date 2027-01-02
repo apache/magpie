@@ -343,6 +343,8 @@ def test_manual_path_without_id_fails_with_migration_hint(
         ["--since", "2026-02-30"],
         ["--since", "2026-10-20T12:00:00"],
         ["--since", "2026-10-20T12:00:00.1234567Z"],
+        ["--since", "2026-10-20T12:00:00+01:60"],
+        ["--since", "2026-10-20T12:00:00-00:99"],
     ],
 )
 def test_invalid_list_inputs_fail_before_any_request(
