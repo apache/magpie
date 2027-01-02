@@ -1,0 +1,14 @@
+{
+  "description": "The constraint is read and lists no publisher, so the token is capped at an hour and a longer job is the short session.",
+  "scenario": "session_too_short",
+  "inputs": {
+    "lifetime_extension": null
+  },
+  "responses": [],
+  "records": {
+    "set": {
+      "records.identities.0.session_limit.max_seconds": 3600,
+      "parameters.longest_job_seconds.publish": 7200
+    }
+  }
+}

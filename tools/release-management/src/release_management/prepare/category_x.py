@@ -22,7 +22,8 @@ Usage::
 
 Each ``<file>`` is a local copy of a ``version_manifest_files`` entry or a
 configured dependency-lock file; pass it as ``<repo-path>=<local-copy>`` to
-report the repository path. An identifier matches as a whole token,
+report the repository path. A ``<word>`` part of the local copy is any name
+within that path segment, and every match is scanned. An identifier matches as a whole token,
 case-insensitively, treating ``-``, ``_`` and ``.`` as equivalent (package
 names are normalised that way). A Maven-style ``group:artifact`` identifier
 also matches its bare ``artifact`` part, since Python and other manifests

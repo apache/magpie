@@ -9,7 +9,7 @@ a non-reproducible build found here costs a rebuild, found by a voter it costs a
 ```bash
 uv run --project <framework>/tools/release-management release-management rc-cut render \
   --step 2b --load <scratch>/rc-cut-load.json --upstream <upstream> --project <project> \
-  --framework <framework> --epoch "<SOURCE_DATE_EPOCH from Step 2>" [--skip-repro-check]
+  --epoch "<SOURCE_DATE_EPOCH from Step 2>" [--skip-repro-check]
 ```
 
 The render decides whether the check runs:

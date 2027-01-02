@@ -575,7 +575,9 @@ Target: cloud/access/h-cl-15-log-bucket.tf
 Format: hcl
 
 Declare the trails' bucket with versioning and S3 Object Lock in compliance mode under a default retention, and deny every CI role the actions that delete the logs, change the bucket, or stop, narrow or redirect the trails.
-The audit checks for `s3:Delete*` and `s3:PutBucket*` on the bucket, and `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail`, `cloudtrail:UpdateTrail` and `cloudtrail:PutEventSelectors` on the trails; the access layer keeps them out of the CI roles, and the explicit deny below is the guardrail.
+The audit checks for `s3:Delete*`, `s3:PutBucket*` and `s3:PutLifecycleConfiguration` on the bucket, and `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail`, `cloudtrail:UpdateTrail` and `cloudtrail:PutEventSelectors` on the trails; the access layer keeps them out of the CI roles, and the explicit deny below is the guardrail.
+The deny also keeps a CI role from changing its own policies, which could take the guardrail away or grant around it.
+It does not limit what a CI role may do to other roles: grant `sts:AssumeRole` and `iam:PassRole` on named roles only, never on `*`, and keep IAM changes to other identities in the access layer, or the audit reports UNKNOWN.
 The lock is irreversible for what is already written: nobody, not even the account's root user, can shorten the retention or delete a log file before it ends.
 A retention set too long cannot be undone for anything already logged, and is paid for in storage; one set too short can be extended.
 The retention is the project's choice and has no default; keep the logs at least a year, because attacks are often found months after they began.
@@ -679,7 +681,7 @@ data "aws_iam_policy_document" "no_log_changes" {
   statement {
     sid       = "NoAuditLogBucketChanges"
     effect    = "Deny"
-    actions   = ["s3:Delete*", "s3:PutBucket*"]
+    actions   = ["s3:Delete*", "s3:PutBucket*", "s3:PutLifecycleConfiguration"]
     resources = [aws_s3_bucket.audit_log.arn, "${aws_s3_bucket.audit_log.arn}/*"]
   }
   statement {
@@ -692,6 +694,17 @@ data "aws_iam_policy_document" "no_log_changes" {
       "cloudtrail:PutEventSelectors",
     ]
     resources = ["*"]
+  }
+  statement {
+    sid    = "NoOwnPolicyChanges"
+    effect = "Deny"
+    actions = [
+      "iam:AttachRolePolicy",
+      "iam:DeleteRolePolicy",
+      "iam:DetachRolePolicy",
+      "iam:PutRolePolicy",
+    ]
+    resources = [for role in aws_iam_role.ci : role.arn]
   }
 }
 

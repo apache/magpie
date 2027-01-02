@@ -20,8 +20,9 @@
 # reusable workflow called from here, so the Actions UI nests their jobs under
 # one run ("CI" → "prek" → "prek (hooks)", …) instead of listing three
 # unrelated workflows. A called workflow's checks are named
-# "<job here> / <job there>": the required ones in `.asf.yaml` are
-# `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+# "<job here> / <job there>". The `changes` job below picks what the called
+# workflows run, and the one required check in `.asf.yaml` is `ci-ok`, which
+# gathers them all.
 #
 # Triggers and concurrency live here only. Inside a called workflow
 # `github.workflow` is *this* workflow's name, so a concurrency group of its
@@ -40,8 +41,16 @@ on:  # yamllint disable-line rule:truthy
   # workflow. Like a push, a dispatched run checks the whole tree, and its
   # `report` job posts the result where the PR sees it (`dispatch-statuses.yml`).
   workflow_dispatch:
+  # No `main` here: a merge does not start a run of its own. The scheduled
+  # canary below runs the whole suite on `main` four times a day instead,
+  # whatever was merged in between (`canary-report.yml` opens an issue when it
+  # fails). Merges came faster than these runs finished, so most push runs were
+  # replaced by the next before they started, and the result named no single
+  # merge anyway. Release branches still run on every push.
   push:
-    branches: [main, "v*-test", "v*-stable"]
+    branches: ["v*-test", "v*-stable"]
+  schedule:
+    - cron: "58 1,7,13,19 * * *"
 
 permissions: {}
 
@@ -50,22 +59,186 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # What this run has to check, worked out once for the called workflows: the
+  # pytest jobs (`tests.yml`) and the CodeQL analyses (`codeql.yml`). One job
+  # instead of one per workflow, since each waited for a runner of its own
+  # for a few seconds of work.
+  #
+  # pytest: `tools/dev/ci-pytest-batches.py` picks the members and groups them
+  # into jobs; its docstring has the rules. In short, a member runs when it has
+  # `[tool.pytest.ini_options]` and no `[tool.magpie.checks] skip = [...,
+  # "pytest"]`; on a pull request only members whose files or linked sources
+  # changed, and their dependents, are selected; every other event, and a
+  # change to a shared build input (root `pyproject.toml`, `uv.lock`, the
+  # helpers, this workflow), selects every member. The root `pyproject.toml`
+  # and `uv.lock` are read by content against the base (`--base-ref`): a
+  # version-only bump selects nothing, and a lock change selects the members
+  # whose locked dependencies it touched. On a multi-core runner
+  # every picked member runs in one job (`--single-job`): one runner to wait
+  # for, one setup, and each member's tests spread over the cores. On
+  # `ubuntu-slim` up to six members get a job each and more are split into at
+  # most eight jobs balanced by test size, since one vCPU gains nothing from
+  # running them together.
+  #
+  # The runner: `ubuntu-26.04`, the image `ubuntu-latest` also names but with a
+  # shorter queue when this was set, unless the pull request carries a
+  # `ci-runner:<label>` label naming another GitHub-hosted runner that
+  # `RUNNER` below lists (`ci-runner:ubuntu-slim`, `ci-runner:ubuntu-24.04`,
+  # `ci-runner:ubuntu-24.04-arm`, ...).
+  # The expression yields only those literals, so a label cannot put
+  # anything else into `runs-on`; with several such labels the first listed
+  # wins. This job runs on that runner too. `ci-runner:no-slim` keeps every
+  # job of this run off `ubuntu-slim`: it beats `ci-runner:ubuntu-slim` here,
+  # and moves the packaged-tools check and the CodeQL Actions analysis to
+  # `ubuntu-26.04`, where `ci-ok` always runs. Labels
+  # are read from the event, so adding one takes effect on the next push
+  # (labelling starts no run). The same expression gives this job's own
+  # `runs-on` and the `prek` job's runner below, which does not wait for this
+  # job: keep the three identical (`tools/dev/tests/test_ci_runner.py` checks).
+  #
+  # CodeQL: on a pull request, `python` runs only when a `.py` file changed and
+  # `actions` only when something under `.github/` did; a change to
+  # `codeql.yml` runs both. Every other event runs both, so the default
+  # branch's analysis, which pull requests are compared against, stays fresh.
+  # CodeQL is not required on its own (`.asf.yaml`).
+  #
+  # An empty selection is `[]`, and the called workflow skips that job.
+  changes:
+    name: Determine build params
+    # The runner the pull request's labels pick, as for prek and pytest.
+    runs-on: >-
+      ${{
+      contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-slim') && !contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-slim'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04') && 'ubuntu-24.04'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04') && 'ubuntu-22.04'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04') && 'ubuntu-26.04'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04-arm') && 'ubuntu-24.04-arm'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04-arm') && 'ubuntu-22.04-arm'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04-arm') && 'ubuntu-26.04-arm'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-latest') && 'ubuntu-latest'
+      || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      runner: ${{ steps.pytest.outputs.runner }}
+      batches: ${{ steps.pytest.outputs.batches }}
+      languages: ${{ steps.codeql.outputs.languages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history so a pull request's diff has its merge base.
+          fetch-depth: 0
+      # The framework's helpers run on Python 3.14 through `magpie-python`,
+      # which only runs an installed interpreter: install it explicitly.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
+        with:
+          enable-cache: false
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
+      # The changed-file list goes to a file, not an env var: a repo-wide pull
+      # request (a licence-header sweep, say) can list thousands of paths, which
+      # overflows the exec argument and environment size limit.
+      - name: List the pull request's changed files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "${RUNNER_TEMP}/changed-files.txt"
+      - id: pytest
+        name: Pick the runner and the pytest jobs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUNNER: >-
+            ${{
+            contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-slim') && !contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-slim'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04') && 'ubuntu-24.04'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04') && 'ubuntu-22.04'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04') && 'ubuntu-26.04'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04-arm') && 'ubuntu-24.04-arm'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04-arm') && 'ubuntu-22.04-arm'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04-arm') && 'ubuntu-26.04-arm'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-latest') && 'ubuntu-latest'
+            || 'ubuntu-26.04' }}
+        run: |
+          args=()
+          if [ "${EVENT}" = "pull_request" ]; then
+            args+=(--changed-file "${RUNNER_TEMP}/changed-files.txt" --base-ref "${BASE_SHA}")
+          fi
+          if [ "${RUNNER}" != "ubuntu-slim" ]; then
+            args+=(--single-job)
+          fi
+          batches=$(sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py "${args[@]}")
+          echo "runner=${RUNNER}" >> "$GITHUB_OUTPUT"
+          echo "batches=${batches}" >> "$GITHUB_OUTPUT"
+          echo "runner: ${RUNNER}"
+          echo "pytest jobs:"
+          echo "${batches}" | jq .
+      - id: codeql
+        name: Pick the CodeQL analyses
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "${EVENT}" != "pull_request" ]; then
+            echo 'languages=["python","actions"]' >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          changed="${RUNNER_TEMP}/changed-files.txt"
+          picked=()
+          if grep -qx '\.github/workflows/codeql\.yml' "${changed}"; then
+            picked=(python actions)
+          else
+            grep -q '\.py$' "${changed}" && picked+=(python)
+            grep -q '^\.github/' "${changed}" && picked+=(actions)
+          fi
+          json=$(printf '%s\n' "${picked[@]}" | jq -R . | jq -cs 'map(select(length > 0))')
+          echo "languages=${json}" >> "${GITHUB_OUTPUT}"
+          echo "CodeQL analyses for this pull request: ${json}"
+
   prek:
     name: prek
     # `./` already resolves to this run's own commit, which is all zizmor's
     # `self-repository` audit asks `$/` for; `./` is what actionlint parses.
     uses: ./.github/workflows/pre-commit.yml  # zizmor: ignore[self-repository]
     permissions:
+      # The stash restore of uv's cache lists the artifacts.
+      actions: read
       contents: read
+    with:
+      # The `changes` job's `RUNNER`, repeated so this job need not wait for it.
+      runner: >-
+        ${{
+        contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-slim') && !contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-slim'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04') && 'ubuntu-24.04'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04') && 'ubuntu-22.04'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04') && 'ubuntu-26.04'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04-arm') && 'ubuntu-24.04-arm'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04-arm') && 'ubuntu-22.04-arm'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04-arm') && 'ubuntu-26.04-arm'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-latest') && 'ubuntu-latest'
+        || 'ubuntu-26.04' }}
 
   tests:
     name: tests
+    needs: changes
     uses: ./.github/workflows/tests.yml  # zizmor: ignore[self-repository] (see prek)
     permissions:
+      # The stash restore of uv's cache lists the artifacts.
+      actions: read
       contents: read
+    with:
+      runner: ${{ needs.changes.outputs.runner }}
+      batches: ${{ needs.changes.outputs.batches }}
 
   codeql:
     name: codeql
+    needs: changes
     uses: ./.github/workflows/codeql.yml  # zizmor: ignore[self-repository] (see prek)
     # Code scanning uploads its results (`security-events: write`) and reads the
     # run's own workflow metadata (`actions: read`). A called workflow gets at
@@ -74,18 +247,75 @@ jobs:
       actions: read
       contents: read
       security-events: write
+    with:
+      languages: ${{ needs.changes.outputs.languages }}
 
-  # A dispatched run's checks reach no pull request: post the result as commit
-  # statuses under the required checks' names (see `dispatch-statuses.yml`).
+  # The one required check of this workflow (`.asf.yaml`: `ci-ok`). Required
+  # contexts must be exact names, so a check per job would need an `.asf.yaml`
+  # change whenever a job or a matrix entry is added; this job gathers them, and
+  # it replaces the three gates the called workflows had, each of which waited
+  # for a runner of its own to run for a few seconds.
+  #
+  # `!cancelled()`: without a status function this job is *skipped* when a
+  # needed job fails, and a skipped required check counts as passing; with
+  # it, the job runs after a failure and fails. Not `always()`, which also
+  # runs it in a run that was cancelled: the next push to a pull request
+  # cancels the old run, but its `ci-ok` still waited for a runner and held
+  # the concurrency group, so the new run sat "waiting for CI #... to
+  # complete". A cancelled run belongs to a commit that is no longer the
+  # pull request's head, and the new run reports `ci-ok` for the head.
+  # Each needed job must end `success`: a called workflow does when at least
+  # one job in it ran and none failed, and it ends `failure` or `cancelled`
+  # (a job that hit its timeout) when any did. A called workflow whose jobs
+  # were all skipped ends `skipped`.
+  # `codeql.yml` has a single job, so that is its result when the pull request
+  # changes nothing CodeQL analyses, and the gate takes it only then: when
+  # `changes` printed exactly the empty selection `[]`. In `tests.yml` the
+  # packaged-tools job always runs, so `tests` never has a reason to be skipped.
+  ci-ok:
+    name: ci-ok
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    needs: [changes, prek, tests, codeql]
+    if: ${{ !cancelled() }}
+    permissions: {}
+    steps:
+      - name: Assert every CI job passed
+        # Explicit, so the runner uses the same flags the gate test runs it
+        # with (`--noprofile --norc -eo pipefail`), not the `bash -e` default.
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          PREK: ${{ needs.prek.result }}
+          TESTS: ${{ needs.tests.result }}
+          CODEQL: ${{ needs.codeql.result }}
+          LANGUAGES: ${{ needs.changes.outputs.languages }}
+        run: |
+          status=0
+          for pair in "changes=$CHANGES" "prek=$PREK" "tests=$TESTS" "codeql=$CODEQL"; do
+            echo "$pair"
+            if [ "$pair" = "codeql=skipped" ] && [ "$LANGUAGES" = "[]" ]; then
+              echo "  no CodeQL analysis was selected"
+              continue
+            fi
+            [ "${pair#*=}" = "success" ] || status=1
+          done
+          if [ "$status" -ne 0 ]; then
+            echo "CI gate failed"
+          else
+            echo "CI gate satisfied"
+          fi
+          exit "$status"
+
+  # A dispatched run's checks reach no pull request: post the result as a
+  # commit status under the required check's name (see `dispatch-statuses.yml`).
   report:
     name: report
-    needs: [prek, tests, codeql]
+    needs: [ci-ok]
     if: always() && github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/dispatch-statuses.yml  # zizmor: ignore[self-repository]
     permissions:
       statuses: write
     with:
       results: |
-        prek / prek-ok=${{ needs.prek.result }}
-        tests / tests-ok=${{ needs.tests.result }}
-        codeql / codeql-ok=${{ needs.codeql.result }}
+        ci-ok=${{ needs.ci-ok.result }}

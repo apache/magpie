@@ -670,7 +670,9 @@ export function renderFindingsPane($: any, e: any, state: ReviewFindingsState): 
         children: [
           Text({
             children: [
-              `[!] Warning: Curation sync to disk failed (${state.syncError}). Sidecars invalidated; Step 7b will use original findings.`,
+              state.syncError === UNSAVED_DECISIONS
+                ? `[!] Warning: ${UNSAVED_DECISIONS}`
+                : `[!] Warning: Curation sync to disk failed (${state.syncError}). Sidecars invalidated; Step 7b will use original findings.`,
             ],
             color: 'warning',
           }),
@@ -1311,6 +1313,30 @@ export async function syncCuratedStateToDisk(
   }
 }
 
+/** Shown as `syncError` when Step 7b would not use the decisions in the pane. */
+export const UNSAVED_DECISIONS =
+  'The decisions shown are not saved for Step 7b. Make a choice here or with /magpie-findings to save them.';
+
+/** Whether the sidecars `render` would use, or their absence, give other decisions than `state`. Reads only. */
+async function hasUnsavedDecisions($: any, state: ReviewFindingsState, source: string): Promise<boolean> {
+  const { curatedJsonPath, curatedKeepPath } = getCuratedFindingsPaths(state.findingsPath || '');
+  const saved = async (path: string): Promise<string> => {
+    try {
+      return (await $.fs.exists(path)) ? String(await $.fs.read(path)) : '';
+    } catch {
+      return '';
+    }
+  };
+  const json = await saved(curatedJsonPath);
+  if (!isCuratedSidecarValid(json, state.prNumber, source)) {
+    return state.findings.some((f) => f.action !== 'accept');
+  }
+  return (
+    json !== serializeFindingsForRender(state.findings, { pr: state.prNumber, sourceHash: state.sourceHash }) ||
+    (await saved(curatedKeepPath)) !== formatKeepAnswer(state.findings)
+  );
+}
+
 /**
  * Updates reviewFindingsState atom and synchronizes curated findings to disk.
  * If disk sync fails, records syncError in state for display in pane footer.
@@ -1845,61 +1871,21 @@ export async function handleBashToolCall($: any, e: any, next: any): Promise<any
                 summary: calculateSummary(finalFindings),
                 selectedIndex: 0,
               };
+              if (await hasUnsavedDecisions($, nextState, fileContent)) {
+                nextState.syncError = UNSAVED_DECISIONS;
+              }
               await setReviewFindingsState($, nextState);
               const openStats = await getPrStatsState($);
               if (openStats && openStats.isOpen) {
                 await setPrStatsState($, { ...openStats, isOpen: false });
               }
 
-              // Check if curated sidecars already exist on disk from earlier curation
-              const { curatedJsonPath } = getCuratedFindingsPaths(targetFindingsFile);
-              let hasExistingCuratedJson = false;
-              try {
-                hasExistingCuratedJson = await $.fs.exists(curatedJsonPath);
-              } catch {
-                hasExistingCuratedJson = false;
-              }
-
-              if (hasExistingCuratedJson) {
-                let existingDiskJson: any = null;
-                try {
-                  const rawCurated = await $.fs.read(curatedJsonPath);
-                  existingDiskJson = JSON.parse(rawCurated);
-                } catch {
-                  existingDiskJson = null;
-                }
-
-                const isAlreadyInvalidated =
-                  !existingDiskJson ||
-                  typeof existingDiskJson !== 'object' ||
-                  existingDiskJson.invalidated === true;
-
-                const matchesPr =
-                  !isAlreadyInvalidated &&
-                  existingDiskJson.pr !== undefined &&
-                  existingDiskJson.pr !== null &&
-                  prNumber !== undefined &&
-                  prNumber !== null &&
-                  Number(existingDiskJson.pr) === Number(prNumber);
-
-                if (matchesPr && finalFindings.length > 0) {
-                  // Re-sync sidecars with merged curation state and updated source hash
-                  await syncCuratedStateToDisk($, nextState, fileContent);
-                } else if (!isAlreadyInvalidated) {
-                  // PR mismatch or empty findings: invalidate sidecars on disk
-                  await cleanCuratedFindingsFiles($, targetFindingsFile);
-                }
-              }
-              // NOTE: Never write .curated.* files at initial disposition.
-              // Curated files are only written when curated sidecars exist or when curated in UI.
+              // NOTE: A `disposition` call never writes .curated.* files, only a choice made
+              // in the pane or with /magpie-findings does. `render` ignores a stale one.
             } else {
-              await cleanCuratedFindingsFiles($, effectivePath || normalized || candidatePath);
               await setReviewFindingsState($, null);
             }
           } else {
-            if (allowed) {
-              await cleanCuratedFindingsFiles($, effectivePath || normalized || candidatePath);
-            }
             await setReviewFindingsState($, null);
           }
         }
@@ -2113,7 +2099,11 @@ export async function handleFindingsCommand($: any, e: any): Promise<{ text: str
     }
     if (state.syncError) {
       lines.push('');
-      lines.push(`[!] Warning: Curation sync to disk failed (${state.syncError}).`);
+      lines.push(
+        state.syncError === UNSAVED_DECISIONS
+          ? `[!] Warning: ${UNSAVED_DECISIONS}`
+          : `[!] Warning: Curation sync to disk failed (${state.syncError}).`
+      );
     }
     return { text: lines.join('\n') };
   }

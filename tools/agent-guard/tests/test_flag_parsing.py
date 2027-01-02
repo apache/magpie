@@ -98,7 +98,7 @@ def test_attached_title_and_body_read_as_separate_ones():
     read = [
         agent_guard.gh_body_text(argv, include_title=True, read_files=False) for argv in (canonical, variant)
     ]
-    assert read == ["BODY\nTITLE", "BODY\nTITLE"]
+    assert read == ["BODY\n\nTITLE", "BODY\n\nTITLE"]
 
 
 # --------------------------------------------------------------------------- #

@@ -39,6 +39,7 @@ from repo_hardening.cloud.contract import (
     Trust,
     Unknown,
     collect_snapshot,
+    evaluate_cloud,
     evaluate_measure,
 )
 
@@ -148,8 +149,11 @@ def _scenario(name: str) -> Any:
 def test_every_shared_scenario_has_a_gcp_fixture() -> None:
     names = set(scenario_names())
     assert names
-    # ``audit_*`` fixtures are GCP-only audit-logging scenarios, read by the tests below.
-    shared = {path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith(("_", "audit_"))}
+    # ``audit_*`` fixtures are GCP-only audit-logging scenarios and ``read_*`` fixtures are shared
+    # scenarios whose adapter inputs the adapter reads itself; the tests below use both.
+    shared = {
+        path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith(("_", "audit_", "read_"))
+    }
     assert shared == names
 
 
@@ -159,6 +163,50 @@ def test_gcp_adapter_passes_every_shared_scenario() -> None:
         runner = RecordedRunner(name)
         assert_adapter_conforms(lambda _, runner=runner: _adapter(runner), _scenario(name))
         assert runner.calls
+
+
+def _read_fixtures() -> list[str]:
+    return sorted(path.stem for path in FIXTURES.glob("read_*.json"))
+
+
+@pytest.mark.parametrize("name", _read_fixtures())
+def test_gcp_adapter_conforms_when_it_reads_its_own_inputs(name: str) -> None:
+    fixture = _fixture(name)
+    runner = RecordedRunner(name)
+    scenario = load_scenario(fixture["scenario"], _fixture("_baseline")["records"], fixture["records"])
+    assert_adapter_conforms(lambda _: _adapter(runner), scenario)
+    inputs = {
+        "ancestor_policies": ANCESTORS_OP,
+        "bucket_policies": BUCKET_OP,
+        "lifetime_extension": LIFETIME_OP,
+    }
+    (read_input,) = (key for key, value in fixture["inputs"].items() if value is None)
+    assert any(call[0] == inputs[read_input] for call in runner.calls)
+
+
+def test_read_fixtures_cover_a_gap_a_pass_and_an_unknown_for_each_input() -> None:
+    names = _read_fixtures()
+    expected = {
+        "ancestors": {"gap", "ok"},  # unreadable ancestors leave no identities to record: tested below
+        "bucket_policy": {"gap", "ok", "unreadable"},
+        "lifetime": {"gap", "ok", "unreadable"},
+    }
+    for prefix, kinds in expected.items():
+        found = {name.removeprefix(f"read_{prefix}_") for name in names if name.startswith(f"read_{prefix}_")}
+        assert found == kinds
+
+
+def test_unreadable_ancestors_leave_every_identity_measure_unknown() -> None:
+    runner = RecordedRunner()
+    runner.fail(ANCESTORS_OP, "permission")
+    adapter = _adapter(runner, ancestor_policies=None)
+    snapshot = collect_snapshot(adapter, REPO, ("gs://acme-widget-live",))
+    assert isinstance(snapshot.identities, Unknown)
+    statuses = {
+        result["id"]: result["status"]
+        for result in evaluate_cloud(snapshot, _scenario("pinned_trust").parameters)
+    }
+    assert {statuses[measure] for measure in ("H-CL-01", "H-CL-03", "H-CL-05", "H-CL-06")} == {"UNKNOWN"}
 
 
 def test_runner_uses_only_gcp_operations_of_the_vetted_catalogue() -> None:
@@ -283,6 +331,7 @@ def test_a_dispatcher_that_cannot_start_becomes_unknown(error: OSError) -> None:
 
 def test_unsupplied_ancestor_policies_make_discovery_unknown() -> None:
     runner = RecordedRunner()
+    runner.fail("gcp-projects-get-ancestors-iam-policy", "permission")
     adapter = _adapter(runner, ancestor_policies=None)
     result = adapter.discover_ci_identities(REPO)
     assert isinstance(result, Unknown)
@@ -319,7 +368,7 @@ def test_unreadable_keys_are_unknown_not_empty() -> None:
     assert adapter.get_static_credentials(_publish(adapter)) == Unknown("permission denied")
 
 
-def test_storage_capabilities_are_unknown_until_the_bucket_policy_is_supplied() -> None:
+def test_storage_capabilities_are_unknown_until_the_bucket_policy_is_known() -> None:
     runner = RecordedRunner()
     adapter = _adapter(runner, bucket_policies={})
     _discovered(adapter)
@@ -624,8 +673,10 @@ def test_days_since_noncurrent_time_with_is_live_false_sets_retention() -> None:
 # ---- session lifetime ------------------------------------------------------
 
 
-def test_lifetime_is_unknown_when_the_organization_policy_was_not_supplied() -> None:
-    adapter = _adapter(RecordedRunner(), lifetime_extension=None)
+def test_lifetime_is_unknown_when_the_organization_policy_cannot_be_read() -> None:
+    runner = RecordedRunner()
+    runner.fail("gcp-org-policy-describe-lifetime-extension", "permission")
+    adapter = _adapter(runner, lifetime_extension=None)
     limit = adapter.get_session_limit(_publish(adapter))
     assert isinstance(limit, Unknown)
     assert "constraints/iam.allowServiceAccountCredentialLifetimeExtension" in limit.reason
@@ -641,6 +692,307 @@ def test_lifetime_extension_raises_the_cap_to_twelve_hours() -> None:
 def test_lifetime_extension_is_keyed_by_email_not_account_id() -> None:
     adapter = _adapter(RecordedRunner(), lifetime_extension={"publish": True})
     assert isinstance(adapter.get_session_limit(_publish(adapter)), Unknown)
+
+
+# ---- inputs the adapter reads itself -----------------------------------------
+
+ANCESTORS_OP = "gcp-projects-get-ancestors-iam-policy"
+BUCKET_OP = "gcp-storage-bucket-get-iam-policy"
+LIFETIME_OP = "gcp-org-policy-describe-lifetime-extension"
+LIFETIME_CONSTRAINT = "constraints/iam.allowServiceAccountCredentialLifetimeExtension"
+
+
+def _called(runner: RecordedRunner, operation: str) -> list[dict[str, str]]:
+    return [params for name, params in runner.calls if name == operation]
+
+
+def test_ancestors_are_read_when_not_given() -> None:
+    given = _adapter(RecordedRunner())
+    read = _adapter(RecordedRunner(), ancestor_policies=None)
+    assert _discovered(read) == _discovered(given)
+    read_policies, given_policies = read._ancestors, given._ancestors
+    assert read_policies is not None
+    assert given_policies is not None
+    # The project's own item is not an ancestor.
+    org = "organizations/111111111111"
+    assert list(read_policies) == list(given_policies) == [org]
+    assert read_policies[org]["bindings"] == given_policies[org]["bindings"]
+
+
+def test_ancestors_are_read_once_and_shared_with_audit_logging() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, ancestor_policies=None)
+    _discovered(adapter)
+    assert not isinstance(adapter.get_audit_logging(PUBLISHING), Unknown)
+    assert len(_called(runner, ANCESTORS_OP)) == 1
+
+
+def test_inherited_binding_from_a_read_ancestor_counts() -> None:
+    runner = RecordedRunner()
+    runner.result(ANCESTORS_OP)[1]["policy"]["bindings"].append(
+        {"role": "roles/storage.objectAdmin", "members": [f"serviceAccount:{PUBLISH}"]}
+    )
+    adapter = _adapter(runner, ancestor_policies=None)
+    _discovered(adapter)
+    assert _protection(adapter).ci_can_delete_versions is True
+
+
+@pytest.mark.parametrize(
+    "response",
+    [{"not": "a list"}, [{"id": "1", "type": "organization"}], [{"id": "1", "type": "folder", "policy": []}]],
+)
+def test_unparsable_ancestors_make_discovery_unknown(response: object) -> None:
+    runner = RecordedRunner()
+    runner.set(ANCESTORS_OP, response)
+    result = _adapter(runner, ancestor_policies=None).discover_ci_identities(REPO)
+    assert isinstance(result, Unknown)
+    assert "organization and folder IAM policies" in result.reason
+    assert "could not be parsed" in result.reason
+
+
+def test_bucket_iam_is_read_per_target() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    assert _called(runner, BUCKET_OP) == []
+    protection = _protection(adapter)
+    assert protection.ci_can_delete_versions is False
+    assert protection.ci_can_change_protection is False
+    assert _called(runner, BUCKET_OP) == [{"gcs_bucket": "acme-widget-live"}]
+    _protection(adapter)
+    assert len(_called(runner, BUCKET_OP)) == 1
+
+
+def test_a_read_bucket_policy_can_grant_delete() -> None:
+    runner = RecordedRunner()
+    runner.result(BUCKET_OP, gcs_bucket="acme-widget-live")["bindings"].append(
+        {"role": "roles/storage.objectAdmin", "members": [f"serviceAccount:{PUBLISH}"]}
+    )
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    assert _protection(adapter).ci_can_delete_versions is True
+
+
+@pytest.mark.parametrize("kind", ["permission", "not_found", "refused"])
+def test_unreadable_bucket_iam_is_unknown_naming_the_bucket(kind: str) -> None:
+    runner = RecordedRunner()
+    runner.fail(BUCKET_OP, kind, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    protection = _protection(adapter)
+    assert isinstance(protection.ci_can_delete_versions, Unknown)
+    assert "bucket acme-widget-live" in protection.ci_can_delete_versions.reason
+
+
+def test_unparsable_bucket_iam_is_unknown() -> None:
+    runner = RecordedRunner()
+    runner.set(BUCKET_OP, ["not", "a", "policy"], gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    assert isinstance(_protection(adapter).ci_can_change_protection, Unknown)
+
+
+_LIFETIME_CASES = [
+    pytest.param({"allowedValues": [PUBLISH]}, True, id="lists-the-account"),
+    pytest.param({"allowedValues": [f"serviceAccount:{PUBLISH}"]}, True, id="prefixed-member"),
+    pytest.param({"allValues": "ALLOW"}, True, id="all-values-allowed"),
+    pytest.param({"allowedValues": [DEPLOYER]}, False, id="lists-another-account"),
+    pytest.param({"allValues": "DENY"}, False, id="all-values-denied"),
+    pytest.param({"allowedValues": [PUBLISH], "deniedValues": [PUBLISH]}, False, id="denied-wins"),
+]
+
+
+@pytest.mark.parametrize(("listing", "extended"), _LIFETIME_CASES)
+def test_lifetime_extension_from_the_constraint(listing: dict[str, Any], extended: bool) -> None:
+    runner = RecordedRunner()
+    runner.set(LIFETIME_OP, {"constraint": LIFETIME_CONSTRAINT, "listPolicy": listing})
+    adapter = _adapter(runner, lifetime_extension=None)
+    limit = adapter.get_session_limit(_publish(adapter))
+    assert not isinstance(limit, Unknown), limit
+    assert limit.max_seconds == (43200 if extended else 3600)
+    assert _called(runner, LIFETIME_OP) == [{}]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [{"constraint": LIFETIME_CONSTRAINT}, {"constraint": LIFETIME_CONSTRAINT, "restoreDefault": {}}],
+)
+def test_an_unset_constraint_defaults_to_no_extension(response: dict[str, Any]) -> None:
+    runner = RecordedRunner()
+    runner.set(LIFETIME_OP, response)
+    adapter = _adapter(runner, lifetime_extension=None)
+    limit = adapter.get_session_limit(_publish(adapter))
+    assert not isinstance(limit, Unknown), limit
+    assert limit.max_seconds == 3600
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {},
+        [],
+        "enforced",
+        {"constraint": LIFETIME_CONSTRAINT, "booleanPolicy": {"enforced": True}},
+        {
+            "constraint": "constraints/iam.disableServiceAccountKeyCreation",
+            "listPolicy": {"allValues": "ALLOW"},
+        },
+        {"constraint": LIFETIME_CONSTRAINT, "listPolicy": {}},
+        {"constraint": LIFETIME_CONSTRAINT, "listPolicy": {"allowedValues": "x@y"}},
+        {"constraint": LIFETIME_CONSTRAINT, "listPolicy": {"allValues": "MAYBE"}},
+        {"constraint": LIFETIME_CONSTRAINT, "listPolicy": {"deniedValues": [DEPLOYER]}},
+        {"name": "projects/p/policies/x", "spec": {"rules": [{"allowAll": True}]}},
+    ],
+)
+def test_unrecognised_constraint_shapes_are_unknown(response: object) -> None:
+    runner = RecordedRunner()
+    runner.set(LIFETIME_OP, response)
+    adapter = _adapter(runner, lifetime_extension=None)
+    limit = adapter.get_session_limit(_publish(adapter))
+    assert isinstance(limit, Unknown)
+    assert LIFETIME_CONSTRAINT in limit.reason
+
+
+@pytest.mark.parametrize("kind", ["permission", "not_found", "refused"])
+def test_unreadable_constraint_is_unknown(kind: str) -> None:
+    runner = RecordedRunner()
+    runner.fail(LIFETIME_OP, kind)
+    adapter = _adapter(runner, lifetime_extension=None)
+    limit = adapter.get_session_limit(_publish(adapter))
+    assert isinstance(limit, Unknown)
+    assert PUBLISH in limit.reason
+
+
+def test_the_constraint_is_read_once_for_every_account() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, lifetime_extension=None)
+    for identity in _discovered(adapter):
+        adapter.get_session_limit(identity)
+    assert len(_called(runner, LIFETIME_OP)) == 1
+
+
+def test_given_inputs_win() -> None:
+    runner = RecordedRunner()
+    runner.responses = {
+        key: value
+        for key, value in runner.responses.items()
+        if key[0] not in (ANCESTORS_OP, BUCKET_OP, LIFETIME_OP)
+    }
+    adapter = _adapter(runner)
+    identity = _publish(adapter)
+    assert _protection(adapter).ci_can_delete_versions is False
+    limit = adapter.get_session_limit(identity)
+    assert not isinstance(limit, Unknown)
+    assert limit.max_seconds == 3600
+    assert not any(name in (ANCESTORS_OP, BUCKET_OP, LIFETIME_OP) for name, _ in runner.calls)
+
+
+def test_a_replay_with_the_new_reads_unanswered_lists_them_as_missing() -> None:
+    from repo_hardening.cloud.replay import ReplayRunner, SavedReads
+
+    recorded = RecordedRunner()
+    replay = ReplayRunner(SavedReads(provider="gcp", scope="acme-widget", reads={}), "gcp")
+    new_reads = (BUCKET_OP, LIFETIME_OP)
+
+    def runner(operation: str, params: Mapping[str, str]) -> object:
+        if operation in new_reads:
+            return replay(operation, params)
+        if params.get("gcs_bucket") == "acme-widget-staging":
+            raise gcp.GcpReadError("permission", "recorded permission")
+        return recorded(operation, params)
+
+    adapter = gcp.GcpAdapter("acme-widget", runner, ancestor_policies=recorded.inputs["ancestor_policies"])
+    identity = _publish(adapter)
+    adapter.get_session_limit(identity)
+    adapter.get_storage_protection("gs://acme-widget-live")
+    adapter.get_storage_protection("gs://acme-widget-staging")
+    assert replay.missing == [
+        (LIFETIME_OP, {}),
+        (BUCKET_OP, {"gcs_bucket": "acme-widget-live"}),
+        (BUCKET_OP, {"gcs_bucket": "acme-widget-staging"}),
+    ]
+
+
+# ---- permissions of read bucket policies -----------------------------------
+
+
+def test_permissions_are_unknown_when_bucket_bindings_can_be_neither_passed_nor_read() -> None:
+    adapter = _adapter(RecordedRunner(), bucket_policies=None)
+    _discovered(adapter)
+    permissions = adapter.get_permissions(_publish(adapter))
+    assert not isinstance(permissions, Unknown)
+    assert isinstance(permissions.grants, Unknown)
+    assert isinstance(permissions.wildcard_write, Unknown)
+    assert "bucket-level bindings" in permissions.grants.reason
+
+
+def test_permissions_read_the_bucket_bindings_of_the_storage_targets() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, bucket_policies=None, storage_targets=("gs://acme-widget-live",))
+    grants = _permissions(adapter, _publish(adapter)).grants
+    assert not isinstance(grants, Unknown)
+    assert any(grant.action_or_role == "roles/storage.objectCreator" for grant in grants)
+    assert _called(runner, BUCKET_OP) == [{"gcs_bucket": "acme-widget-live"}]
+
+
+def test_permissions_read_the_bucket_of_a_path_style_target() -> None:
+    runner = RecordedRunner()
+    runner.result(BUCKET_OP, gcs_bucket="acme-widget-live")["bindings"].append(
+        {"role": "roles/storage.admin", "members": [f"serviceAccount:{PUBLISH}"]}
+    )
+    adapter = _adapter(
+        runner,
+        bucket_policies=None,
+        storage_targets=("gs://acme-widget-live/releases/", "gs://acme-widget-live"),
+    )
+    permissions = _permissions(adapter, _publish(adapter))
+    assert not isinstance(permissions.grants, Unknown)
+    assert any(grant.action_or_role == "roles/storage.admin" for grant in permissions.grants)
+    assert permissions.wildcard_write is True
+    assert _called(runner, BUCKET_OP) == [{"gcs_bucket": "acme-widget-live"}]
+
+
+def test_a_gs_target_without_a_bucket_makes_permissions_unknown() -> None:
+    adapter = _adapter(RecordedRunner(), bucket_policies=None, storage_targets=("gs://",))
+    permissions = _permissions(adapter, _publish(adapter))
+    assert isinstance(permissions.grants, Unknown)
+    assert "names no bucket" in permissions.grants.reason
+
+
+@pytest.mark.parametrize(
+    "item", [{"id": "1", "type": "team", "policy": {}}, {"id": "1", "policy": {}}, {"id": "1", "type": None}]
+)
+def test_an_ancestor_of_another_or_missing_type_is_unparsable(item: dict[str, Any]) -> None:
+    runner = RecordedRunner()
+    runner.set(ANCESTORS_OP, [item])
+    result = _adapter(runner, ancestor_policies=None).discover_ci_identities(REPO)
+    assert isinstance(result, Unknown)
+    assert "could not be parsed" in result.reason
+
+
+def test_an_unreadable_bucket_does_not_unknown_another_buckets_capabilities() -> None:
+    runner = RecordedRunner()
+    runner.fail(BUCKET_OP, "permission", gcs_bucket="acme-widget-other")
+    runner.set(
+        "gcp-storage-bucket-describe",
+        runner.result("gcp-storage-bucket-describe", gcs_bucket="acme-widget-live"),
+        gcs_bucket="acme-widget-other",
+    )
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    assert _protection(adapter).ci_can_delete_versions is False
+    other = _protection(adapter, "gs://acme-widget-other")
+    assert isinstance(other.ci_can_delete_versions, Unknown)
+    assert "acme-widget-other" in other.ci_can_delete_versions.reason
+    assert _protection(adapter).ci_can_change_protection is False
+
+
+def test_ci_logging_permissions_do_not_depend_on_bucket_reads() -> None:
+    runner = RecordedRunner()
+    runner.fail(BUCKET_OP, "permission", gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner, bucket_policies=None, storage_targets=("gs://acme-widget-live",))
+    _discovered(adapter)
+    assert adapter._ci_logging_permissions() == ()
 
 
 # ---- several issuers and providers -----------------------------------------
@@ -1050,6 +1402,8 @@ def test_gcp_set_iam_policy_fails_hcl15() -> None:
         ("roles/logging.configWriter", ("logging.sinks.*", "logging.buckets.*", "logging.exclusions.*")),
         ("roles/iam.securityAdmin", (gcp._SET_IAM_POLICY,)),
         ("roles/logging.viewer", ()),
+        ("roles/storage.objectAdmin", ()),
+        ("roles/artifactregistry.writer", ()),
     ],
 )
 def test_gcp_logging_roles_expand_to_disabling_permissions(role: str, expected: tuple[str, ...]) -> None:
@@ -1086,6 +1440,84 @@ def test_gcp_logging_role_on_an_ancestor_counts_and_custom_role_is_unknown() -> 
     assert isinstance(permissions, Unknown)
     assert "projects/acme-widget/roles/logTamer" in permissions.reason
     assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        "roles/resourcemanager.folderAdmin",
+        "roles/made.upAdmin",
+        # Project-wide, these let CI act as another service account, whose roles are not judged.
+        "roles/iam.serviceAccountTokenCreator",
+        "roles/iam.serviceAccountUser",
+    ],
+)
+def test_gcp_unlisted_predefined_role_is_unknown(role: str) -> None:
+    runner = RecordedRunner()
+    bindings = runner.result("gcp-project-get-iam-policy")["bindings"]
+    bindings.append({"role": role, "members": [f"serviceAccount:{PUBLISH}"]})
+    permissions = _audit(runner).ci_disabling_permissions
+    assert isinstance(permissions, Unknown)
+    assert role in permissions.reason
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+    # A role known to disable the logging still decides.
+    bindings.append({"role": "roles/logging.admin", "members": [f"serviceAccount:{PUBLISH}"]})
+    assert _audit_statuses(runner)["H-CL-15"] == "GAP"
+
+
+def test_gcp_key_only_service_account_does_not_pass_hcl15() -> None:
+    runner = RecordedRunner()
+    runner.set("gcp-wif-pools-list", [])
+    for (operation, _), response in runner.responses.items():
+        if operation == "gcp-service-account-get-iam-policy":
+            response["result"] = {"etag": "x", "version": 1}
+    runner.result("gcp-project-get-iam-policy")["bindings"].append(
+        {"role": "roles/owner", "members": [f"serviceAccount:{PUBLISH}"]}
+    )
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+    # An exempted member may be the CI identity nobody discovered.
+    assert _audit_statuses(runner)["H-CL-14"] == "PASS"
+    config = runner.result(ANCESTORS)[0]["policy"]["auditConfigs"][0]
+    for log_config in config["auditLogConfigs"]:
+        log_config["exemptedMembers"] = [f"serviceAccount:{PUBLISH}"]
+    assert _audit_statuses(runner)["H-CL-14"] == "UNKNOWN"
+
+
+def test_gcp_storage_capability_is_unknown_for_successful_empty_discovery() -> None:
+    runner = RecordedRunner()
+    runner.set("gcp-service-accounts-list", [])
+    adapter = _adapter(runner)
+    assert adapter.discover_ci_identities(REPO) == ()
+    protection = _protection(adapter)
+    assert protection.ci_can_delete_versions == Unknown("no CI identities were discovered")
+    assert protection.ci_can_change_protection == Unknown("no CI identities were discovered")
+
+
+def test_configured_gcp_identity_missing_from_discovery_does_not_pass_hcl15() -> None:
+    def result(name: str) -> dict[str, str]:
+        adapter = _adapter(RecordedRunner(), ci_identities=(name,))
+        return evaluate_measure("H-CL-15", collect_snapshot(adapter, REPO, PUBLISHING))
+
+    assert result(PUBLISH)["status"] == result("publish")["status"] == "PASS"
+    outcome = result("release@acme-widget.iam.gserviceaccount.com")
+    assert outcome["status"] == "UNKNOWN"
+    assert "release@acme-widget" in outcome["evidence"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    ['logName:"acme-widget"', 'logName:"projects/acme-wid"', 'logName:"DATA_ACCESS"', 'logName:"projects/9"'],
+)
+def test_gcp_substring_exclusion_on_every_sink_does_not_pass(query: str) -> None:
+    runner = RecordedRunner()
+    for sink in runner.result(SINKS):
+        if sink["name"] != "_Required":
+            sink["exclusions"] = [{"name": "x", "filter": query}]
+    statuses = _audit_statuses(runner)
+    assert statuses["H-CL-14"] != "PASS"
+    assert statuses["H-CL-15"] != "PASS"
 
 
 def test_gcp_sink_to_other_project_defers_only_the_destination() -> None:
@@ -1258,6 +1690,25 @@ def test_non_gcs_publishing_target_is_unknown_and_blank_ones_are_ignored() -> No
         ('logName="projects/acme-security/logs/cloudaudit.googleapis.com%2Fdata_access"', False),
         ('logName="projects/123456789012/logs/cloudaudit.googleapis.com%2Fdata_access"', True),
         ('logName="projects/999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName:"acme-widget"', True),
+        ('logName:"projects/acme-wid"', True),
+        ('logName:"DATA_ACCESS"', True),
+        ('logName:"googleapis.com%2fdata"', True),
+        ('logName="projects/ACME-widget/logs/cloudaudit.googleapis.com%2FData_Access"', True),
+        ('LOG_ID("cloudaudit.googleapis.com/DATA_access")', True),
+        ('logName:"stdout"', False),
+        ('logName:"acme-security"', False),
+        # logName holds the URL-encoded log ID, and the project may be named by a number.
+        ('logName:"cloudaudit.googleapis.com/data_access"', None),
+        ('LOG_ID("cloudaudit.googleapis.com%2Fdata_access")', None),
+        ('logName:"123456789012"', None),
+        ('logName:"projects/99"', None),
+        ('logName:"999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        # An exact comparison needs the whole name, and an escape is not evaluated.
+        ('logName="/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName="folders/222/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName="cloudaudit.googleapis.com%2Fdata_access"', False),
+        ('logName:"data\\x5Faccess"', None),
     ],
 )
 def test_sink_filters_that_select_data_access_logs(query: str, expected: bool | None) -> None:
@@ -1282,6 +1733,25 @@ def test_sink_filters_that_select_data_access_logs(query: str, expected: bool | 
         ('logName="projects/999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
         ('resource.type="k8s_container"', None),
         ("severity<WARNING", None),
+        ('logName:"acme-widget"', True),
+        ('logName:"projects/acme-wid"', True),
+        ('logName:"DATA_ACCESS"', True),
+        ('logName:"googleapis.com%2fdata"', True),
+        ('logName="projects/ACME-widget/logs/cloudaudit.googleapis.com%2FData_Access"', True),
+        ('LOG_ID("cloudaudit.googleapis.com/DATA_access")', True),
+        ('logName:"stdout"', False),
+        ('logName:"acme-security"', False),
+        # logName holds the URL-encoded log ID, and the project may be named by a number.
+        ('logName:"cloudaudit.googleapis.com/data_access"', None),
+        ('LOG_ID("cloudaudit.googleapis.com%2Fdata_access")', None),
+        ('logName:"123456789012"', None),
+        ('logName:"projects/99"', None),
+        ('logName:"999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        # An exact comparison needs the whole name, and an escape is not evaluated.
+        ('logName="/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName="folders/222/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName="cloudaudit.googleapis.com%2Fdata_access"', False),
+        ('logName:"data\\x5Faccess"', None),
     ],
 )
 def test_exclusion_filters_that_drop_data_access_logs(query: str, expected: bool | None) -> None:
@@ -1290,3 +1760,333 @@ def test_exclusion_filters_that_drop_data_access_logs(query: str, expected: bool
         assert isinstance(result, Unknown)
     else:
         assert result is expected
+
+
+# ---- what CI holds indirectly -------------------------------------------------
+
+PROJECT_POLICY = "gcp-project-get-iam-policy"
+ACCOUNT_POLICY = "gcp-service-account-get-iam-policy"
+BUILDER = "builder@acme-widget.iam.gserviceaccount.com"
+REPO_SET = f"principalSet://iam.googleapis.com/{POOL}/attribute.repository/{REPO}"
+CENTRAL = "principalSet://iam.googleapis.com/projects/999/locations/global/workloadIdentityPools/central"
+RESOURCE_SETS = "principalSet://cloudresourcemanager.googleapis.com"
+LOG_WRITES = ("logging.sinks.*", "logging.buckets.*", "logging.exclusions.*")
+
+
+def _bind(runner: RecordedRunner, role: str, member: str, account: str | None = None) -> None:
+    policy = (
+        runner.result(PROJECT_POLICY)
+        if account is None
+        else runner.result(ACCOUNT_POLICY, service_account=account)
+    )
+    policy["bindings"].append({"role": role, "members": [member]})
+
+
+def _add_account(runner: RecordedRunner, email: str) -> None:
+    runner.result("gcp-service-accounts-list").append({"email": email, "uniqueId": "9"})
+    runner.set(ACCOUNT_POLICY, {"bindings": []}, service_account=email)
+    runner.set("gcp-service-account-keys-list", [], service_account=email)
+
+
+@pytest.mark.parametrize(
+    ("acting", "held", "expected"),
+    [
+        ("roles/iam.serviceAccountTokenCreator", "roles/logging.admin", "GAP"),
+        ("roles/iam.workloadIdentityUser", "roles/logging.admin", "GAP"),
+        ("roles/iam.serviceAccountKeyAdmin", "roles/logging.admin", "GAP"),
+        ("roles/iam.serviceAccountAdmin", "roles/iam.securityAdmin", "GAP"),
+        # Attaching the account needs a second permission; a custom role is not readable.
+        ("roles/iam.serviceAccountUser", "roles/logging.admin", "UNKNOWN"),
+        ("projects/acme-widget/roles/actor", "roles/logging.admin", "UNKNOWN"),
+        ("roles/iam.serviceAccountTokenCreator", "projects/acme-widget/roles/x", "UNKNOWN"),
+        # A runtime account with an ordinary role is what a deploy uses, and a view reaches nothing.
+        ("roles/iam.serviceAccountTokenCreator", "roles/secretmanager.secretAccessor", "PASS"),
+        ("roles/iam.serviceAccountUser", "roles/secretmanager.secretAccessor", "PASS"),
+        ("roles/iam.serviceAccountViewer", "roles/logging.admin", "PASS"),
+    ],
+)
+def test_gcp_account_ci_can_act_as_is_judged_by_its_roles(acting: str, held: str, expected: str) -> None:
+    runner = RecordedRunner()
+    _bind(runner, acting, f"serviceAccount:{PUBLISH}", DEPLOYER)
+    _bind(runner, held, f"serviceAccount:{DEPLOYER}")
+    assert _audit_statuses(runner)["H-CL-15"] == expected
+
+
+def test_gcp_impersonation_is_followed_through_accounts_and_circles() -> None:
+    def runner(first: str) -> RecordedRunner:
+        recorded = RecordedRunner()
+        _add_account(recorded, BUILDER)
+        _bind(recorded, first, f"serviceAccount:{PUBLISH}", DEPLOYER)
+        _bind(recorded, "roles/iam.serviceAccountTokenCreator", f"serviceAccount:{DEPLOYER}", BUILDER)
+        _bind(recorded, "roles/iam.serviceAccountTokenCreator", f"serviceAccount:{BUILDER}", DEPLOYER)
+        return recorded
+
+    assert _audit_statuses(runner("roles/iam.serviceAccountTokenCreator"))["H-CL-15"] == "PASS"
+    for first, expected in (
+        ("roles/iam.serviceAccountTokenCreator", "GAP"),
+        ("roles/iam.serviceAccountUser", "UNKNOWN"),
+    ):
+        recorded = runner(first)
+        _bind(recorded, "roles/logging.admin", f"serviceAccount:{BUILDER}")
+        result = _audit_results(recorded)["H-CL-15"]
+        assert result["status"] == expected
+    recorded = runner("roles/iam.serviceAccountTokenCreator")
+    _bind(recorded, "roles/logging.admin", f"serviceAccount:{BUILDER}")
+    assert _audit(recorded).ci_disabling_permissions == (*LOG_WRITES, f"acting as {BUILDER}")
+
+
+def test_gcp_token_creator_on_the_project_reaches_every_account() -> None:
+    runner = RecordedRunner()
+    _bind(runner, "roles/iam.serviceAccountTokenCreator", f"serviceAccount:{PUBLISH}")
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+    _bind(runner, "roles/logging.admin", f"serviceAccount:{DEPLOYER}")
+    assert _audit_statuses(runner)["H-CL-15"] == "GAP"
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [("projects/acme-widget/roles/logEditor", "UNKNOWN"), ("roles/owner", "GAP")],
+)
+def test_gcp_role_granted_to_the_pool_itself_counts(role: str, expected: str) -> None:
+    runner = RecordedRunner()
+    _bind(runner, role, REPO_SET)
+    assert _audit_statuses(runner)["H-CL-15"] == expected
+    adapter = _adapter(runner)
+    permissions = _permissions(adapter, _publish(adapter))
+    assert permissions.wildcard_write is not False
+
+
+@pytest.mark.parametrize(
+    ("member", "expected"),
+    [
+        (f"{CENTRAL}/attribute.repository/{REPO}", "GAP"),
+        (f"{CENTRAL}/attribute.repository_owner/acme", "GAP"),
+        (f"{CENTRAL}/*", "UNKNOWN"),
+        (f"{CENTRAL}/attribute.repository_id/700000001", "GAP"),
+        (f"{CENTRAL}/attribute.repository_id/700000002", "PASS"),
+        (f"{CENTRAL}/attribute.repository/other/project", "PASS"),
+        (f"{CENTRAL.replace('central', 'acme.svc.id.goog')}/namespace/web", "PASS"),
+        # Not in the project's list of pools, so deleted.
+        (f"principalSet://iam.googleapis.com/{POOL}-old/attribute.repository/{REPO}", "PASS"),
+    ],
+)
+def test_gcp_pool_of_another_project_may_be_ci(member: str, expected: str) -> None:
+    runner = RecordedRunner()
+    _bind(runner, "roles/iam.workloadIdentityUser", member, DEPLOYER)
+    # An account that cannot change the logging leaves the measure alone.
+    assert _audit_statuses(runner)["H-CL-15"] == "PASS"
+    _bind(runner, "roles/logging.admin", f"serviceAccount:{DEPLOYER}")
+    assert _audit_statuses(runner)["H-CL-15"] == expected
+
+
+@pytest.mark.parametrize(
+    ("member", "expected"),
+    [
+        (f"{RESOURCE_SETS}/projects/123456789012/type/ServiceAccount", "GAP"),
+        (f"{RESOURCE_SETS}/organizations/111111111111/type/ServiceAccount", "GAP"),
+        ("principalSet://iam.googleapis.com/projects/123456789012/type/ServiceAccount", "GAP"),
+        ("allUsers", "GAP"),
+        ("allAuthenticatedUsers", "GAP"),
+        ("domain:example.org", "UNKNOWN"),
+        ("principalSet://iam.googleapis.com/something/new", "UNKNOWN"),
+        (f"{RESOURCE_SETS}/projects/999/type/ServiceAccount", "PASS"),
+        (f"{RESOURCE_SETS}/folders/999/type/ServiceAccount", "PASS"),
+        (f"{RESOURCE_SETS}/projects/123456789012/type/ServiceAgent", "PASS"),
+        ("principalSet://iam.googleapis.com/locations/global/workforcePools/staff/group/ops", "PASS"),
+        ("user:owner@example.org", "PASS"),
+    ],
+)
+def test_gcp_members_that_include_every_service_account(member: str, expected: str) -> None:
+    runner = RecordedRunner()
+    _bind(runner, "roles/logging.admin", member)
+    assert _audit_statuses(runner)["H-CL-15"] == expected
+    # The same member may be let in to an account that holds the role.
+    runner = RecordedRunner()
+    _bind(runner, "roles/iam.serviceAccountTokenCreator", member, DEPLOYER)
+    _bind(runner, "roles/logging.admin", f"serviceAccount:{DEPLOYER}")
+    assert _audit_statuses(runner)["H-CL-15"] == expected
+
+
+def test_gcp_default_domain_grants_of_an_organization_change_nothing() -> None:
+    runner = RecordedRunner()
+    for role in ("roles/resourcemanager.projectCreator", "roles/billing.creator", "roles/viewer"):
+        _bind(runner, role, "domain:example.org")
+    assert _audit_statuses(runner)["H-CL-15"] == "PASS"
+    adapter = _adapter(runner)
+    assert _permissions(adapter, _publish(adapter)).wildcard_write is False
+
+
+@pytest.mark.parametrize(
+    ("role", "member", "expected"),
+    [
+        ("roles/storage.admin", REPO_SET, True),
+        ("roles/storage.admin", f"{RESOURCE_SETS}/projects/123456789012/type/ServiceAccount", True),
+        ("roles/storage.admin", f"serviceAccount:{DEPLOYER}", True),
+        ("roles/storage.admin", f"{CENTRAL}/*", None),
+        ("projects/acme-widget/roles/bucketTamer", REPO_SET, None),
+        ("roles/storage.objectCreator", REPO_SET, False),
+        (
+            "roles/storage.admin",
+            f"principalSet://iam.googleapis.com/{POOL}/attribute.repository/other/project",
+            False,
+        ),
+    ],
+)
+def test_gcp_storage_capability_counts_every_way_in(role: str, member: str, expected: bool | None) -> None:
+    runner = RecordedRunner()
+    _bind(runner, "roles/iam.serviceAccountTokenCreator", f"serviceAccount:{PUBLISH}", DEPLOYER)
+    buckets = copy.deepcopy(runner.inputs["bucket_policies"])
+    buckets["acme-widget-live"]["bindings"].append({"role": role, "members": [member]})
+    adapter = _adapter(runner, bucket_policies=buckets)
+    _discovered(adapter)
+    protection = _protection(adapter)
+    for capability in (protection.ci_can_delete_versions, protection.ci_can_change_protection):
+        if expected is None:
+            assert isinstance(capability, Unknown)
+        else:
+            assert capability is expected
+
+
+def test_gcp_storage_capability_is_not_false_when_ci_can_grant_itself_roles() -> None:
+    runner = RecordedRunner()
+    _bind(runner, "roles/iam.securityAdmin", f"serviceAccount:{PUBLISH}")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    assert isinstance(_protection(adapter).ci_can_delete_versions, Unknown)
+
+
+def test_configured_gcp_identity_of_an_audited_project_is_left_to_its_own_run() -> None:
+    def left_out(**kwargs: Any) -> tuple[str, ...]:
+        name = "release@acme-other.iam.gserviceaccount.com"
+        adapter = _adapter(RecordedRunner(), ci_identities=(name,), **kwargs)
+        _discovered(adapter)
+        return tuple(adapter.undiscovered_identities())
+
+    assert left_out() == ("release@acme-other.iam.gserviceaccount.com",)
+    assert left_out(audited_projects=("acme-widget", "acme-other")) == ()
+
+
+def test_configured_gcp_identity_with_a_key_does_not_pass_hcl01() -> None:
+    runner = RecordedRunner()
+    runner.set("gcp-service-account-keys-list", [{"name": "x/keys/abc"}], service_account=DEPLOYER)
+    snapshot = collect_snapshot(_adapter(runner, ci_identities=(DEPLOYER,)), REPO, PUBLISHING)
+    result = evaluate_measure("H-CL-01", snapshot)
+    assert result["status"] == "UNKNOWN"
+    assert DEPLOYER in result["evidence"]
+
+
+@pytest.mark.parametrize(
+    ("role", "member", "held", "expected"),
+    [
+        ("roles/iam.serviceAccountAdmin", None, "roles/logging.admin", "GAP"),
+        ("roles/iam.securityAdmin", None, "roles/logging.admin", "GAP"),
+        ("projects/acme-widget/roles/enabler", None, "roles/logging.admin", "UNKNOWN"),
+        ("roles/editor", None, "roles/logging.admin", "GAP"),
+        ("roles/iam.admin", None, "roles/logging.admin", "GAP"),
+        ("roles/iam.editor", None, "roles/logging.admin", "GAP"),
+        ("roles/admin", None, "roles/logging.admin", "GAP"),
+        ("roles/writer", None, "roles/logging.admin", "GAP"),
+        ("roles/iam.devOps", None, "roles/logging.admin", "GAP"),
+        ("roles/earthengine.appsPublisher", None, "roles/logging.admin", "GAP"),
+        # A role the audit does not know may enable it.
+        ("roles/something.new", None, "roles/logging.admin", "UNKNOWN"),
+        ("roles/something.new", None, "roles/viewer", "PASS"),
+        ("roles/iam.serviceAccountViewer", None, "roles/logging.admin", "PASS"),
+        ("roles/iam.serviceAccountAdmin", "group:ops@example.org", "roles/logging.admin", "UNKNOWN"),
+        # These need an account somebody else enables, and an ordinary account changes nothing.
+        ("roles/iam.serviceAccountTokenCreator", None, "roles/logging.admin", "PASS"),
+        ("roles/iam.serviceAccountUser", None, "roles/logging.admin", "PASS"),
+        ("roles/iam.serviceAccountAdmin", None, "roles/secretmanager.secretAccessor", "PASS"),
+        ("roles/iam.serviceAccountAdmin", "group:ops@example.org", "roles/viewer", "PASS"),
+    ],
+)
+def test_gcp_disabled_account_counts_when_ci_can_enable_it(
+    role: str, member: str | None, held: str, expected: str
+) -> None:
+    runner = RecordedRunner()
+    _bind(runner, role, member or f"serviceAccount:{PUBLISH}", DEPLOYER)
+    _bind(runner, held, f"serviceAccount:{DEPLOYER}")
+    (deployer,) = (a for a in runner.result("gcp-service-accounts-list") if a["email"] == DEPLOYER)
+    deployer["disabled"] = True
+    assert _audit_statuses(runner)["H-CL-15"] == expected
+
+
+def test_gcp_disabled_account_is_no_ci_identity() -> None:
+    runner = RecordedRunner()
+    _bind(runner, "roles/iam.workloadIdentityUser", REPO_SET, DEPLOYER)
+    (deployer,) = (a for a in runner.result("gcp-service-accounts-list") if a["email"] == DEPLOYER)
+    deployer["disabled"] = True
+    adapter = _adapter(runner)
+    assert [identity.id for identity in _discovered(adapter)] == ["publish"]
+
+
+def test_gcp_asks_for_every_account_policy_at_once() -> None:
+    runner = RecordedRunner()
+    emails = [f"app-{number}@acme-widget.iam.gserviceaccount.com" for number in range(12)]
+    for email in emails:
+        _add_account(runner, email)
+    runner.result("gcp-service-accounts-list")[-1]["disabled"] = True
+    asked: list[str] = []
+
+    def unread(operation: str, params: Mapping[str, str]) -> Any:
+        if operation == ACCOUNT_POLICY:
+            asked.append(params["service_account"])
+            raise gcp.GcpReadError("not_read", "not read")
+        return runner(operation, params)
+
+    adapter = gcp.GcpAdapter("acme-widget", runner=unread)
+    assert isinstance(adapter.discover_ci_identities(REPO), Unknown)
+    assert set(emails) <= set(asked)
+
+
+def test_gcp_unlisted_role_evidence_says_what_to_check() -> None:
+    runner = RecordedRunner()
+    _bind(runner, "roles/iam.serviceAccountUser", f"serviceAccount:{PUBLISH}", DEPLOYER)
+    _bind(runner, "roles/cloudsql.client", f"serviceAccount:{DEPLOYER}")
+    _bind(runner, "projects/acme-widget/roles/mailer", f"serviceAccount:{DEPLOYER}")
+    result = _audit_results(runner)["H-CL-15"]
+    assert result["status"] == "UNKNOWN"
+    for part in (
+        DEPLOYER,
+        "roles/cloudsql.client",
+        "projects/acme-widget/roles/mailer",
+        *LOG_WRITES,
+        "resourcemanager.projects.setIamPolicy",
+    ):
+        assert part in result["evidence"]
+
+
+def test_gcp_unknown_role_on_a_disabled_account_names_both() -> None:
+    runner = RecordedRunner()
+    _bind(runner, "roles/something.new", f"serviceAccount:{PUBLISH}", DEPLOYER)
+    _bind(runner, "roles/logging.admin", f"serviceAccount:{DEPLOYER}")
+    (deployer,) = (a for a in runner.result("gcp-service-accounts-list") if a["email"] == DEPLOYER)
+    deployer["disabled"] = True
+    evidence = _audit_results(runner)["H-CL-15"]["evidence"]
+    assert "roles/something.new" in evidence
+    assert DEPLOYER in evidence
+
+
+@pytest.mark.parametrize("email", [DEPLOYER, "123456789012-compute@developer.gserviceaccount.com"])
+def test_gcp_disabled_account_with_an_unreadable_policy_is_a_doubt_about_it_alone(email: str) -> None:
+    def results(held: str, *project: str) -> dict[str, str]:
+        runner = RecordedRunner()
+        if email != DEPLOYER:
+            runner.result("gcp-service-accounts-list").append({"email": email, "uniqueId": "9"})
+        (account,) = (a for a in runner.result("gcp-service-accounts-list") if a["email"] == email)
+        account["disabled"] = True
+        runner.fail(ACCOUNT_POLICY, "not_found", service_account=email)
+        _bind(runner, held, f"serviceAccount:{email}")
+        for role in project:
+            _bind(runner, role, f"serviceAccount:{PUBLISH}")
+        assert isinstance(_adapter(runner).discover_ci_identities(REPO), tuple)
+        # The catalogue refuses an account outside the project's own domain, so it is never asked for.
+        asked = any(params.get("service_account") == email for _, params in runner.calls)
+        assert asked is (email == DEPLOYER)
+        return _audit_results(runner)["H-CL-15"]
+
+    assert results("roles/viewer")["status"] == "PASS"
+    doubt = results("roles/logging.admin")
+    assert doubt["status"] == "UNKNOWN"
+    assert email in doubt["evidence"]
+    assert results("roles/logging.admin", "roles/iam.serviceAccountAdmin")["status"] == "GAP"

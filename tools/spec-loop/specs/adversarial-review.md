@@ -91,7 +91,7 @@ before the PR is created, through one shared block.
   `--project-root`: `mode` (`on-pr-create`, `on-demand`, `off`), `reviewers`,
   `timeout_minutes`, per-backend `models`.
   `--reviewers` on the command line overrides the list.
-  A personal-layer file the repository tracks is a configuration error, not a personal choice.
+  A personal-layer file the git repository or Subversion working copy tracks, under whatever spelling the file system opens it, is a configuration error, not a personal choice, and so is one where either cannot tell.
   Template: `plugins/magpie-setup/templates/adversarial-review.md`
   (`projects/_template/` is a link to that directory), pinned parseable by a
   test.
@@ -151,7 +151,8 @@ before the PR is created, through one shared block.
   new empty directory, with the tree's path named in the prompt, so neither
   loads `AGENTS.md` or project configuration from it.
   The `antigravity` reviewer is `skipped` on a tree that carries
-  `.agents/hooks.json` or `.agents/mcp_config.json` (or the legacy `.agent/`
+  `.agents/hooks.json`, `.agents/mcp_config.json` or a directory under
+  `.agents/plugins/` (or the legacy `.agent/`
   spellings), because Antigravity would run that workspace configuration
   itself.
   `grok` is kept read-only by a tool allowlist
@@ -174,6 +175,8 @@ before the PR is created, through one shared block.
   run ended (#1854);
   findings are de-duplicated across reviewers, keeping every reviewer's name,
   and sorted by severity.
+  Native paths inside the repository use the same repository-relative spelling
+  with forward slashes as Git paths before findings are compared.
   A diff's `a/` or `b/` prefix is dropped from a finding's path, including
   for a file the change deleted, unless the repository has a real top-level
   entry of that name (#2318).
@@ -220,7 +223,7 @@ before the PR is created, through one shared block.
   limit is not set by the tool.
 - **One invocation spelling.** In Claude Code every generated command, the
   shared block and code review's copy invoke
-  `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`,
+  `~/.claude/magpie/adversarial-review/launcher/adversarial-review …`,
   unquoted with a literal `~`, the only form the sandbox exclusion matches
   (#1578).
   That path is a fixed link the plugin's `SessionStart` hook
@@ -270,7 +273,7 @@ before the PR is created, through one shared block.
   command without opening a PR.
 - **Standalone resolution.** Like `tools/vetted-ops`, the project declares no
   workspace `dev` group, because it runs as
-  `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`, where
+  `~/.claude/magpie/adversarial-review/launcher/adversarial-review …`, where
   the workspace root does not exist.
 
 ## Out of scope

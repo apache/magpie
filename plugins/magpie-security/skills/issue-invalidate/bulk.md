@@ -71,7 +71,7 @@ The result is also each remaining tracker's Step 1 state: Step 1 reads its field
 
 ## Step 6 — bulk apply
 
-Read `approval.private_tracker_writes` from `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read policy`.
+Read `approval.private_tracker_writes` from `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read policy`.
 When it is `batch` or `none` and two or more trackers are confirmed, run the tracker writes as two checked batches ([vetted-ops → Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes)), not one call each:
 
 1. **Create the reporter drafts first (6f).** Drafts are not tracker writes and never ride in a batch.
@@ -87,7 +87,7 @@ When it is `batch` or `none` and two or more trackers are confirmed, run the tra
    Keep each tracker's rollup comment URL from the output; the closing comments link them.
 4. **Render the closing comments.** Write each tracker's Step 5b comment (with its rollup comment ID from batch 1) to its `close_file`.
 5. **Batch 2, the closing writes.** Write `writes.manifest` to `writes.manifest_path`, run `writes.check`, show the user its summary, and on their yes run `writes.run` with the digest `check` printed.
-   The manifest holds, per tracker in the confirmed order, the closing comment, label adds and removes, close and board archive;
+   The manifest holds, per tracker in the confirmed order, the closing comment, label adds and removes, close and board archive, after the writes that give up a kept CVE ID (write that tracker's `kept_cve.files` too);
    a `defense-in-depth` `fix` tracker has no close or archive entry.
 6. **Cleanup.** Delete each tracker's scratch and workspace files as in [`apply.md`](apply.md), Step 6g.
 

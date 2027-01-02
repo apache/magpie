@@ -569,6 +569,10 @@ watcher starts under the sandbox with no widening.
 A stale `/tmp/magpie-gpg-touch/` left by an older version is harmless
 and can be removed.
 
+Sandboxed commands can write the overlay's folder by design, so the overlay does not trust what it finds there.
+It works only inside a real folder of yours at that path, and removes or replaces nothing outside it.
+When the folder, or `owners` or `context` in it, is a symlink, the overlay steps aside and the command runs without a window: remove the link to get the window back.
+
 Do **not** point the overlay at `$TMPDIR` instead. It differs between
 the signing contexts that have to find one another — the agent's hooks
 see the harness's scratch directory, a terminal `git` sees the login

@@ -59,6 +59,8 @@ DECLARED_ALIASES: dict[str, str] = {
     "hg": "hg",
     "mercurial": "hg",
     "fossil": "fossil",
+    "jj": "jj",
+    "jujutsu": "jj",
 }
 
 FLOW_PULL_REQUEST = "pull-request"

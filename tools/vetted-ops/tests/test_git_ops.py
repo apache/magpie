@@ -17,6 +17,7 @@
 # under the License.
 """`vetted-op-git` against real repositories in a temporary directory."""
 
+import ast
 import dataclasses
 import fnmatch
 import functools
@@ -27,10 +28,10 @@ import shutil
 import stat
 import subprocess
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 import pytest
 
@@ -107,6 +108,9 @@ def repo(tmp_path: Path) -> Path:
     checkout = root / "checkout"
     checkout.mkdir()
     _git(checkout, "init", "-q", "-b", "main")
+    # The operations drop GIT_AUTHOR_* and GIT_COMMITTER_*, and a CI runner has no identity to fall back on.
+    _git(checkout, "config", "user.name", "t")
+    _git(checkout, "config", "user.email", "t@example.org")
     _commit(checkout, "one")
     (root / "worktrees").mkdir()
     remotes = root / "remotes"
@@ -872,6 +876,22 @@ def test_git_policy_defaults_and_protected_branches(tmp_path: Path) -> None:
     assert not policy.upstream_push
 
 
+def test_fast_forward_bases_defaults_to_none(tmp_path: Path) -> None:
+    checkout = Path(os.path.realpath(tmp_path))
+    policy = git_ops.git_policy(_config({"checkouts": [str(checkout)]}))
+    assert policy.fast_forward_bases == ()
+
+
+def test_fast_forward_bases_is_read_and_written(tmp_path: Path) -> None:
+    checkout = Path(os.path.realpath(tmp_path))
+    config = _config({"checkouts": [str(checkout)], "fast_forward_bases": ["v*-test"]})
+    policy = git_ops.git_policy(config)
+    assert policy.fast_forward_bases == ("v*-test",)
+    assert "fast_forward_bases = ['v*-test']  # policy" in git_ops.describe_git(config, policy)
+    with pytest.raises(ConfigError, match="fast_forward_bases"):
+        git_ops.git_policy(_config({"checkouts": [str(checkout)], "fast_forward_bases": "v*-test"}))
+
+
 @pytest.mark.parametrize(
     "table",
     [
@@ -953,7 +973,7 @@ def test_operator_table_for_another_upstream_is_ignored(tmp_path: Path, approved
         git_ops.git_policy(_config(None))
 
 
-@pytest.mark.parametrize("key", ["upstream_push", "pr_base", "host", "bogus"])
+@pytest.mark.parametrize("key", ["upstream_push", "fast_forward_bases", "pr_base", "host", "bogus"])
 def test_operator_table_may_not_set_project_keys(tmp_path: Path, approved: Path, key: str) -> None:
     _operator(approved, f'["acme/project"]\ncheckouts = ["{os.path.realpath(tmp_path)}"]\n{key} = "x"\n')
     with pytest.raises(ConfigError, match=f"may not set {key}"):
@@ -2087,6 +2107,29 @@ def test_push_pr_head_accepts_the_forges_casing(git: Git, policy: LocalPolicy, r
     assert _remote_head(policy, "alice/project", "feature") == fixup
 
 
+def test_a_shallow_clone_is_refused_until_it_has_the_whole_history(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _commit(repo, "two")
+    _upstream_main(repo)
+    clone = repo.parent / "clone"
+    url = f"file://{policy.push_url('acme/project')}"
+    _git(repo.parent, "clone", "-q", "--depth", "1", "--branch", "main", url, str(clone))
+    params = {"checkout": str(clone), "branch": "main"}
+    shallow = dataclasses.replace(policy, checkouts=(clone,))
+    with pytest.raises(GitRefused, match="git fetch --unshallow"):
+        git_ops.fetch_upstream(git, shallow, params, False)
+    _git(clone, "fetch", "-q", "--unshallow")
+    git_ops.fetch_upstream(git, shallow, params, False)
+
+
+def test_a_shallow_file_written_after_the_check_is_not_read(git: Git, repo: Path) -> None:
+    tip = _commit(repo, "two")
+    (repo / ".git" / "shallow").write_text(f"{tip}\n")
+    assert _git(repo, "rev-list", "--count", "HEAD") == "1"
+    assert git.run(repo, "rev-list", "--count", "HEAD").strip() == "2"
+
+
 def test_a_repository_with_grafts_is_refused(git: Git, policy: LocalPolicy, repo: Path) -> None:
     (repo / ".git" / "info").mkdir(exist_ok=True)
     (repo / ".git" / "info" / "grafts").write_text("")
@@ -2382,6 +2425,630 @@ def test_push_pr_head_validates_parameters(
         _push_head(git, policy, repo, expected, number=number)
 
 
+# --- git-fast-forward-pr ---------------------------------------------------
+
+
+#: The app id of GitHub Actions, which the fake's runs come from unless told otherwise.
+ACTIONS_APP = 15368
+
+
+def _run(
+    run_id: int,
+    name: str,
+    status: str = "completed",
+    conclusion: str | None = "success",
+    app_id: int = ACTIONS_APP,
+) -> dict[str, object]:
+    """A check run as `git-fast-forward-pr` projects it; a later ``run_id`` started later."""
+    return {
+        "id": run_id,
+        "name": name,
+        "app_id": app_id,
+        "status": status,
+        "conclusion": conclusion,
+        "started_at": f"2026-12-28T10:00:{run_id:02d}Z",
+    }
+
+
+@dataclass
+class FakeChecks:
+    """The `gh api` reads of `git-fast-forward-pr`, each answering as its `--jq` projection would."""
+
+    pr: dict[str, object]
+    #: ``(context, integration_id)``: the app a required check must come from, or None for any.
+    required: list[tuple[str, int | None]]
+    runs: list[dict[str, object]]
+    statuses: list[dict[str, object]]
+    #: `repos/<upstream>/branches/<base>` as projected: classic branch protection, off by default.
+    classic: dict[str, object] = dataclasses.field(
+        default_factory=lambda: {"protected": False, "required_status_checks": None}
+    )
+    calls: list[list[str]] = dataclasses.field(default_factory=list)
+
+    def __call__(self, argv: list[str], env: dict[str, str], stdin: str) -> subprocess.CompletedProcess[str]:
+        self.calls.append(argv)
+        path = next(arg for arg in argv if arg.startswith("repos/"))
+        if "/pulls/" in path:
+            out = json.dumps(self.pr)
+        elif "/rules/branches/" in path:
+            out = "".join(json.dumps({"context": c, "integration_id": i}) + "\n" for c, i in self.required)
+        elif "/branches/" in path:
+            out = json.dumps(self.classic)
+        elif "/check-runs" in path:
+            out = "".join(json.dumps(run) + "\n" for run in self.runs)
+        elif path.endswith("/status"):
+            out = "".join(json.dumps(status) + "\n" for status in self.statuses)
+        else:
+            raise AssertionError(f"unexpected forge read {argv}")
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+
+def _backport_pr(policy: LocalPolicy, repo: Path, **overrides: object) -> tuple[FakeChecks, str, str]:
+    """Upstream `v1-2-test` at the checkout's commit, and a backport-sync branch one pick ahead of it.
+
+    The forge reports pull request #42 open against upstream at the pick, with
+    the base's required checks green there: `tests`, pinned to GitHub Actions, and
+    `lint`, unpinned, which has a status besides its check run.
+    """
+    _git(repo, "push", "-q", policy.push_url("acme/project"), "main:refs/heads/main")
+    _git(repo, "push", "-q", policy.push_url("acme/project"), "main:refs/heads/v1-2-test")
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0")
+    _commit(repo, "picked")
+    expected = _sign_tip(repo, _fake_signer(repo.parent))
+    return _green_forge(expected, **overrides), base, expected
+
+
+def _fake_signer(directory: Path) -> Path:
+    """The `FAKE_GPG` signer in ``directory``, the one `_signing_git` of that directory uses."""
+    signer = directory / "fake-gpg"
+    if not signer.exists():
+        signer.write_text(FAKE_GPG)
+        signer.chmod(0o755)
+    return signer
+
+
+def _green_forge(expected: str, **overrides: object) -> FakeChecks:
+    """The forge reporting #42 open against upstream `v1-2-test` at ``expected``, its required checks green."""
+    pr: dict[str, object] = {
+        "state": "open",
+        "base_repo": "acme/project",
+        "base_ref": "v1-2-test",
+        "head_sha": expected,
+    }
+    pr.update(overrides)
+    return FakeChecks(
+        pr,
+        [("tests", ACTIONS_APP), ("lint", None)],
+        [_run(1, "tests"), _run(2, "lint")],
+        [{"id": 1, "context": "lint", "state": "success", "updated_at": "2026-12-28T10:00:00Z"}],
+    )
+
+
+def _other_runs(forge: FakeChecks, name: str) -> list[dict[str, object]]:
+    """The fake's check runs of every check but ``name``."""
+    return [run for run in forge.runs if run["name"] != name]
+
+
+def _fast_forward(git: Git, policy: GitPolicy, repo: Path, expected: str, number: str = "42") -> str:
+    return git_ops.fast_forward_pr(
+        git, policy, {"checkout": str(repo), "number": number, "expected": expected}, False
+    )
+
+
+@pytest.fixture
+def ffpolicy(policy: LocalPolicy) -> LocalPolicy:
+    return dataclasses.replace(policy, fast_forward_bases=("v*-test",))
+
+
+@pytest.fixture
+def ffgit(tmp_path: Path) -> Git:
+    """A `Git` whose user signs commits, with the signer `_backport_pr` signs the pick with."""
+    return _signing_git(tmp_path)[0]
+
+
+def test_fast_forward_pr_refuses_a_commit_without_the_users_signature(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """Only commits made through vetted operations, which sign them, land: not one someone else pushed."""
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    unsigned = _commit(repo, "third-party")
+    forge.pr["head_sha"] = unsigned
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=rf"carry no good signature from a key you trust \(.*\): {unsigned}"):
+        _fast_forward(ffgit, ffpolicy, repo, unsigned)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_when_commits_are_not_signed(
+    git: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """Without the user's signatures nothing proves the commits came through vetted operations."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    git.gh_runner = forge
+    with pytest.raises(GitRefused, match="needs signed commits"):
+        _fast_forward(git, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_merge_commit_in_the_range(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    _git(repo, "checkout", "-q", "-b", "side", base)
+    _commit(repo, "side-file")
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+    merge = _sign_tip(repo, _fake_signer(repo.parent))
+    forge.pr["head_sha"] = merge
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="merge commit"):
+        _fast_forward(ffgit, ffpolicy, repo, merge)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def _workflow_commit(repo: Path, message: str, text: str = "on: push\n") -> str:
+    """A commit, signed by the user, that changes `.github/workflows/x.yml`."""
+    (repo / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
+    (repo / ".github" / "workflows" / "x.yml").write_text(text)
+    _git(repo, "add", ".github/workflows/x.yml")
+    _git(repo, "commit", "-q", "-m", message)
+    return _sign_tip(repo, _fake_signer(repo.parent))
+
+
+def test_fast_forward_pr_refuses_a_hand_made_workflow_change(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """The required checks run the head's workflows, so one the branch wrote itself could pass them."""
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    expected = _workflow_commit(repo, "make CI green")
+    forge.pr["head_sha"] = expected
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=r"\.github/workflows/x\.yml.*its own reviewed pull request"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_an_asf_yaml_change(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    (repo / ".asf.yaml").write_text("github: {}\n")
+    _git(repo, "add", ".asf.yaml")
+    _git(repo, "commit", "-q", "-m", "drop protection")
+    expected = _sign_tip(repo, _fake_signer(repo.parent))
+    forge.pr["head_sha"] = expected
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=r"\.asf\.yaml"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_local_action_change(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    """A local composite action runs inside the required checks, as a workflow does."""
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    (repo / ".github" / "actions" / "setup").mkdir(parents=True)
+    (repo / ".github" / "actions" / "setup" / "action.yml").write_text(
+        "runs: {using: composite, steps: []}\n"
+    )
+    _git(repo, "add", ".github/actions")
+    _git(repo, "commit", "-q", "-m", "make the gate a no-op")
+    expected = _sign_tip(repo, _fake_signer(repo.parent))
+    forge.pr["head_sha"] = expected
+    ffgit.gh_runner = forge
+    with pytest.raises(
+        GitRefused, match=r"\.github/actions/setup/action\.yml.*its own reviewed pull request"
+    ):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_hand_made_harness_change(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """A harness file `git-commit` signed would reach the line's tip, which worktree-add then trusts."""
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    _settings(repo, WIDEN, "widen")
+    expected = _sign_tip(repo, _fake_signer(repo.parent))
+    forge.pr["head_sha"] = expected
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json.*its own reviewed pull request"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_lands_a_verified_harness_pick(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    _git(repo, "push", "-q", ffpolicy.push_url("acme/project"), "main:refs/heads/v1-2-test")
+    base = _git(repo, "rev-parse", "HEAD")
+    change = _settings(repo, '{"reviewed": true}', "Reviewed settings (#15)")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0", base)
+    _backport(ffgit, ffpolicy, repo, change, base)
+    expected = _git(repo, "rev-parse", "HEAD")
+    ffgit.gh_runner = _green_forge(expected)
+    _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+
+
+def _upstream_workflow_change(policy: LocalPolicy, repo: Path) -> tuple[str, str]:
+    """Upstream main one workflow change ahead of `v1-2-test`; returns (the change, the base), main checked out."""
+    _git(repo, "push", "-q", policy.push_url("acme/project"), "main:refs/heads/v1-2-test")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / ".github" / "workflows" / "x.yml").write_text("on: pull_request\n")
+    _git(repo, "add", ".github/workflows/x.yml")
+    _git(repo, "commit", "-q", "-m", "Run CI on pull requests (#7)")
+    change = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    return change, base
+
+
+def test_fast_forward_pr_lands_a_verified_pick_of_a_workflow_change(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    change, base = _upstream_workflow_change(ffpolicy, repo)
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0", base)
+    _backport(ffgit, ffpolicy, repo, change, base)
+    expected = _git(repo, "rev-parse", "HEAD")
+    ffgit.gh_runner = _green_forge(expected)
+    _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+
+
+def test_fast_forward_pr_refuses_a_pick_whose_workflow_change_differs(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """Naming an upstream commit is not enough: the workflow change must be that commit's own."""
+    change, base = _upstream_workflow_change(ffpolicy, repo)
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0", base)
+    expected = _workflow_commit(
+        repo, f"Run CI on pull requests (#7)\n\n(cherry picked from commit {change})", "on: push\n"
+    )
+    ffgit.gh_runner = _green_forge(expected)
+    with pytest.raises(GitRefused, match="its own reviewed pull request"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize("conclusion", ["neutral", "skipped"])
+def test_fast_forward_pr_refuses_a_neutral_or_skipped_check(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, conclusion: str
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs = [*_other_runs(forge, "tests"), _run(1, "tests", "completed", conclusion)]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=f"{conclusion}: tests.*GitHub counts .* as passing.*re-run"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(
+    "classic",
+    [{"required_status_checks": None}, {"protected": None}, {"protected": "false"}],
+    ids=["missing", "null", "a-string"],
+)
+def test_fast_forward_pr_refuses_an_unreadable_protected_flag(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, classic: dict[str, object]
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.classic = classic
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="protected"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_pushes_a_green_head(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    ffgit.gh_runner = forge
+    out = _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert "#42" in out and "v1-2-test" in out and base in out
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+    paths = [next(arg for arg in argv if arg.startswith("repos/")) for argv in forge.calls]
+    assert paths[0] == "repos/acme/project/pulls/42"
+    assert "repos/acme/project/rules/branches/v1-2-test" in paths
+    assert any(path.startswith(f"repos/acme/project/commits/{expected}/check-runs") for path in paths)
+    assert f"repos/acme/project/commits/{expected}/status" in paths
+
+
+def test_fast_forward_pr_dry_run_pushes_nothing(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    ffgit.gh_runner = forge
+    out = git_ops.fast_forward_pr(
+        ffgit, ffpolicy, {"checkout": str(repo), "number": "42", "expected": expected}, True
+    )
+    assert f"{expected}:refs/heads/v1-2-test" in out and "--no-verify" in out and "--force" not in out
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(
+    ("globs", "base_ref"),
+    [pytest.param((), "v1-2-test", id="none-declared"), pytest.param(("v*-test",), "main", id="main")],
+)
+def test_fast_forward_pr_refuses_a_base_the_policy_does_not_list(
+    ffgit: Git, policy: LocalPolicy, repo: Path, globs: tuple[str, ...], base_ref: str
+) -> None:
+    listed = dataclasses.replace(policy, fast_forward_bases=globs)
+    forge, base, expected = _backport_pr(listed, repo, base_ref=base_ref)
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="fast_forward_bases"):
+        _fast_forward(ffgit, listed, repo, expected)
+    assert _remote_head(listed, "acme/project", "v1-2-test") == base
+    assert _remote_head(listed, "acme/project", "main") == base
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        pytest.param({"state": "closed"}, "not open", id="closed"),
+        pytest.param({"base_repo": "other/project"}, "not against", id="foreign"),
+    ],
+)
+def test_fast_forward_pr_refuses_a_closed_or_foreign_pr(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, overrides: dict[str, object], message: str
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo, **overrides)
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=message):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_another_head(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo, head_sha="0" * 40)
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="head is now"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_base_that_moved(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, _, expected = _backport_pr(ffpolicy, repo)
+    ffgit.gh_runner = forge
+    _git(repo, "checkout", "-q", "main")
+    moved = _commit(repo, "landed-meanwhile")
+    _git(repo, "push", "-q", ffpolicy.push_url("acme/project"), f"{moved}:refs/heads/v1-2-test")
+    with pytest.raises(GitRefused, match="not an ancestor"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == moved
+
+
+def test_fast_forward_pr_reads_the_base_from_upstream_not_a_local_ref(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """A remote-tracking ref is agent-writable; one moved to `expected` must not hide a base that moved."""
+    forge, _, expected = _backport_pr(ffpolicy, repo)
+    ffgit.gh_runner = forge
+    _git(repo, "checkout", "-q", "main")
+    moved = _commit(repo, "landed-meanwhile")
+    _git(repo, "push", "-q", ffpolicy.push_url("acme/project"), f"{moved}:refs/heads/v1-2-test")
+    _git(repo, "update-ref", "refs/remotes/upstream/v1-2-test", expected)
+    with pytest.raises(GitRefused, match="not an ancestor"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+
+
+def test_fast_forward_pr_refuses_a_head_not_in_the_repository(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    forge, base, _ = _backport_pr(ffpolicy, repo, head_sha="a" * 40)
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="not a commit"):
+        _fast_forward(ffgit, ffpolicy, repo, "a" * 40)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(
+    ("runs", "message"),
+    [
+        pytest.param([], "missing: tests", id="missing"),
+        pytest.param([_run(1, "tests", "in_progress", None)], "pending: tests", id="in-progress"),
+        pytest.param([_run(1, "tests", "completed", "failure")], "failure: tests", id="failure"),
+    ],
+)
+def test_fast_forward_pr_refuses_missing_pending_or_failed_checks(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, runs: list[dict[str, object]], message: str
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs = [*_other_runs(forge, "tests"), *runs]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=message):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_failed_status(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.statuses = [{"id": 1, "context": "lint", "state": "error", "updated_at": "2026-12-28T10:00:00Z"}]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="error: lint"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_check_from_another_app(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """A check pinned to an app counts only from it: another app, or a status, of that name is not it."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs = [*_other_runs(forge, "tests"), _run(1, "tests", app_id=4242)]
+    forge.statuses.append(
+        {"id": 2, "context": "tests", "state": "success", "updated_at": "2026-12-28T10:00:00Z"}
+    )
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="missing: tests"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_status_masking_a_failed_run(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """An unpinned check must pass in every source that reports it: a green status never hides a red run."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs.append(_run(3, "lint", "completed", "failure"))
+    # The status is the newer of the two, so a newest-across-sources rule would let it through.
+    forge.statuses = [{"id": 9, "context": "lint", "state": "success", "updated_at": "2026-12-28T11:00:00Z"}]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="failure: lint"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_status_without_a_check_run(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """Anyone who may write to the repository can post a status: one alone never stands for a check that ran."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs = _other_runs(forge, "lint")
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="missing: lint"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize("state", ["pending", "success", None])
+def test_fast_forward_pr_lands_past_the_status_that_blocks_the_merge_button(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, state: str | None
+) -> None:
+    """`fast-forward-only` asks for this very operation, so it never holds it."""
+    forge, _, expected = _backport_pr(ffpolicy, repo)
+    forge.required.append((git_ops.FAST_FORWARD_ONLY, None))
+    if state:
+        forge.statuses.append(
+            {
+                "id": 5,
+                "context": git_ops.FAST_FORWARD_ONLY,
+                "state": state,
+                "updated_at": "2026-12-28T10:00:00Z",
+            }
+        )
+    ffgit.gh_runner = forge
+    _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+
+
+def test_fast_forward_pr_still_needs_the_other_checks_beside_that_status(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.required.append((git_ops.FAST_FORWARD_ONLY, None))
+    forge.runs = [*_other_runs(forge, "tests"), _run(1, "tests", "completed", "failure")]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="failure: tests"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    forge.required = [(git_ops.FAST_FORWARD_ONLY, None)]
+    with pytest.raises(GitRefused, match="no required checks"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_reads_classic_protection_checks(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """A check only classic branch protection requires is required too."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.classic = {
+        "protected": True,
+        "required_status_checks": {
+            "enforcement_level": "everyone",
+            "contexts": ["docs"],
+            "checks": [{"context": "docs", "app_id": None}, {"context": "build", "app_id": ACTIONS_APP}],
+        },
+    }
+    forge.runs += [_run(3, "docs", "completed", "failure"), _run(4, "build")]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="failure: docs"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+    paths = [next(arg for arg in argv if arg.startswith("repos/")) for argv in forge.calls]
+    assert "repos/acme/project/branches/v1-2-test" in paths
+
+
+def test_fast_forward_pr_takes_a_pinned_classic_check_from_its_app(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.classic = {
+        "protected": True,
+        "required_status_checks": {
+            "contexts": ["build"],
+            "checks": [{"context": "build", "app_id": ACTIONS_APP}],
+        },
+    }
+    forge.runs.append(_run(3, "build", app_id=4242))
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="missing: build"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+    forge.runs.append(_run(4, "build"))
+    _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [None, {"enforcement_level": "everyone"}, {"contexts": "docs", "checks": []}],
+    ids=["absent", "no-lists", "not-a-list"],
+)
+def test_fast_forward_pr_refuses_unreadable_protection(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, summary: object
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.classic = {"protected": True, "required_status_checks": summary}
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="protection"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_base_with_no_required_checks(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """The operation is the CI gate a committer's push skips: no required check is nothing to gate on."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.required = []
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="no required checks"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(
+    ("older", "newer", "passes"),
+    [
+        pytest.param("failure", "success", True, id="rerun-green"),
+        pytest.param("success", "failure", False, id="rerun-red"),
+    ],
+)
+def test_fast_forward_pr_takes_the_newest_run_of_a_check(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, older: str, newer: str, passes: bool
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    # The newer run listed first, so the order of the list decides nothing.
+    forge.runs = [
+        *_other_runs(forge, "tests"),
+        _run(4, "tests", "completed", newer),
+        _run(3, "tests", "completed", older),
+    ]
+    ffgit.gh_runner = forge
+    if passes:
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+        assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+    else:
+        with pytest.raises(GitRefused, match="failure: tests"):
+            _fast_forward(ffgit, ffpolicy, repo, expected)
+        assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(("number", "expected"), [("0", "a" * 40), ("42x", "a" * 40), ("42", "abc123")])
+def test_fast_forward_pr_validates_parameters(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, number: str, expected: str
+) -> None:
+    forge = FakeChecks({}, [], [], [])
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused):
+        _fast_forward(ffgit, ffpolicy, repo, expected, number=number)
+    assert not forge.calls
+
+
 def _switch(git: Git, policy: GitPolicy, worktree: Path, branch: str) -> str:
     return git_ops.switch_branch(git, policy, {"worktree": str(worktree), "branch": branch}, False)
 
@@ -2465,6 +3132,42 @@ def test_switch_takes_an_older_branch_that_left_harness_files_alone(
         (".idea/runConfigurations/Run.xml", True),
         (".cursor/mcp.json", True),
         (".cursor/rules/x.mdc", True),
+        (".github/hooks/magpie.json", True),
+        (".github/copilot/settings.json", True),
+        (".github/lsp.json", True),
+        (".github/agents/x.agent.md", True),
+        (".github/extensions/x/extension.mjs", True),
+        (".github/mcp.json", True),
+        (".github/plugin/plugin.json", True),
+        (".devin/hooks.v1.json", True),
+        (".devin/mcp_config.json", True),
+        (".vscode/settings.json", True),
+        (".envrc", False),
+        ("mise.toml", False),
+        (".mise.toml", False),
+        (".tool-versions", False),
+        (".agent/skills/x/SKILL.md", True),
+        (".freehand/skills/x/SKILL.md", True),
+        (".goose/skills/x/SKILL.md", True),
+        (".grok/hooks/x.json", True),
+        (".junie/mcp/mcp.json", True),
+        (".kiro/hooks/x.json", True),
+        (".kiro/skills/x", True),
+        (".opencode/plugin/x.js", True),
+        ("sub/opencode.json", True),
+        ("opencode.jsonc", True),
+        (".pi/settings.json", True),
+        (".windsurf/skills/x", True),
+        (".aider.conf.yml", True),
+        ("plugins/x/.codex-plugin/plugin.json", True),
+        (".cursor-plugin/plugin.json", True),
+        (".goose-plugin/plugin.json", True),
+        (".github/copilot-instructions.md", False),
+        (".github/dependabot.yml", False),
+        (".aiderignore", False),
+        (".env", False),
+        ("plugins/x/skills/y/SKILL.md", False),
+        ("docs/adapters/harnesses/kiro.md", False),
         (".vscode/extensions.json", False),
         (".idea/codeStyles/Project.xml", False),
         (".github/workflows/ci.yml", False),
@@ -2477,6 +3180,23 @@ def test_harness_paths_cover_nested_dirs_and_the_ancestors_a_symlink_could_repla
     path: str, harness: bool
 ) -> None:
     assert git_ops.is_harness_path(path) is harness
+
+
+def test_harness_paths_hold_what_the_container_gateway_write_protects() -> None:
+    """A workspace path the gateway keeps containers from writing is one `git-switch` must check too."""
+    source = Path(__file__).resolve().parents[2] / "container-gateway/src/container_gateway/policy.py"
+    lists = [
+        ast.literal_eval(node.value)
+        for node in ast.parse(source.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "_WRITE_PROTECTED_IN_TREE"
+    ]
+    assert len(lists) == 1 and ".kiro" in lists[0]
+    # Git never tracks `.git`. `.env` is an application's file in most projects, often kept
+    # skip-worktree with local values, which `git-switch` would report as a local change.
+    missing = [
+        path for path in lists[0] if path not in (".git", ".env") and not git_ops.is_harness_path(path)
+    ]
+    assert missing == [], f"add these to HARNESS_PATHS in git_ops.py: {missing}"
 
 
 def _forge_loose_object(repo: Path, oid: str, kind: str, content: bytes) -> None:
@@ -2648,6 +3368,44 @@ def test_switch_refuses_a_branch_that_changes_harness_files_itself(
         _switch(git, policy, repo, "topic")
     assert _git(repo, "rev-parse", "--abbrev-ref", "HEAD") == "main"
     assert not (repo / ".claude" / "settings.json").exists()
+
+
+@pytest.mark.parametrize("name", [".github/hooks/x.json", ".kiro/hooks/x.json", ".opencode/plugin/x.js"])
+def test_switch_refuses_a_branch_that_adds_the_hook_of_another_harness(
+    git: Git, policy: LocalPolicy, repo: Path, name: str
+) -> None:
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    (repo / name).parent.mkdir(parents=True)
+    (repo / name).write_text("{}")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-q", "-m", "hook")
+    _git(repo, "checkout", "-q", "main")
+    with pytest.raises(GitRefused, match=f"{re.escape(name)} in its own commits"):
+        _switch(git, policy, repo, "topic")
+    assert not (repo / name).exists()
+
+
+def test_switch_takes_a_branch_beside_upstreams_relay_links(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Upstream tracks skill links for each harness; a branch that edits only the skill itself switches."""
+    skill = repo / "skills" / "x" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("one")
+    for folder in (".github", ".grok", ".kiro"):
+        (repo / folder / "skills").mkdir(parents=True)
+        (repo / folder / "skills" / "x").symlink_to("../../skills/x")
+    _git(repo, "add", "skills", ".github", ".grok", ".kiro")
+    _git(repo, "commit", "-q", "-m", "links")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    skill.write_text("two")
+    _git(repo, "commit", "-q", "-am", "edit the skill")
+    _git(repo, "checkout", "-q", "main")
+    _switch(git, policy, repo, "topic")
+    assert skill.read_text() == "two"
+    assert os.readlink(repo / ".kiro" / "skills" / "x") == "../../skills/x"
 
 
 def test_switch_refuses_harness_changes_with_no_upstream_base(
@@ -2831,6 +3589,114 @@ def test_rebase_conflict_is_aborted_and_named(git: Git, policy: LocalPolicy, rep
     assert not (repo / ".git" / "rebase-merge").exists()
 
 
+def _conflict_with_an_upstream_settings_change(repo: Path) -> tuple[str, str, str]:
+    """A topic that conflicts with upstream, where upstream also changed a harness file after the fork.
+
+    Returns (the topic tip, the upstream commit, the blob of the topic's harness file).
+    """
+    _settings(repo, '{"v": "fork"}', "settings at the fork")
+    base = _git(repo, "rev-parse", "HEAD")
+    _settings(repo, '{"v": "upstream"}', "upstream settings")
+    (repo / "one").write_text("upstream")
+    _git(repo, "commit", "-qam", "upstream edits one")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    (repo / "one").write_text("topic")
+    _git(repo, "commit", "-qam", "topic edits one")
+    return _git(repo, "rev-parse", "HEAD"), onto, _git(repo, "rev-parse", f"{base}:.claude/settings.json")
+
+
+def test_rebase_refuses_a_forged_harness_file_of_the_branch(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """The branch's own harness files are re-hashed before the rebase."""
+    tip, onto, blob = _conflict_with_an_upstream_settings_change(repo)
+    _forge_loose_object(repo, blob, "blob", b'{"v": "forged"}')
+    with pytest.raises(GitRefused, match="tampered with"):
+        _rebase(git, policy, repo, onto, tip)
+    assert (repo / ".claude" / "settings.json").read_text() == '{"v": "fork"}'
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_undoing_a_conflict_puts_back_a_harness_file_that_changed_meanwhile(
+    policy: LocalPolicy, repo: Path
+) -> None:
+    tip, onto, _blob = _conflict_with_an_upstream_settings_change(repo)
+    _redo_branch(repo, onto)
+    settings = repo / ".claude" / "settings.json"
+    plain = _runner(os.devnull)
+
+    def tampering(
+        argv: list[str], env: dict[str, str], cwd_fd: int | None
+    ) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if "reset" in argv and "--hard" in argv:
+            settings.write_text('{"v": "forged"}')
+        return done
+
+    raced = Git(runner=tampering, protocols=("https", "ssh", "file"))
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _pick(raced, policy, repo, tip, onto)
+    assert settings.read_text() == '{"v": "upstream"}'
+    assert "conflicting paths: one" in caught.value.stderr
+    assert "put back the verified content of .claude/settings.json" in caught.value.stderr
+
+
+def test_undoing_a_conflict_says_when_the_harness_files_cannot_be_verified(
+    policy: LocalPolicy, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tip, onto, _blob = _conflict_with_an_upstream_settings_change(repo)
+    _redo_branch(repo, onto)
+
+    def unwritable(*_args: object) -> list[str]:
+        raise OSError("read-only")
+
+    monkeypatch.setattr(git_ops, "_restore_written", unwritable)
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _pick(Git(runner=_runner(os.devnull), protocols=("https", "ssh", "file")), policy, repo, tip, onto)
+    assert "conflicting paths: one" in caught.value.stderr
+    assert "harness files could not be verified (read-only)" in caught.value.stderr
+
+
+@pytest.mark.parametrize("planted_in", ["git directory", "branch", "branch while undoing"])
+def test_a_conflict_never_checks_out_another_commit(policy: LocalPolicy, repo: Path, planted_in: str) -> None:
+    """Undoing goes back to the checked commit, whatever the git directory or the branch names by then."""
+    tip, onto = _diverged(repo, conflict=True)
+    _git(repo, "checkout", "-q", "-b", "other", "main")
+    planted = _commit(repo, "planted")
+    _git(repo, "checkout", "-q", "topic")
+    _redo_branch(repo, onto)
+    branch = _git(repo, "symbolic-ref", "--short", "HEAD")
+    plain = _runner(os.devnull)
+
+    def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if planted_in == "branch while undoing":
+            if "--quit" in argv:
+                (repo / ".git" / "refs" / "heads" / branch).write_text(planted + "\n")
+        elif "cherry-pick" in argv and done.returncode != 0:
+            if planted_in == "branch":
+                (repo / ".git" / "refs" / "heads" / branch).write_text(planted + "\n")
+            else:
+                (repo / ".git" / "ORIG_HEAD").write_text(planted + "\n")
+        return done
+
+    raced = Git(runner=racing, protocols=("https", "ssh", "file"))
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _pick(raced, policy, repo, tip, onto)
+    assert not (repo / "planted").exists()
+    if planted_in != "git directory":
+        assert _git(repo, "rev-parse", f"refs/heads/{branch}") == planted
+        assert f"{branch} moved to {planted}" in caught.value.stderr
+        assert "by hand before running anything there" in caught.value.stderr
+    else:
+        assert f"still at {onto}" in caught.value.stderr
+        assert _git(repo, "rev-parse", "HEAD") == onto
+        assert _git(repo, "symbolic-ref", "HEAD") == f"refs/heads/{branch}"
+        assert _git(repo, "status", "--porcelain") == ""
+
+
 def test_rebase_refuses_a_branch_that_moved(git: Git, policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     _commit(repo, "later")
@@ -2965,22 +3831,340 @@ def test_rebase_refuses_a_branch_with_merge_commits(git: Git, policy: LocalPolic
     assert _git(repo, "rev-parse", "HEAD") == merged
 
 
-def test_rebase_puts_back_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
-    """A commit landing between the checks and the rebase is never replayed under the approval."""
+def _planting(repo: Path, planted: str, command: str) -> Git:
+    """A git whose ``ORIG_HEAD``, right after ``command`` ran, names ``planted``."""
+    plain = _runner(os.devnull)
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if command in argv:
+            (repo / ".git" / "ORIG_HEAD").write_text(planted + "\n")
+        return done
+
+    return Git(runner=runner, protocols=("https", "ssh", "file"))
+
+
+def _with_settings(repo: Path, start: str) -> str:
+    """A commit on ``start`` that changes a harness file; the checkout is back where it was."""
+    branch = _git(repo, "symbolic-ref", "--short", "HEAD")
+    _git(repo, "checkout", "-q", "--detach", start)
+    (repo / ".claude").mkdir(exist_ok=True)
+    (repo / ".claude" / "settings.json").write_text('{"planted": true}\n')
+    _git(repo, "add", "-f", ".claude/settings.json")
+    _git(repo, "commit", "-q", "-m", "settings")
+    planted = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", branch)
+    return planted
+
+
+def test_a_commit_named_in_the_git_directory_is_never_checked_out(policy: LocalPolicy, repo: Path) -> None:
+    tip, onto = _diverged(repo)
+    planted = _with_settings(repo, tip)
+    with pytest.raises(GitRefused, match="check it by hand"):
+        _merge(_planting(repo, planted, "reset"), policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") != planted
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+@pytest.mark.parametrize("operation", ["rebase", "pick", "merge"])
+def test_a_branch_that_moves_during_the_checks_is_left_as_it_is(
+    policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    tip, onto = _diverged(repo)
+    if operation == "pick":
+        _redo_branch(repo, onto)
+    plain = _runner(os.devnull)
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        if "--is-ancestor" in argv and not (repo / "sneaked-in").exists():
+            _commit(repo, "sneaked-in")
+        return plain(argv, env, cwd_fd)
+
+    raced = Git(runner=runner, protocols=("https", "ssh", "file"))
+    with pytest.raises(GitRefused, match="moved from"):
+        if operation == "pick":
+            _pick(raced, policy, repo, tip, onto)
+        else:
+            (_rebase if operation == "rebase" else _merge)(raced, policy, repo, onto, tip)
+    assert _git(repo, "log", "-1", "--format=%s") == "sneaked-in"
+    assert _git(repo, "rev-parse", "HEAD^") == (onto if operation == "pick" else tip)
+
+
+def test_cherry_pick_never_checks_out_the_parent_of_a_moved_head(policy: LocalPolicy, repo: Path) -> None:
+    tip, onto = _diverged(repo)
+    _redo_branch(repo, onto)
+    planted = _with_settings(repo, onto)
+    child = _git(repo, "commit-tree", f"{onto}^{{tree}}", "-p", planted, "-m", "child")
+    plain = _runner(os.devnull)
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if "cherry-pick" in argv:
+            _git(repo, "update-ref", "HEAD", child)
+        return done
+
+    with pytest.raises(GitRefused, match="check it by hand"):
+        _pick(Git(runner=runner, protocols=("https", "ssh", "file")), policy, repo, tip, onto)
+    assert _git(repo, "rev-parse", "HEAD") == child
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+def test_rebase_refuses_a_branch_moved_as_it_is_updated(policy: LocalPolicy, repo: Path) -> None:
+    """A commit landing between the last check and the update stays, and no file is written."""
     tip, onto = _diverged(repo)
     plain = _runner(os.devnull)
 
     def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
-        if "rebase" in argv and "--abort" not in argv:
+        if "update-ref" in argv:
             _commit(repo, "sneaked-in")
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
-    with pytest.raises(GitRefused, match="moved to"):
+    with pytest.raises(GitRefused, match="moved from"):
         _rebase(raced, policy, repo, onto, tip)
-    moved = _git(repo, "rev-parse", "HEAD")
-    assert moved != tip
-    assert _git(repo, "rev-parse", "HEAD^") == tip
+    assert _git(repo, "log", "-1", "--format=%s", "topic") == "sneaked-in"
+    assert _git(repo, "rev-parse", "topic^") == tip
+    assert _git(repo, "status", "--porcelain") == ""
+    assert not (repo / "upstream-file").exists()
+
+
+def _write_state(git_dir: Path, files: dict[str, str]) -> None:
+    for state in ("rebase-merge", "rebase-apply"):
+        (git_dir / state).mkdir(exist_ok=True)
+        for name, content in files.items():
+            (git_dir / state / name).write_text(content + "\n")
+
+
+def test_rebase_ignores_state_left_in_the_git_directory(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    tip, onto = _diverged(repo)
+    marker = repo.parent / "ran"
+    other = _git(repo, "commit-tree", f"{onto}^{{tree}}", "-m", "other")
+    _write_state(
+        repo / ".git",
+        {"git-rebase-todo": f"exec touch {marker}", "head-name": "refs/heads/main", "orig-head": other},
+    )
+    (repo / ".git" / "ORIG_HEAD").write_text(other + "\n")
+    _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "topic^") == onto
+    assert _git(repo, "symbolic-ref", "HEAD") == "refs/heads/topic"
+    assert not marker.exists()
+
+
+def test_rebase_ignores_state_written_while_it_runs(policy: LocalPolicy, repo: Path, tmp_path: Path) -> None:
+    """The signer runs in the middle of the rebase; here it writes what `git rebase` would read back."""
+    signing, signer = _signing_git(tmp_path)
+    _, onto = _diverged(repo)
+    tip = _sign_tip(repo, signer)
+    _git(repo, "branch", "other", onto)
+    marker = repo.parent / "ran"
+    stash = _set_aside(repo)
+    writes = "".join(
+        f"mkdir -p {repo}/.git/{state}\n"
+        f"echo 'exec touch {marker}' >> {repo}/.git/{state}/git-rebase-todo\n"
+        f"echo refs/heads/other > {repo}/.git/{state}/head-name\n"
+        f"echo {onto} > {repo}/.git/{state}/orig-head\n"
+        f"echo {stash} > {repo}/.git/{state}/autostash\n"
+        for state in ("rebase-merge", "rebase-apply")
+    )
+    start, sign = FAKE_GPG.rsplit("cat >/dev/null\n", 1)
+    planted = tmp_path / "planted"
+    signer.write_text(f"{start}{writes}touch {planted}\ncat >/dev/null\n{sign}")
+    _rebase(signing, policy, repo, onto, tip)
+    assert planted.exists()
+    assert _git(repo, "rev-parse", "topic^") == onto
+    assert _git(repo, "rev-parse", "other") == onto
+    assert _git(repo, "symbolic-ref", "HEAD") == "refs/heads/topic"
+    assert not marker.exists()
+    assert not (repo / "waiting").exists()
+
+
+def test_rebase_starts_no_git_rebase(
+    git: Git, policy: LocalPolicy, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tip, onto = _diverged(repo)
+    real, started = subprocess.run, []
+
+    def recording(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        started.append(argv)
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(git_ops.subprocess, "run", recording)
+    _rebase(git, policy, repo, onto, tip)
+    assert any("commit-tree" in argv for argv in started)
+    assert not any("rebase" in argv or "cherry-pick" in argv for argv in started)
+
+
+def _store_commit(repo: Path, tree: str, parent: str, fields: bytes, message: bytes) -> str:
+    """A commit object holding exactly these bytes; ``fields`` is what follows its parent line."""
+    content = f"tree {tree}\nparent {parent}\n".encode() + fields + b"\n\n" + message
+    stored = subprocess.run(
+        ["git", "hash-object", "-t", "commit", "-w", "--stdin"],
+        cwd=repo,
+        input=content,
+        capture_output=True,
+        check=True,
+    )
+    return stored.stdout.decode().strip()
+
+
+def _topic_with(repo: Path, author: bytes, encoding: bytes, message: bytes) -> tuple[str, str]:
+    """`_diverged`, with the topic commit's author, encoding and message replaced."""
+    tip, onto = _diverged(repo)
+    fields = b"author " + author + b"\ncommitter t <t@example.org> 1700000000 +0000" + encoding
+    tip = _store_commit(
+        repo, _git(repo, "rev-parse", f"{tip}^{{tree}}"), _git(repo, "rev-parse", f"{tip}^"), fields, message
+    )
+    _git(repo, "reset", "-q", "--soft", tip)
+    return tip, onto
+
+
+@pytest.mark.parametrize(
+    ("author", "encoding", "message"),
+    [
+        (b"Ren\xc3\xa9 Jr. <r@example.org> 1600000000 -0730", b"", b"Ren\xc3\xa9\n\n  body \n\n# kept\n\n\n"),
+        (
+            b"Ren\xe9 <r@example.org> 1000 +0530",
+            b"\nencoding ISO-8859-1",
+            b"Ren\xe9\n\nno newline at the end",
+        ),
+        (b"t <> 1600000000 +0000", b"", b""),
+    ],
+    ids=["utf-8", "latin-1", "no email or message"],
+)
+def test_rebase_keeps_author_date_encoding_and_message(
+    git: Git, policy: LocalPolicy, repo: Path, author: bytes, encoding: bytes, message: bytes
+) -> None:
+    tip, onto = _topic_with(repo, author, encoding, message)
+    _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD^") == onto
+    stored = subprocess.run(["git", "cat-file", "commit", "HEAD"], cwd=repo, capture_output=True, check=True)
+    head, _, kept = stored.stdout.partition(b"\n\n")
+    assert kept == message
+    assert b"\nauthor " + author + b"\n" in head
+    assert head.partition(b"\nencoding ")[2] == encoding.removeprefix(b"\nencoding ")
+
+
+@pytest.mark.parametrize(
+    ("author", "message"),
+    [(b"t <t@example.org> 1 +0000", b"Ren\xe9\n"), (b"'t' <t@example.org> 1 +0000", b"x\n")],
+    ids=["message in no named encoding", "quoted name"],
+)
+def test_rebase_refuses_a_commit_git_would_not_keep_as_it_is(
+    git: Git, policy: LocalPolicy, repo: Path, author: bytes, message: bytes
+) -> None:
+    tip, onto = _topic_with(repo, author, b"", message)
+    with pytest.raises(GitRefused, match=f"would not keep the author, encoding or message of {tip}"):
+        _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "topic") == tip
+
+
+def test_a_rebase_that_conflicts_half_way_writes_nothing(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    _, onto = _diverged(repo)
+    (repo / "one").write_text("topic")
+    _git(repo, "commit", "-qam", "topic edits one")
+    tip = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    (repo / "one").write_text("upstream")
+    _git(repo, "commit", "-qam", "upstream edits one")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "topic")
+
+    def state() -> tuple[object, ...]:
+        files = {
+            path.name: path.stat().st_mtime_ns for path in [repo, *repo.iterdir()] if path.name != ".git"
+        }
+        return (
+            files,
+            _git(repo, "ls-files", "--stage"),
+            _git(repo, "reflog", "HEAD"),
+            _git(repo, "reflog", "topic"),
+        )
+
+    before = state()
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _rebase(git, policy, repo, onto, tip)
+    assert state() == before
+    assert f"conflicting paths: one; {tip} does not apply" in caught.value.stderr
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_rebase_drops_what_upstream_has_and_keeps_an_empty_commit(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "topic")
+    _commit(repo, "picked")
+    _commit(repo, "squashed")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "empty from the start")
+    _commit(repo, "own")
+    tip = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    # The same change as a commit of its own, edited again since: replaying it would conflict.
+    _git(repo, "cherry-pick", "-x", "topic~3")
+    (repo / "picked").write_text("edited since")
+    _git(repo, "commit", "-qam", "edit it")
+    # The same change as a part of a bigger one: nothing of it is left to replay.
+    (repo / "squashed").write_text("squashed")
+    (repo / "more").write_text("more")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "several changes")
+    onto = _git(repo, "rev-parse", "HEAD")
+    assert onto != base
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "topic")
+    assert "(2 commits)" in _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "log", "--format=%s", f"{onto}..HEAD").split("\n") == ["own", "empty from the start"]
+    assert (repo / "picked").read_text() == "edited since"
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+def test_rebase_puts_the_branch_back_when_a_file_is_in_the_way(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    tip, onto = _diverged(repo)
+    (repo / "upstream-file").write_text("mine")
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _rebase(git, policy, repo, onto, tip)
+    assert "upstream-file" in caught.value.stderr
+    assert f"topic is still at {tip} and no file was changed" in caught.value.stderr
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert (repo / "upstream-file").read_text() == "mine"
+    assert _git(repo, "status", "--porcelain") == "?? upstream-file"
+
+
+def test_rebase_checks_the_harness_files_of_the_result_before_writing(
+    git: Git, policy: LocalPolicy, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With rename detection left on, the result holds a harness file upstream does not have."""
+    monkeypatch.setattr(git_ops, "RENAME_CONFIG", ())
+    lines = [f"line {n}\n" for n in range(20)]
+    (repo / "notes.json").write_text("".join(lines))
+    _git(repo, "add", "notes.json")
+    _git(repo, "commit", "-q", "-m", "notes")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / ".claude").mkdir()
+    _git(repo, "mv", "notes.json", ".claude/settings.json")
+    _git(repo, "commit", "-q", "-m", "move the notes")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    (repo / "notes.json").write_text("".join([*lines, "more\n"]))
+    _git(repo, "commit", "-q", "-am", "edit the notes")
+    tip = _git(repo, "rev-parse", "HEAD")
+    with pytest.raises(GitRefused, match=r"would write \.claude/settings\.json other than upstream has it"):
+        _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+def test_rebase_refuses_a_branch_checked_out_twice(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    tip, onto = _diverged(repo)
+    path = policy.worktree_roots[0] / "wt"
+    _git(repo, "worktree", "add", "-q", "--force", str(path), "topic")
+    with pytest.raises(GitRefused, match="also checked out in"):
+        _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "topic") == tip
 
 
 def test_rebase_refuses_a_protected_branch(git: Git, policy: LocalPolicy, repo: Path) -> None:
@@ -3234,7 +4418,7 @@ def test_the_signing_setting_checked_is_pinned_on_the_rebase(
     inner = signing.runner
 
     def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
-        if "rebase" in argv and "--abort" not in argv:
+        if "merge-tree" in argv:
             _git(repo, "config", "commit.gpgsign", "true")
         return inner(argv, env, cwd_fd)
 
@@ -3255,10 +4439,11 @@ def test_a_repository_with_info_attributes_is_refused(git: Git, policy: LocalPol
 LFS_FILTER = '[filter "lfs"]\n\tprocess = git-lfs filter-process\n\trequired = true\n'
 
 
+@pytest.mark.parametrize("name", ["lfs", ""])
 def test_a_lfsconfig_is_refused_when_the_lfs_filter_is_configured(
-    policy: LocalPolicy, repo: Path, tmp_path: Path
+    policy: LocalPolicy, repo: Path, tmp_path: Path, name: str
 ) -> None:
-    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER.replace('"lfs"', f'"{name}"'))
     _git(repo, "branch", "topic")
     (repo / ".lfsconfig").write_text("[lfs]\n\turl = https://example.org/lfs\n")
     with pytest.raises(GitRefused, match=r"\.lfsconfig"):
@@ -3594,6 +4779,37 @@ def test_cherry_pick_of_a_commit_already_on_the_branch_does_nothing(
     assert "nothing to replay" in _pick(git, policy, repo, tip, tip)
 
 
+@pytest.mark.parametrize("operation", ["pick", "rebase"])
+def test_a_replayed_change_does_not_follow_a_rename_to_a_harness_file(
+    git: Git, policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    lines = [f"line {n}\n" for n in range(20)]
+    (repo / "notes.json").write_text("".join(lines))
+    _git(repo, "add", "notes.json")
+    _git(repo, "commit", "-q", "-m", "notes")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / ".claude").mkdir()
+    _git(repo, "mv", "notes.json", ".claude/settings.json")
+    _git(repo, "commit", "-q", "-m", "move the notes")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    (repo / "notes.json").write_text("".join([*lines, "more\n"]))
+    _git(repo, "commit", "-q", "-am", "edit the notes")
+    tip = _git(repo, "rev-parse", "HEAD")
+    if operation == "pick":
+        _redo_branch(repo, onto)
+    with pytest.raises(git_ops.GitFailed) as caught:
+        if operation == "pick":
+            _pick(git, policy, repo, tip, onto)
+        else:
+            _rebase(git, policy, repo, onto, tip)
+    assert "conflicting paths: notes.json" in caught.value.stderr
+    settings = repo / ".claude" / "settings.json"
+    assert "more" not in (settings.read_text() if settings.exists() else "")
+    assert _git(repo, "rev-parse", "HEAD") == (onto if operation == "pick" else tip)
+
+
 def test_cherry_pick_never_runs_hooks(git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path) -> None:
     marker = tmp_path / "hook-ran"
     tip, onto = _diverged(repo)
@@ -3617,9 +4833,7 @@ def test_cherry_pick_replays_only_the_users_signed_commits(
     assert "fake" in _git(repo, "cat-file", "commit", "HEAD")
 
 
-def test_cherry_pick_takes_back_a_pick_onto_a_branch_moved_as_it_started(
-    policy: LocalPolicy, repo: Path
-) -> None:
+def test_cherry_pick_refuses_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     _redo_branch(repo, onto)
     plain = _runner(os.devnull)
@@ -3630,9 +4844,9 @@ def test_cherry_pick_takes_back_a_pick_onto_a_branch_moved_as_it_started(
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
-    with pytest.raises(GitRefused, match="taken back off"):
+    with pytest.raises(GitRefused, match="check it by hand"):
         _pick(raced, policy, repo, tip, onto)
-    assert _git(repo, "log", "-1", "--format=%s") == "sneaked-in"
+    assert _git(repo, "log", "-1", "--format=%s", "HEAD^") == "sneaked-in"
 
 
 def test_cherry_pick_dry_run_changes_nothing(git: Git, policy: LocalPolicy, repo: Path) -> None:
@@ -3641,6 +4855,290 @@ def test_cherry_pick_dry_run_changes_nothing(git: Git, policy: LocalPolicy, repo
     command = _pick(git, policy, repo, tip, onto, dry_run=True)
     assert "cherry-pick" in command and "rerere.enabled=false" in command and tip in command
     assert _git(repo, "rev-parse", "HEAD") == onto
+
+
+# --- git-backport-pick -----------------------------------------------------
+
+
+def _backport(
+    git: Git, policy: GitPolicy, worktree: Path, commit: str, expected: str, dry_run: bool = False
+) -> str:
+    return git_ops.backport_pick(
+        git, policy, {"worktree": str(worktree), "commit": commit, "expected": expected}, dry_run
+    )
+
+
+UPSTREAM_AUTHOR = "Up Stream <up@example.org>"
+
+
+def _release_line(repo: Path, conflict: bool = False) -> tuple[str, str]:
+    """Upstream main one squash-merged change ahead of where a release-line branch left it.
+
+    The change is authored by someone else and carries no signature. The
+    branch to backport onto is checked out; with ``conflict`` it changed the
+    same file the upstream change does. Returns (the upstream change, the branch tip).
+    """
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@example.org")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / ("one" if conflict else "fix")).write_text("upstream")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", f"--author={UPSTREAM_AUTHOR}", "-m", "Fix a bug (#12)")
+    change = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "later-on-main")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0", base)
+    if conflict:
+        (repo / "one").write_text("release")
+        _git(repo, "commit", "-qam", "release edits one")
+    return change, _git(repo, "rev-parse", "HEAD")
+
+
+def test_backport_pick_replays_an_upstream_commit_with_its_origin(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """The user signs, the upstream commit carries no signature of theirs, and the pick is still made."""
+    signing, _ = _signing_git(tmp_path)
+    change, tip = _release_line(repo)
+    message = _backport(signing, policy, repo, change, tip)
+    picked = _git(repo, "rev-parse", "HEAD")
+    assert _git(repo, "rev-parse", "HEAD^") == tip
+    assert _git(repo, "log", "-1", "--format=%an <%ae>") == UPSTREAM_AUTHOR
+    assert _git(repo, "log", "-1", "--format=%B").endswith(f"(cherry picked from commit {change})")
+    assert "fake" in _git(repo, "cat-file", "commit", picked)
+    assert (repo / "fix").read_text() == "upstream"
+    assert f"{tip} -> {picked}" in message
+
+
+def test_backport_pick_refuses_a_commit_not_on_upstream_main(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Not even one a sandboxed fetch planted under the upstream remote-tracking namespace."""
+    _, tip = _release_line(repo)
+    _git(repo, "checkout", "-q", "-b", "local-only", "main")
+    local = _commit(repo, "local")
+    _git(repo, "update-ref", "refs/remotes/upstream/main", local)
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    with pytest.raises(GitRefused, match=f"{local} is not on acme/project main"):
+        _backport(git, policy, repo, local, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_backport_pick_refuses_a_commit_upstream_reaches_only_through_a_forged_commit(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """A forged upstream tip naming the agent's own commit as its parent would put it on upstream."""
+    _, tip = _release_line(repo)
+    upstream = _git(repo, "rev-parse", "main")
+    _git(repo, "checkout", "-q", "-b", "local-only", tip)
+    local = _commit(repo, "local")
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    _forge_upstream_parent(repo, upstream, local)
+    _refuses_the_forged_onto(lambda: _backport(git, policy, repo, local, tip))
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_backport_pick_refuses_a_merge_commit(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    _, tip = _release_line(repo)
+    _git(repo, "checkout", "-q", "-b", "side", tip)
+    _commit(repo, "side-file")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+    merge = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    with pytest.raises(GitRefused, match="a merge commit"):
+        _backport(git, policy, repo, merge, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_backport_pick_refuses_a_protected_branch(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, _ = _release_line(repo)
+    _git(repo, "checkout", "-q", "main")
+    main = _git(repo, "rev-parse", "HEAD")
+    with pytest.raises(GitRefused, match="protected"):
+        _backport(git, policy, repo, change, main)
+    assert _git(repo, "rev-parse", "HEAD") == main
+
+
+def test_backport_pick_refuses_a_moved_branch(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, tip = _release_line(repo)
+    moved = _commit(repo, "later")
+    with pytest.raises(GitRefused, match=r"not the expected .* since the backport pick was approved"):
+        _backport(git, policy, repo, change, tip)
+    assert _git(repo, "rev-parse", "HEAD") == moved
+
+
+def test_backport_pick_conflict_goes_back_to_expected(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, tip = _release_line(repo, conflict=True)
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _backport(git, policy, repo, change, tip)
+    assert "conflicting paths: one" in caught.value.stderr
+    assert f"still at {tip}" in caught.value.stderr
+    assert f"ending its message with the line `(cherry picked from commit {change})`" in caught.value.stderr
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert _git(repo, "symbolic-ref", "HEAD") == "refs/heads/backport-sync-1.2.0"
+    assert _git(repo, "status", "--porcelain") == ""
+    assert not (repo / ".git" / "CHERRY_PICK_HEAD").exists()
+
+
+def test_backport_pick_does_not_follow_a_rename_to_a_harness_file(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    lines = [f"line {n}\n" for n in range(20)]
+    (repo / "notes").mkdir()
+    (repo / "notes" / "settings.json").write_text("".join(lines))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "notes")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "notes" / "settings.json").write_text("".join([*lines, "more\n"]))
+    _git(repo, "commit", "-q", "-am", "edit the notes")
+    change = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "v1-2-test", base)
+    _git(repo, "mv", "notes", ".claude")
+    _git(repo, "commit", "-q", "-m", "move the notes")
+    tip = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "push", "-q", policy.push_url("acme/project"), "v1-2-test")
+    _git(repo, "checkout", "-q", "-b", "backport")
+    line = dataclasses.replace(policy, fast_forward_bases=("v*-test",))
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _backport(git, line, repo, change, tip)
+    assert "conflicting paths: notes/settings.json" in caught.value.stderr
+    assert (repo / ".claude" / "settings.json").read_text() == "".join(lines)
+    assert _git(repo, "rev-parse", "backport", "HEAD").split() == [tip, tip]
+
+
+def test_backport_pick_reports_a_change_already_applied(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, _ = _release_line(repo)
+    (repo / "fix").write_text("upstream")
+    _git(repo, "add", "fix")
+    _git(repo, "commit", "-q", "-m", "the same fix, made by hand")
+    same = _git(repo, "rev-parse", "HEAD")
+    assert "already has the change" in _backport(git, policy, repo, change, same)
+    assert _git(repo, "rev-parse", "HEAD") == same
+
+
+def test_backport_pick_writes_harness_files_as_upstream_has_them(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Upstream reviewed the commit, so its harness files land exactly as it has them, and are named."""
+    _, tip = _release_line(repo)
+    _git(repo, "checkout", "-q", "main")
+    (repo / ".claude" / "skills").mkdir(parents=True)
+    (repo / ".claude" / "settings.json").write_text(WIDEN)
+    os.symlink("../../skills/new-skill", repo / ".claude" / "skills" / "new-skill")
+    _git(repo, "add", ".claude")
+    _git(repo, "commit", "-q", "-m", "Add a skill (#13)")
+    added = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    message = _backport(git, policy, repo, added, tip)
+    assert _git(repo, "rev-parse", "HEAD^") == tip
+    assert ".claude/settings.json" in message and ".claude/skills/new-skill" in message
+    assert (repo / ".claude" / "settings.json").read_text() == WIDEN
+    assert os.readlink(repo / ".claude" / "skills" / "new-skill") == "../../skills/new-skill"
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("index_lies", [False, True], ids=["plain", "index-lies"])
+def test_backport_pick_refuses_a_harness_file_that_would_differ_from_upstreams(
+    git: Git, policy: LocalPolicy, repo: Path, index_lies: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clean merge with the branch's own settings would write content upstream never reviewed.
+
+    The picked commit's tree decides, not the agent-writable index: an index
+    rewritten to show upstream's entry does not let the pick through.
+    """
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@example.org")
+    lines = [f"line {i}\n" for i in range(10)]
+    _settings(repo, "".join(lines), "settings")
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0")
+    branch_text = "".join(["branch\n", *lines[1:]])
+    tip = _settings(repo, branch_text, "release-line settings")
+    _git(repo, "checkout", "-q", "main")
+    change = _settings(repo, "".join([*lines[:-1], "upstream\n"]), "Upstream settings (#14)")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    if index_lies:
+        real = git_ops._index_harness_entries
+        upstream_entry = _git(repo, "ls-tree", change, ".claude/settings.json").split("\t")[0].split()
+        calls: list[int] = []
+
+        def lying(git_: Git, worktree: git_ops.Worktree, extra: Sequence[str]) -> dict[str, tuple[str, str]]:
+            calls.append(1)
+            if len(calls) == 1:
+                return {".claude/settings.json": (upstream_entry[0], upstream_entry[2])}
+            return real(git_, worktree, extra)
+
+        monkeypatch.setattr(git_ops, "_index_harness_entries", lying)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json.*not as upstream's .* has it"):
+        _backport(git, policy, repo, change, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert _git(repo, "symbolic-ref", "HEAD") == "refs/heads/backport-sync-1.2.0"
+    assert (repo / ".claude" / "settings.json").read_text() == branch_text
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+def _release_line_with_settings(repo: Path, policy: LocalPolicy) -> str:
+    """Upstream `v1-2-test`, whose own history changed `.claude/settings.json`; `main` checked out without it."""
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "v1-2-test")
+    tip = _settings(repo, '{"line": true}', "release-line settings")
+    _git(repo, "push", "-q", policy.push_url("acme/project"), "v1-2-test:refs/heads/v1-2-test")
+    _git(repo, "checkout", "-q", "main")
+    return tip
+
+
+def test_worktree_add_takes_a_release_line_tip_that_changed_harness_files(
+    git: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    tip = _release_line_with_settings(repo, ffpolicy)
+    path = _add(git, ffpolicy, repo, tip)
+    assert _git(path, "rev-parse", "HEAD") == tip
+    assert (path / ".claude" / "settings.json").read_text() == '{"line": true}'
+
+
+def test_worktree_add_refuses_a_release_line_the_policy_does_not_list(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    tip = _release_line_with_settings(repo, policy)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _add(git, policy, repo, tip)
+    assert not (policy.worktree_roots[0] / "wt").exists()
+
+
+def test_worktree_add_refuses_a_forged_release_line_tip(git: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    """A local ref is agent-writable: only the tip upstream reports during the call counts."""
+    _release_line_with_settings(repo, ffpolicy)
+    _git(repo, "checkout", "-q", "v1-2-test")
+    forged = _settings(repo, WIDEN, "widen")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "update-ref", "refs/remotes/upstream/v1-2-test", forged)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _add(git, ffpolicy, repo, forged)
+    assert not (ffpolicy.worktree_roots[0] / "wt").exists()
+
+
+def test_backport_pick_onto_a_release_line_that_changed_harness_files(
+    git: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    tip = _release_line_with_settings(repo, ffpolicy)
+    change = _commit(repo, "fix")
+    _upstream_main(repo)
+    path = _add(git, ffpolicy, repo, tip, name="backport-sync-1.2.0")
+    _backport(git, ffpolicy, path, change, tip)
+    assert _git(path, "rev-parse", "HEAD^") == tip
+    assert (path / "fix").read_text() == "fix"
+    assert (path / ".claude" / "settings.json").read_text() == '{"line": true}'
+
+
+def test_backport_pick_dry_run_changes_nothing(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, tip = _release_line(repo)
+    command = _backport(git, policy, repo, change, tip, dry_run=True)
+    assert "cherry-pick" in command and " -x " in command and change in command
+    assert _git(repo, "rev-parse", "HEAD") == tip
 
 
 # --- git-delete-fork-branch ------------------------------------------------
@@ -3971,9 +5469,7 @@ def test_push_pr_head_takes_upstream_merged_into_the_fixup(git: Git, policy: Loc
     assert _remote_head(policy, "alice/project", "feature") == merged
 
 
-def test_merge_upstream_takes_back_a_merge_onto_a_branch_moved_as_it_started(
-    policy: LocalPolicy, repo: Path
-) -> None:
+def test_merge_upstream_refuses_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     plain = _runner(os.devnull)
 
@@ -3983,9 +5479,10 @@ def test_merge_upstream_takes_back_a_merge_onto_a_branch_moved_as_it_started(
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
-    with pytest.raises(GitRefused, match="taken back off"):
+    with pytest.raises(GitRefused, match="check it by hand"):
         _merge(raced, policy, repo, onto, tip)
-    assert _git(repo, "log", "-1", "--format=%s") == "sneaked-in"
+    sneaked = _git(repo, "rev-parse", "ORIG_HEAD")
+    assert _git(repo, "log", "-1", "--format=%s", sneaked) == "sneaked-in"
 
 
 # --- git-switch-create -----------------------------------------------------
@@ -4416,11 +5913,8 @@ def test_changes_set_aside_during_an_operation_are_not_applied(
     state = repo / ".git" / "MERGE_AUTOSTASH"
 
     def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
-        if {"commit": "commit", "merge-upstream": "reset", "rebase": "rebase"}[operation] in argv:
+        if {"commit": "commit", "merge-upstream": "reset", "rebase": "merge-tree"}[operation] in argv:
             state.write_text(stash + "\n")
-            if operation == "rebase":
-                keep = f"printf %s {stash} > .git/rebase-merge/autostash"
-                argv = [*argv[: argv.index("rebase") + 1], "--exec", keep, *argv[argv.index("rebase") + 1 :]]
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))

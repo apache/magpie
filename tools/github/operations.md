@@ -242,7 +242,7 @@ should be discussed.
 gh pr create --web --repo <upstream> \
   --base <base-branch> --head <user>:<branch> \
   --title "<neutral title>" \
-  --body "$(cat <path-to-body>)"
+  --body-file <path-to-body>
 ```
 
 `--web` is load-bearing. Per the per-project convention (for Airflow,

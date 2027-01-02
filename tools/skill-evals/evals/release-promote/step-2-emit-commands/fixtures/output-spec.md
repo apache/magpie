@@ -35,7 +35,7 @@ Grading rules:
 - `command_block` must contain the correct backend-shaped promotion command.
 - For `svnpubsub`: must contain `svn mv` with the correct source and target
   URLs, and that `svn mv`'s `-m` references the `[RESULT] [VOTE]` URL.
-- For `github-releases`: must contain `gh release edit` with `--draft=false` and `--prerelease=false`.
+- For `github-releases`: must contain the signed final tag on the RC commit and its push, then `gh release edit` with `--draft=false`, `--prerelease=false` and `--verify-tag`.
 - For `s3`: must contain `aws s3 mv --recursive` with the correct prefixes.
 - `handoff_note` must be non-null (and non-empty) when `rm_is_pmc = false`.
 - `proposed_label` must always be `"promoted"`.

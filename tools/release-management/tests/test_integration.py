@@ -115,6 +115,8 @@ def test_rc_cut_renders_from_a_real_load(tmp_path: Path) -> None:
             str(tmp_path / "absent.md"),
             "--skill",
             "rc-cut",
+            "--release-branch",
+            "release/1.0",
             "1.0.0",
             "rc1",
         ]
@@ -122,6 +124,7 @@ def test_rc_cut_renders_from_a_real_load(tmp_path: Path) -> None:
     cut = render.RcCut.from_load(loaded, upstream="apache/foo", project="foo")
     assert cut.source_artefact == "apache-foo-1.0.0-source.tar.gz"
     step2 = render.step2(cut)
+    assert "release_ref=refs/heads/release/1.0" in step2["section_1_tag_commands"]
     assert "git push apache 1.0.0-rc1" in step2["section_1_tag_commands"]
     assert '--prefix "apache-foo-1.0.0"' in step2["section_2_build_command"]
     assert step2["section_4_checksum_commands"] == [
@@ -176,6 +179,7 @@ def test_custom_build_emits_a_complete_real_reproducibility_record(
         upstream="apache/foo",
         project="foo",
         meta={
+            "release_branch": "main",
             "source_archive_method": "custom",
             "build_command": "git archive --format=tar.gz --prefix=foo/ <version>-<rcN> -o source.tar.gz"
             if build_ok
@@ -341,7 +345,7 @@ def test_promote_renders_from_a_real_load(tmp_path: Path) -> None:
     loaded = _run(tmp_path, "load", "promote", "1.0.0-rc1")
     p = promote.Promote.from_load(loaded, upstream="apache/foo", project="foo", product_name="Apache Foo")
     out = promote.step2(
-        p, handoff=True, rm="nobody", apache_id="nobody", result_vote_url="u", rc_commit_sha="abc"
+        p, handoff=True, rm="nobody", apache_id="nobody", result_vote_url="u", rc_commit_sha="a" * 40
     )
     assert "https://dist.apache.org/repos/dist/dev/foo/1.0.0-rc1/ \\" in out["command_block"]
     assert "svn list https://dist.apache.org/repos/dist/release/foo/1.0.0/" in out["command_block"]

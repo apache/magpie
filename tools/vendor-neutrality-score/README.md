@@ -53,6 +53,15 @@ score:
    (`**Vendor:** TypeSafe + self-hosted OpenAI-compatible`),
    and each one counts as a backend vendor;
    `agnostic` cannot be mixed with named vendors.
+   A contract interface backed by a JSON adapter registry (such as
+   `tools/hook-manager/registry.json`) declares `**Registry:** <file>`,
+   and each key under its `adapters` object counts as a backend vendor.
+   Every adapter entry must be an object, adapter names must be unique
+   case-insensitively (after trimming whitespace), and a name containing a
+   control character or `|` is rejected (it would break the generated
+   score table); otherwise the registry is rejected instead of counting a
+   malformed or duplicated vendor. A lone name with surrounding whitespace
+   is accepted and trimmed.
    An optional `**Coverage:**` of `partial` or `partial-read-only`
    ([coverage qualifiers](../../docs/labels-and-capabilities.md#coverage-qualifiers))
    marks a foundation that implements only part of its contracts:

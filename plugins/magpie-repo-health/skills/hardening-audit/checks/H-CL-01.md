@@ -20,6 +20,8 @@ The trust must exist before the workflow that relies on it is merged, and the ol
 
 - **External** Compare each discovered or configured identity's trust with its static credential inventory, using key metadata only.
   Confirm there are no other login paths.
+  When the audit finds no CI identity, or does not find one that `identities` or `iam_users` in `repo-health-config.md` names, the measure is UNKNOWN: CI may sign in with a long-lived credential instead.
+  The same holds for every measure about the CI identities.
 
 **Pitfall** Discovery by issuer alone misses identities that still use only a static key.
 

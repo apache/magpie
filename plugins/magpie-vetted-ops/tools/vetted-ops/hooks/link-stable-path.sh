@@ -7,7 +7,8 @@
 # Points the fixed path ~/.claude/magpie/vetted-ops at the dispatcher inside the
 # installed plugin version, and ~/.claude/magpie/skill-lock at the write lock the
 # batch skills take before posting (it ships here because this plugin is on every
-# install, and the plugin cache is read-only, so skills run it with `uvx --from`). The permission `allow` rule and the sandbox exclusion
+# install; skills run the sandbox-readable copy made below, and the link stays for
+# skills of an older version). The permission `allow` rule and the sandbox exclusion
 # for `vetted-op-read` name that fixed path, so neither needs a wildcard where the
 # plugin version sits. A `*` there also matches spaces: a command with extra `uv`
 # options spliced in at that position would be approved without a prompt, and
@@ -53,12 +54,14 @@ link_one() {
 link_one vetted-ops
 link_one skill-lock
 
-# A copy for `vetted-op-checks`, the one vetted-ops command that runs *inside*
-# the sandbox. The plugin cache behind ~/.claude/magpie is read-denied there, so
-# that command cannot start from it; ~/.cache is readable. The copy is
-# sandbox-writable, which grants nothing: the command it serves runs sandboxed,
-# and its record is already documented as keeping an agent honest, not as
-# proof. Every command that runs *outside* the sandbox keeps using
+# A copy for the commands that run *inside* the sandbox: `vetted-op-checks`, and
+# the write lock, which sits in the copy as skill-lock/. The plugin cache behind
+# ~/.claude/magpie is read-denied there, so they cannot start from it; ~/.cache is
+# readable. The copy is sandbox-writable, which grants nothing: the commands it
+# serves run sandboxed, and the checks' record is already documented as keeping an
+# agent honest, not as proof. An edited lock can only defeat the coordination it
+# provides, which the re-read of each item just before its write already backs up.
+# Every command that runs *outside* the sandbox keeps using
 # ~/.claude/magpie, which the agent cannot edit. One copy per plugin version.
 #
 # This hook itself runs outside the sandbox, in a tree the sandbox can write,
@@ -74,19 +77,6 @@ base="$HOME/.cache/apache-magpie/vetted-ops"
 target="$base/$version"
 current="$base/current"
 
-# real_dir <path>: create it if missing; fail unless it is a real directory the user owns.
-real_dir() {
-  local dir=$1 owner
-  [ -L "$dir" ] && return 1
-  # A concurrent session may win mkdir. Check the resulting directory either way.
-  [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null || true
-  [ ! -L "$dir" ] && [ -d "$dir" ] || return 1
-  # Not `stat`: GNU `stat -f` reports the file system, BSD `stat -c` does not exist.
-  # POSIX `find -user` takes a numeric uid on both, and never follows the link
-  # checked against above (no -L, no -H).
-  owner="$(find "$dir" -maxdepth 0 -user "$(id -u)" -print 2>/dev/null)"
-  [ -n "$owner" ]
-}
 # The copy is staged under ~/.local/state, which no sandbox write rule covers and
 # which sits on the same file system as ~/.cache, so publishing is one rename.
 stage_root="$HOME/.local/state/apache-magpie"
@@ -95,56 +85,8 @@ for dir in "$HOME/.cache" "$HOME/.cache/apache-magpie" "$base" \
   real_dir "$dir" || { echo "magpie-vetted-ops: $dir is not a plain directory you own; not copying" >&2; exit 0; }
 done
 
-# The launcher runs uv with UV_CACHE_DIR pointed here, so a sandboxed command
-# cannot influence the environment an outside-sandbox dispatcher starts. Keep
-# one directory per plugin version and point `current` at the newest. A real
-# directory at `current` is the operator's manual cache and is left alone.
-uv_cache="$HOME/.local/share/apache-magpie/vetted-ops/uv-cache"
-cache_ready=1
-for dir in "$HOME/.local/share" "$HOME/.local/share/apache-magpie" \
-  "$HOME/.local/share/apache-magpie/vetted-ops" "$uv_cache"; do
-  real_dir "$dir" || cache_ready=
-done
-if [ -n "$cache_ready" ]; then
-  cache_version="$uv_cache/$version"
-  if [ ! -e "$cache_version" ] && [ ! -L "$cache_version" ]; then
-    mkdir -m 700 "$cache_version" 2>/dev/null || true
-  fi
-  if [ -d "$cache_version" ] && [ ! -L "$cache_version" ]; then
-    current_cache="$uv_cache/current"
-    if [ ! -e "$current_cache" ] || [ -L "$current_cache" ]; then
-      cache_versions=
-      for cache_dir in "$uv_cache"/*; do
-        [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ] || continue
-        cache_name=${cache_dir##*/}
-        case "$cache_name" in
-          current | .*) continue ;;
-        esac
-        cache_versions="$cache_versions$cache_name"$'\n'
-      done
-      newest_cache=$(printf '%s' "$cache_versions" | newest_version 2>/dev/null || true)
-      if [ -n "$newest_cache" ]; then
-        # Swap the link in one step, so a launch never finds `current` missing
-        # (uv would create a real directory there). `ln -sfn` unlinks first, so it
-        # is only the fallback for when the launcher cannot start.
-        run_launcher -I -c '
-import os, sys
-target, link = sys.argv[1], sys.argv[2]
-tmp = f"{link}.tmp.{os.getpid()}"
-try:
-    os.symlink(target, tmp)
-    os.replace(tmp, link)
-except OSError:
-    try:
-        os.unlink(tmp)
-    except OSError:
-        pass
-' "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null \
-          || ln -sfn "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null || true
-      fi
-    fi
-  fi
-fi
+# The launcher runs uv with UV_CACHE_DIR pointed here.
+publish_uv_cache vetted-ops "$version"
 
 # Expected from the home directory, which the sandbox cannot replace, never from $base itself.
 base_real="$(cd "$HOME" && pwd -P)/.cache/apache-magpie/vetted-ops"
@@ -163,7 +105,9 @@ if [ ! -e "$target" ]; then
   # One installer per version: two sessions starting together must not both publish.
   lock=".lock.$version"
   tries=0
-  until mkdir "$lock" 2>/dev/null; do
+  # The pid file, created exclusively, decides who holds the lock: two
+  # concurrent `mkdir` calls can both succeed on Ubuntu 26.04.
+  until mkdir "$lock" 2>/dev/null && (set -C; echo $$ >"$lock/pid") 2>/dev/null; do
     owner="$(cat "$lock/pid" 2>/dev/null || true)"
     # A lock whose owner is gone, or one left without a pid for over a minute
     # (an installer killed between the two steps), is reclaimed.
@@ -177,13 +121,13 @@ if [ ! -e "$target" ]; then
     [ "$tries" -lt 20 ] || { echo "magpie-vetted-ops: $lock is held; not copying" >&2; exit 0; }
     sleep 0.2
   done
-  (set -C; echo $$ >"$lock/pid") 2>/dev/null || { rm -rf "$lock"; exit 0; }
   staging=""
   trap 'rm -rf "$lock" 2>/dev/null || true; [ -z "$staging" ] || rm -rf "$staging" 2>/dev/null || true' EXIT
   if [ ! -e "$target" ] && [ ! -L "$target" ]; then
     # Staged where the sandbox cannot write, so nothing can be planted in it mid-copy.
     staging="$(mktemp -d "$stage_root/vetted-ops.XXXXXX")"
     cp -R "$root/tools/vetted-ops/." "$staging/"
+    [ ! -d "$root/tools/skill-lock" ] || cp -R "$root/tools/skill-lock" "$staging/skill-lock"
     # The plugin cache may be read-only; uvx builds from the copy.
     chmod -R u+w "$staging"
     touch "$staging/.complete"

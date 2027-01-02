@@ -330,8 +330,8 @@ agent isolation* — which reports ✓/✗/⚠ for every piece.
 **full install walkthrough:** [`setup/secure-agent-setup.md`](setup/secure-agent-setup.md) ·
 **what the guard denies and why it is a hook rather than a rule:**
 [`tools/agent-guard/README.md`](../tools/agent-guard/README.md) ·
-**harness coverage:** [adapters matrix](adapters/README.md) — Codex and Cursor
-have no action guard today.
+**harness coverage:** [adapters matrix](adapters/README.md) — Cursor
+has no action guard today.
 
 ---
 
@@ -410,8 +410,8 @@ whoever installed first.
 Adopting commits a **floor**: an `.apache-magpie.lock` recording what the
 project recommends, and a default plugin set in the repo's
 `.claude/settings.json` derived from it. A contributor who clones the repo and
-trusts it then arrives with those families already enabled — no install step,
-no instructions to follow. It is a floor, never a ceiling: nobody is stopped
+trusts it gets the marketplace and the recommended plugins named for them, and
+[installs them once](setup/team-adoption.md#what-a-contributor-gets-on-clone). It is a floor, never a ceiling: nobody is stopped
 from installing more or running a newer Magpie, and a maintainer can reverse
 the whole thing in a PR.
 
@@ -420,7 +420,7 @@ recommend. It obliges nobody: a contributor who would rather not use Magpie at
 all is unaffected.
 
 The command is `/magpie-setup:setup adopt`, or ask for it — *adopt Magpie for this
-repository so everyone gets it on clone*. Nothing runs it for you: unlike
+repository so everyone gets the same recommendation*. Nothing runs it for you: unlike
 configuration, adoption is never automatic.
 
 → [**Team adoption**](setup/team-adoption.md) is the full walkthrough: what
@@ -448,9 +448,8 @@ contributor and CI job should sit on one committed version. A clone of the
 framework itself takes a third route and **self-adopts**.
 
 → [**Other installation methods**](quick-start/other-install-methods.md) covers
-all three, with the copy-pasteable bootstrap for each. They are complementary, not exclusive:
-pin the snapshot for the project and keep the marketplace plugin for yourself
-if you prefer.
+all three, with the copy-pasteable bootstrap for each.
+Use one of them on a machine: a snapshot replaces the marketplace install.
 
 ---
 

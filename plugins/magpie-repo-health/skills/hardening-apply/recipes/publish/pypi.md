@@ -15,7 +15,7 @@ Target: .github/workflows/start-{name}-publish.yml
 Template: pypi/start-publish.yml
 Measures: H-RL-09 H-RL-10
 
-Runs on the default branch only, checks that the tag is a release tag, signed by a key in the KEYS file and on the default branch, then starts the upload workflow on the tag with its own run id.
+Runs on the default branch only, checks that the tag is a release tag, signed under that name by a key in the KEYS file and on the default branch, then starts the upload workflow on the tag with its own run id.
 A release manager runs it from the Actions tab, first with `dry_run` on.
 
 ## publish: Upload workflow on the tag

@@ -119,15 +119,21 @@ _agent_iso_asf_hosts() {
 }
 
 # The resolved path of an existing directory `$1`, or `$1` itself when it does
-# not exist; zsh resolves with :A, since it runs chpwd hooks even on
-# `builtin cd`.
+# not exist, either way with a run of leading slashes folded into one;
+# zsh resolves with :A, since it runs chpwd hooks even on `builtin cd`.
 _agent_iso_realdir() {
+  local dir
   if [[ -n "${ZSH_VERSION-}" ]]; then
     # shellcheck disable=SC2296
-    printf '%s' "${1:A}"
+    dir="${1:A}"
   else
-    (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s' "$1"
+    dir="$( (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s' "$1" )"
   fi
+  # bash keeps exactly two leading slashes, which a text comparison misses.
+  if [[ "$dir" == //* ]]; then
+    dir="/${dir#"${dir%%[!/]*}"}"
+  fi
+  printf '%s' "$dir"
 }
 
 # The resolved path of the file `$1`, every symlink followed. bash has no
@@ -252,14 +258,12 @@ _agent_iso_trusted_path() {
 # apart from home itself, its parents, and system install locations.
 _agent_iso_writable_dirs() {
   local dir here home up
-  if [[ -n "${ZSH_VERSION-}" ]]; then
-    here="${PWD:A}"
-  else
-    here="$(builtin pwd -P)"
-  fi
+  here="$(_agent_iso_realdir .)"
+  # A deleted directory resolves to `.`, which the loop below would never leave.
+  [[ "$here" == /* ]] || here="$(_agent_iso_realdir "$PWD")"
   home="$(_agent_iso_realdir "${HOME%/}")"
   up="$here"
-  while [[ -n "$up" && "$up" != "/" ]]; do
+  while [[ "$up" == /* && "$up" != "/" ]]; do
     case "$up" in
       "$home"|/usr|/usr/local|/opt|/opt/homebrew|/opt/local|/nix|/nix/store|/bin|/sbin|/Library|/System|/Applications) ;;
       *) [[ "$home" == "$up"/* ]] || printf '%s\n' "$up" ;;
@@ -292,18 +296,16 @@ _agent_iso_under_any() {
 _agent_iso_holds_home() {
   local up
   up="$(_agent_iso_realdir "${HOME%/}")"
-  while [[ -n "$up" ]]; do
+  while [[ "$up" == /* ]]; do
     [[ "$1" -ef "$up" ]] && return 0
     up="${up%/*}"
   done
   [[ "$1" -ef / ]]
 }
 
-# Whether `$1`, the toplevel git reports, is the checkout the launch
-# directory is in: the nearest directory with a `.git`, and not one that
-# holds home. git reports whatever `core.worktree` names, and a sandboxed
-# command can write that setting.
-_agent_iso_is_launch_checkout() {
+# The nearest directory with a `.git` at or above the launch directory, or
+# nothing when there is none.
+_agent_iso_launch_checkout() {
   local dir
   if [[ -n "${ZSH_VERSION-}" ]]; then
     dir="${PWD:A}"
@@ -313,6 +315,16 @@ _agent_iso_is_launch_checkout() {
   while [[ -n "$dir" && ! -e "$dir/.git" && ! -L "$dir/.git" ]]; do
     dir="${dir%/*}"
   done
+  printf '%s' "$dir"
+}
+
+# Whether `$1`, the toplevel git reports, is the checkout the launch
+# directory is in: the nearest directory with a `.git`, and not one that
+# holds home. git reports whatever `core.worktree` names, and a sandboxed
+# command can write that setting.
+_agent_iso_is_launch_checkout() {
+  local dir
+  dir="$(_agent_iso_launch_checkout)"
   [[ -n "$dir" && "$1" -ef "$dir" ]] || return 1
   ! _agent_iso_holds_home "$1"
 }
@@ -659,7 +671,12 @@ agent_iso_run() {
     local junie_project_root
     local junie_project_config
     python_bin="$(_agent_iso_trusted_bin python3 "$PWD" 2>/dev/null || true)"
-    junie_project_root="$(command -p git -C "$PWD" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$PWD")"
+    # Found by its `.git`, not asked of git, which reports whatever
+    # `core.worktree` names.
+    junie_project_root="$(_agent_iso_launch_checkout)"
+    if [[ -z "$junie_project_root" ]] || _agent_iso_holds_home "$junie_project_root"; then
+      junie_project_root="$PWD"
+    fi
     junie_project_config="${junie_project_root%/}/.junie"
     if [[ -z "${HOME:-}" || -z "$python_bin" || -L "${HOME%/}/.junie" || -L "$junie_policy" || ! -f "$junie_policy" || -L "$junie_project_config" ]] || ! "$python_bin" -I -S - "$junie_policy" "$junie_project_config" 2>/dev/null <<'PY'
 import json
@@ -709,13 +726,23 @@ required_reads = [
         ".config/gcloud",
         ".azure",
         ".gnupg/private-keys-v1.d",
+        ".gnupg/openpgp-revocs.d",
+        ".gnupg/secring.gpg",
         ".local/share/uv/credentials",
         ".ponymail-mcp",
+        ".subversion/auth",
         ".netrc",
         ".git-credentials",
         ".config/git/credentials",
         ".cache/huggingface/token",
         ".cache/huggingface/stored_tokens",
+        ".npmrc",
+        ".pypirc",
+        ".codex/auth.json",
+        ".claude/.credentials.json",
+        ".config/goose/secrets.yaml",
+        ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+        ".gemini/antigravity-cli/antigravity-oauth-token-unified-session",
         ".config/uv/uv.toml",
         ".junie",
     )

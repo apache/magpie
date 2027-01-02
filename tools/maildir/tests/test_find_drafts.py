@@ -73,12 +73,34 @@ def test_matches_by_thread_message_id(tmp_path):
     assert by_root[0]["draft_flag"] is True
 
 
+def test_matches_raw_utf8_thread_headers(tmp_path):
+    drafts = tmp_path / "Drafts"
+    box = mailbox.Maildir(str(drafts), create=True)
+    # Store wire bytes so the email parser sees the UTF-8 headers unchanged.
+    key = box.add("In-Reply-To: <回复@example.org>\r\nReferences: <报告@example.org>\r\n\r\nHi".encode())
+    box.close()
+
+    for wanted in ("报告@example.org", "<回复@example.org>"):
+        (match,) = find_drafts(drafts, message_ids=[wanted])
+        assert match["file"] == key
+        assert match["in_reply_to"] == "<回复@example.org>"
+    assert find_drafts(drafts, message_ids=["其他@example.org"]) == []
+
+
 def test_subject_ignores_reply_prefixes_and_case(tmp_path):
     drafts = tmp_path / "Drafts"
     _draft(drafts, subject="RE: Re: Path traversal in upload")
     assert len(find_drafts(drafts, subject="path traversal")) == 1
     assert len(find_drafts(drafts, subject="Fwd: path TRAVERSAL in upload")) == 1
     assert find_drafts(drafts, subject="unrelated") == []
+
+
+def test_cli_matches_mime_encoded_subject(tmp_path, capsys):
+    drafts = tmp_path / "Drafts"
+    _draft(drafts, subject="Re: Café access")
+
+    assert main(["--maildir", str(drafts), "--subject", "CAFÉ access"]) == 0
+    assert [d["subject"] for d in json.loads(capsys.readouterr().out)] == ["Re: Café access"]
 
 
 def test_matches_recipient_in_to_or_cc(tmp_path):

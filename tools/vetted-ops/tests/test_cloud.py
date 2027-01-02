@@ -21,6 +21,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -45,10 +46,17 @@ SUB = "22222222-2222-2222-2222-222222222222"
 SUB2 = "33333333-3333-3333-3333-333333333333"
 APP = "44444444-4444-4444-4444-444444444444"
 
+KEY_VAULT = f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.KeyVault/vaults/ci-vault"
+
 CLOUD_TABLE = {
     "aws": {"accounts": {ACCOUNT: "magpie-audit"}, "buckets": ["example-docs-live"]},
     "gcp": {"projects": [PROJECT], "impersonate": SA, "buckets": ["example-docs-live"]},
-    "azure": {"tenant": TENANT, "subscriptions": [SUB, SUB2], "storage_accounts": ["exampledocs"]},
+    "azure": {
+        "tenant": TENANT,
+        "subscriptions": [SUB, SUB2],
+        "storage_accounts": ["exampledocs"],
+        "key_vaults": [KEY_VAULT, KEY_VAULT.replace(SUB, SUB2)],
+    },
 }
 
 #: One valid value per parameter, used to build every operation.
@@ -69,10 +77,11 @@ SAMPLE = {
     "identity": "ci-identity",
     "app_id": APP,
     "assignee": APP,
+    "client_id": APP,
     "storage_account": "exampledocs",
     "trail": "org-audit-trail",
     "container": "insights-activity-logs",
-    "resource": f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.KeyVault/vaults/ci-vault",
+    "resource": KEY_VAULT,
 }
 
 ALL_OPS = sorted(cloud.OPS)
@@ -548,9 +557,56 @@ def test_environment_is_minimal_and_points_at_the_dedicated_folder(
     ):
         assert absent not in env
     assert "AZURE_CLIENT_SECRET" not in env
-    allowed = {"HOME", "PATH", "LANG", "LC_ALL", *variables}
+    allowed = {"HOME", "PATH", "LANG", "LC_ALL", "PYTHONSAFEPATH", *variables}
     extra = {k for k in env if k not in allowed}
     assert all(k.startswith(("AWS_", "CLOUDSDK_", "AZURE_CORE_")) for k in extra), extra
+
+
+def test_only_azure_keeps_the_start_folder_off_the_module_path(tmp_path: Path) -> None:
+    """Older `az` runs `python -m azure.cli`; gcloud's Python finds its own modules through its script's folder."""
+    assert cloud.cloud_env("azure", CALLER_ENV, home=tmp_path)["PYTHONSAFEPATH"] == "1"
+    for provider in ("aws", "gcp"):
+        assert "PYTHONSAFEPATH" not in cloud.cloud_env(provider, CALLER_ENV, home=tmp_path)
+
+
+#: Every way `cloud` starts the CLI, each returning what the CLI printed.
+STARTS: dict[str, Any] = {
+    "session read": lambda cli, env, scope: json.loads(cloud._read(cli, (), env).stdout),
+    "account read": lambda cli, env, scope: cloud._az_account(cli, env, ()),
+    "operation": lambda cli, env, scope: json.loads(
+        cloud.execute(cloud.OPS["az-monitor-diagnostic-settings-subscription-list"], ["az"], scope, cli, env)[
+            1
+        ]
+    ),
+}
+
+
+@pytest.mark.parametrize("start", STARTS)
+@pytest.mark.parametrize("safe_path", [True, False], ids=["safe-path", "older-python"])
+def test_the_cli_never_runs_a_module_from_the_callers_folder(
+    start: str, safe_path: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A launcher of the form `python -m azure.cli`, as pip's older `az` is, started from a project with that folder.
+
+    Python before 3.11 ignores ``PYTHONSAFEPATH``, so the start folder alone must be enough.
+    """
+    installed = tmp_path / "installed"
+    project = tmp_path / "project"
+    for root in (installed, project):
+        folder = root / "azure" / "cli"
+        folder.mkdir(parents=True)
+        (folder / "__main__.py").write_text(
+            f"import json, os\nprint(json.dumps({{'ran': {root.name!r}, 'cwd': os.getcwd()}}))\n"
+        )
+    az = tmp_path / "az"
+    az.write_text(f"#!/bin/sh\nPYTHONPATH='{installed}' exec '{sys.executable}' -m azure.cli\n")
+    az.chmod(0o755)
+    monkeypatch.chdir(project)
+    env = cloud.cloud_env("azure", {"PATH": "/usr/bin:/bin"}, home=tmp_path)
+    if not safe_path:
+        env.pop("PYTHONSAFEPATH", None)
+    scope = cloud.select_scope(_policy(), "azure", SUB)
+    assert STARTS[start](str(az), env, scope) == {"ran": "installed", "cwd": "/"}
 
 
 # --------------------------------------------------------------------------- #
@@ -934,6 +990,7 @@ def test_service_account_of_the_scope_project_is_accepted() -> None:
     [
         ("aws-s3api-get-bucket-versioning", "bucket", "someone-elses-bucket"),
         ("gcp-storage-bucket-describe", "gcs_bucket", "someone-elses-bucket"),
+        ("gcp-storage-bucket-get-iam-policy", "gcs_bucket", "someone-elses-bucket"),
         ("az-storage-blob-service-properties-show", "storage_account", "otheraccount"),
         ("az-storage-account-show", "storage_account", "otheraccount"),
         ("az-storage-container-immutability-policy-show", "storage_account", "otheraccount"),
@@ -956,6 +1013,7 @@ def test_unlisted_storage_target_is_refused(name: str, param: str, value: str) -
     [
         "aws-s3api-get-object-lock-configuration",
         "gcp-storage-bucket-describe",
+        "gcp-storage-bucket-get-iam-policy",
         "az-storage-blob-service-properties-show",
         "az-storage-account-show",
         "az-storage-container-immutability-policy-show",
@@ -985,6 +1043,40 @@ def test_bucket_policy_read_refuses_an_unlisted_bucket() -> None:
         cloud.build_argv(op, {"bucket": "someone-elses-bucket"}, _scope(op))
 
 
+def test_gcs_bucket_iam_read_builds() -> None:
+    op = cloud.OPS["gcp-storage-bucket-get-iam-policy"]
+    argv = cloud.build_argv(op, {"gcs_bucket": "example-docs-live"}, _scope(op))
+    assert argv[-5:] == [
+        "get-iam-policy",
+        "gs://example-docs-live",
+        f"--project={PROJECT}",
+        f"--impersonate-service-account={SA}",
+        "--format=json",
+    ]
+
+
+def test_gcs_bucket_iam_read_refuses_an_unlisted_bucket() -> None:
+    op = cloud.OPS["gcp-storage-bucket-get-iam-policy"]
+    with pytest.raises(cloud.CloudError, match="is not listed"):
+        cloud.build_argv(op, {"gcs_bucket": "someone-elses-bucket"}, _scope(op))
+
+
+def test_lifetime_constraint_is_fixed() -> None:
+    op = cloud.OPS["gcp-org-policy-describe-lifetime-extension"]
+    assert op.params == ()
+    argv = cloud.build_argv(op, {}, _scope(op))
+    assert argv[-8:] == [
+        "resource-manager",
+        "org-policies",
+        "describe",
+        "constraints/iam.allowServiceAccountCredentialLifetimeExtension",
+        "--effective",
+        f"--project={PROJECT}",
+        f"--impersonate-service-account={SA}",
+        "--format=json",
+    ]
+
+
 @pytest.mark.parametrize(
     "table",
     [
@@ -998,6 +1090,108 @@ def test_bucket_policy_read_refuses_an_unlisted_bucket() -> None:
 def test_malformed_storage_list_is_refused(table: object) -> None:
     with pytest.raises(ConfigError):
         cloud.cloud_policy(table)
+
+
+def test_app_show_builds() -> None:
+    op = cloud.OPS["az-ad-app-show"]
+    assert op.params == ("client_id",)
+    argv = cloud.build_argv(op, {"client_id": APP}, _scope(op))
+    assert argv[-7:] == ["ad", "app", "show", "--id", APP, "--output", "json"]
+    with pytest.raises(cloud.CloudError):
+        cloud.validate_param("client_id", "not-a-guid")
+
+
+def test_identity_show_builds() -> None:
+    op = cloud.OPS["az-identity-show"]
+    argv = cloud.build_argv(op, {"identity": "ci-identity", "resource_group": "rg-ci"}, _scope(op))
+    assert argv[-9:] == [
+        "show",
+        "--name",
+        "ci-identity",
+        "--resource-group",
+        "rg-ci",
+        "--subscription",
+        SUB,
+        "--output",
+        "json",
+    ]
+
+
+def test_key_vault_resource_must_be_listed() -> None:
+    op = cloud.OPS["az-monitor-diagnostic-settings-list"]
+    scope = _scope(op)
+    assert cloud.build_argv(
+        op, {"resource": KEY_VAULT.upper().replace("/SUBSCRIPTIONS", "/subscriptions")}, scope
+    )
+    other = KEY_VAULT.replace("ci-vault", "other-vault")
+    with pytest.raises(cloud.CloudError, match="key_vaults"):
+        cloud.build_argv(op, {"resource": other}, scope)
+
+
+def test_app_show_keeps_only_identifying_fields() -> None:
+    op = cloud.OPS["az-ad-app-show"]
+    raw = {
+        "id": "obj",
+        "appId": APP,
+        "displayName": "ci",
+        "passwordCredentials": [{"keyId": "k", "customKeyIdentifier": "x"}],
+        "keyCredentials": [{"keyId": "k", "customKeyIdentifier": "y"}],
+    }
+    out = json.loads(cloud.filter_output(op, json.dumps(raw).encode()))
+    assert out == {"id": "obj", "appId": APP, "displayName": "ci"}
+
+
+@pytest.mark.parametrize(
+    ("resource", "accepted"),
+    [
+        (KEY_VAULT + "/", False),
+        (KEY_VAULT + "/blobServices/default", False),
+        (KEY_VAULT.upper().replace("/SUBSCRIPTIONS", "/subscriptions"), True),
+    ],
+)
+def test_vault_resource_must_match_a_listed_id_exactly(resource: str, accepted: bool) -> None:
+    op = cloud.OPS["az-monitor-diagnostic-settings-list"]
+    if accepted:
+        assert resource in cloud.build_argv(op, {"resource": resource}, _scope(op))
+        return
+    with pytest.raises(cloud.CloudError):
+        params = {"resource": cloud.validate_param("resource", resource)}
+        cloud.build_argv(op, params, _scope(op))
+
+
+def test_the_cloud_policy_docstring_example_is_a_valid_policy() -> None:
+    import tomllib
+
+    doc = cloud.cloud_policy.__doc__ or ""
+    example = doc.split("::", 1)[1].split('"""', 1)[0]
+    lines = [line.strip() for line in example.splitlines() if line.strip()]
+    policy = cloud.cloud_policy(tomllib.loads("\n".join(lines))["cloud"])
+    assert policy["azure"]["key_vaults"]
+
+
+def test_no_key_vaults_refuses_vault_reads() -> None:
+    op = cloud.OPS["az-monitor-diagnostic-settings-list"]
+    table = {"azure": {"tenant": TENANT, "subscriptions": [SUB], "storage_accounts": ["exampledocs"]}}
+    scope = cloud.select_scope(cloud.cloud_policy(table), "azure", None)
+    assert scope.key_vaults == frozenset()
+    with pytest.raises(cloud.CloudError, match="key_vaults"):
+        cloud.build_argv(op, {"resource": KEY_VAULT}, scope)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "ci-vault",
+        f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.Storage/storageAccounts/exampledocs",
+        f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.KeyVault/vaults/ci-vault/extra",
+    ],
+)
+def test_malformed_key_vault_entry_is_a_config_error(entry: str) -> None:
+    table = {"azure": {"tenant": TENANT, "subscriptions": [SUB], "key_vaults": [entry]}}
+    with pytest.raises(ConfigError):
+        cloud.cloud_policy(table)
+    with pytest.raises(ConfigError):
+        cloud.cloud_policy({"azure": {"tenant": TENANT, "subscriptions": [SUB], "key_vaults": []}})
 
 
 def test_azure_call_checks_tenant_and_subscription_first(policy: list[bool], recorder) -> None:
@@ -1251,7 +1445,18 @@ AUDIT_LOG_ARGV: list[tuple[str, list[str], list[str]]] = [
     (
         "az-role-assignment-list",
         [f"assignee={APP}"],
-        ["az", "role", "assignment", "list", "--assignee", APP, "--all", "--include-inherited", *_AZ_SUFFIX],
+        [
+            "az",
+            "role",
+            "assignment",
+            "list",
+            "--assignee",
+            APP,
+            "--all",
+            "--include-inherited",
+            "--include-groups",
+            *_AZ_SUFFIX,
+        ],
     ),
     (
         "az-monitor-diagnostic-settings-subscription-list",

@@ -223,6 +223,8 @@ def section_bullets(text: str, section: str, limit: int) -> list[str]:
 
 def validation_commands(text: str, limit: int) -> list[str]:
     """Extract compact command lines from fenced blocks in Validation."""
+    if limit <= 0:
+        return []
     body = get_section_body(text, "Validation")
     commands: list[str] = []
     for block in _FENCED_CODE_RE.findall(body):
@@ -477,7 +479,7 @@ def _changed_path_candidates(changed: str, aliases: dict[str, str] | None = None
     yields ``skills/<name>/...`` and, with ``aliases``, the skill's plugin
     directory, since a suite is named for the skill it tests.
 
-    For ``.claude/skills/magpie-<name>`` symlink entries the runner records,
+    For ``.agents/skills/magpie-<name>`` entries and their Claude Code relays,
     also synthesise a ``skills/<name>`` alias so that skill-name patterns
     extracted from 'Skill: `<name>`' bullets resolve correctly. With
     ``aliases`` (from :func:`skill_dir_aliases`), a path under a skill's real
@@ -487,7 +489,12 @@ def _changed_path_candidates(changed: str, aliases: dict[str, str] | None = None
     normalised = changed.lstrip("/")
     candidates = [normalised]
     parts = normalised.split("/")
-    if len(parts) >= 3 and parts[0] == ".claude" and parts[1] == "skills" and parts[2].startswith("magpie-"):
+    if (
+        len(parts) >= 3
+        and parts[0] in {".agents", ".claude"}
+        and parts[1] == "skills"
+        and parts[2].startswith("magpie-")
+    ):
         skill_name = parts[2][len("magpie-") :]
         candidates.append("/".join(["skills", skill_name, *parts[3:]]))
     if aliases and len(parts) >= 4 and parts[0] == "plugins" and parts[2] == "skills":
@@ -508,7 +515,24 @@ def _changed_path_candidates(changed: str, aliases: dict[str, str] | None = None
     return candidates
 
 
-def scope_map(changed_paths: list[str], repo_root: Path) -> list[str]:
+@dataclass(frozen=True)
+class ScopeIndex:
+    """What ``scope_map`` reads from the tree, loaded once for many lookups."""
+
+    spec_patterns: list[tuple[str, frozenset[str]]]
+    aliases: dict[str, str]
+
+
+def load_scope_index(repo_root: Path) -> ScopeIndex:
+    """Read every spec's path patterns and the skill aliases."""
+    specs = load_specs(repo_root, max_where=50, max_validation=0, max_gaps=0)
+    return ScopeIndex(
+        [(spec.file, extract_path_patterns(spec.where)) for spec in specs],
+        skill_dir_aliases(repo_root),
+    )
+
+
+def scope_map(changed_paths: list[str], repo_root: Path, index: ScopeIndex | None = None) -> list[str]:
     """Return spec file paths likely relevant to the given changed file paths.
 
     For each spec, path patterns are extracted from its 'Where it lives'
@@ -520,16 +544,16 @@ def scope_map(changed_paths: list[str], repo_root: Path) -> list[str]:
     ``git diff --name-only`` through ``spec-scope`` to focus the agent on
     the specs most likely to need re-inspection, rather than asking the
     agent to do that mapping from scratch.
+
+    A caller with many lookups passes one ``load_scope_index`` result as
+    *index*, so the specs are not read again for each.
     """
-    specs = load_specs(repo_root, max_where=50, max_validation=0, max_gaps=0)
-    spec_patterns: list[tuple[str, frozenset[str]]] = [
-        (spec.file, extract_path_patterns(spec.where)) for spec in specs
-    ]
-    aliases = skill_dir_aliases(repo_root)
+    if index is None:
+        index = load_scope_index(repo_root)
     relevant: set[str] = set()
     for changed in changed_paths:
-        for candidate in _changed_path_candidates(changed, aliases):
-            for spec_file, patterns in spec_patterns:
+        for candidate in _changed_path_candidates(changed, index.aliases):
+            for spec_file, patterns in index.spec_patterns:
                 if spec_file in relevant:
                     continue
                 for pattern in patterns:
@@ -601,7 +625,7 @@ def family_coverage(repo_root: Path) -> list[str]:
     means every family is covered.
     """
     problems: list[str] = []
-    aliases = skill_dir_aliases(repo_root)
+    index = load_scope_index(repo_root)
     plugins = repo_root / "plugins"
     families = sorted(
         p
@@ -611,26 +635,26 @@ def family_coverage(repo_root: Path) -> list[str]:
     for plugin in families:
         family = plugin.name[len("magpie-") :]
         plugin_rel = plugin.relative_to(repo_root).as_posix()
-        owners = set(scope_map([f"{plugin_rel}/README.md"], repo_root))
+        owners = set(scope_map([f"{plugin_rel}/README.md"], repo_root, index))
         if not owners:
             problems.append(f"{family}: no spec's 'Where it lives' maps {plugin_rel}/")
             continue
         docs_dir = Path("docs") / FAMILY_DOCS_DIR_OVERRIDES.get(family, family)
         if (repo_root / docs_dir).is_dir():
             docs_probe = f"{docs_dir.as_posix()}/README.md"
-            if not owners & set(scope_map([docs_probe], repo_root)):
+            if not owners & set(scope_map([docs_probe], repo_root, index)):
                 problems.append(
                     f"{family}: no spec mapping {plugin_rel}/ also maps {docs_dir.as_posix()}/"
                     f" (specs mapping the plugin: {', '.join(sorted(owners))})"
                 )
         for skill_dir in sorted(p.parent for p in (plugin / "skills").glob("*/SKILL.md")):
-            name = aliases.get(skill_dir.relative_to(repo_root).as_posix())
+            name = index.aliases.get(skill_dir.relative_to(repo_root).as_posix())
             if not name:
                 continue
             suite = Path("tools/skill-evals/evals") / name
             if not (repo_root / suite).is_dir():
                 continue
-            if not owners & set(scope_map([f"{suite.as_posix()}/README.md"], repo_root)):
+            if not owners & set(scope_map([f"{suite.as_posix()}/README.md"], repo_root, index)):
                 problems.append(
                     f"{family}: no spec mapping {plugin_rel}/ also maps the eval suite {suite.as_posix()}/"
                 )

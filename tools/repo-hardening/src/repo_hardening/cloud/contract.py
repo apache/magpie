@@ -152,6 +152,9 @@ class StorageProtection:
     set both in infrastructure-as-code and in the console, say) reports
     ``lifecycle_owner_hint`` as ``Unknown`` with a reason naming the sources,
     so H-CL-06 cannot pass on a target whose owner is in doubt.
+
+    ``ci_can_delete_versions`` and ``ci_can_change_protection`` are ``False``
+    only for identities discovery found; with none found they are ``Unknown``.
     """
 
     versioning: ProviderOptional[bool]
@@ -181,7 +184,8 @@ class AuditLogging:
     describe where the logs land (H-CL-15).
     ``ci_disabling_permissions`` lists only the permissions held by CI
     identities that can disable, narrow or redirect the logging, or change
-    its destination; a non-empty list fails H-CL-15.
+    its destination; a non-empty list fails H-CL-15, and an empty one counts
+    only when discovery found every configured CI identity and at least one.
     When a provider has several destinations (Google Cloud's ``_Required``
     bucket and a locked log bucket, an AWS data-event trail beside the
     management trail), the adapter combines them all-of across log classes
@@ -214,6 +218,9 @@ class CloudAdapter(Protocol):
     """Read-only operations every AWS, Google Cloud, and Azure adapter implements."""
 
     def discover_ci_identities(self, repo: str) -> MaybeUnknown[Sequence[CiIdentity]]: ...
+
+    def undiscovered_identities(self) -> Sequence[str]:
+        """The explicitly configured CI identities the last discovery did not return; empty when it failed."""
 
     def get_trust(self, identity: CiIdentity) -> MaybeUnknown[Trust]: ...
 
@@ -257,6 +264,9 @@ class CloudSnapshot:
     cloud is configured, so the audit-logging measures have nothing to check.
     ``publishing_targets`` is the storage that receives published content,
     whose writes H-CL-14 requires to be logged; empty means none was supplied.
+    ``undiscovered_identities`` names the configured CI identities discovery did
+    not return, such as one that signs in with a long-lived credential; nothing
+    in ``identities`` or ``audit_logging`` covers them.
     """
 
     repo: str
@@ -264,6 +274,7 @@ class CloudSnapshot:
     storage: tuple[StorageRecords, ...]
     audit_logging: MaybeUnknown[AuditLogging] | NoCloud
     publishing_targets: tuple[str, ...] = ()
+    undiscovered_identities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -337,7 +348,14 @@ def collect_snapshot(
         StorageRecords(target, adapter.get_storage_protection(target)) for target in storage_targets
     )
     targets = tuple(storage_targets if publishing_targets is None else publishing_targets)
-    return CloudSnapshot(repo, normalized_identities, storage, adapter.get_audit_logging(targets), targets)
+    return CloudSnapshot(
+        repo,
+        normalized_identities,
+        storage,
+        adapter.get_audit_logging(targets),
+        targets,
+        tuple(adapter.undiscovered_identities()),
+    )
 
 
 def _as_tuple[T](value: MaybeUnknown[Sequence[T]]) -> MaybeUnknown[tuple[T, ...]]:
@@ -362,13 +380,28 @@ class _Findings:
 
 
 def _identity_states(snapshot: CloudSnapshot, findings: _Findings) -> tuple[IdentityRecords, ...]:
+    """The discovered identities, recording UNKNOWN for those nobody looked at.
+
+    Discovery finds federated identities only, so an empty result or a
+    configured identity it left out may mean a long-lived credential: a
+    statement about every CI identity never rests on the rest of them.
+    """
     if isinstance(snapshot.identities, Unknown):
         findings.unknown.append(f"CI identities ({snapshot.identities.reason})")
-        return ()
-    if not snapshot.identities:
+    elif not snapshot.identities:
         findings.unknown.append("no CI identities were discovered")
-        return ()
-    return snapshot.identities
+    if snapshot.undiscovered_identities:
+        findings.unknown.append(
+            "the configured CI identities discovery did not find ("
+            + ", ".join(snapshot.undiscovered_identities)
+            + ")"
+        )
+    if snapshot.undiscovered_identities or snapshot.identities == ():
+        findings.confirmations.append(
+            "find the identity CI signs in with, such as one using a long-lived credential, "
+            "and check its credentials, trust and permissions by hand"
+        )
+    return () if isinstance(snapshot.identities, Unknown) else snapshot.identities
 
 
 def _identity_id(state: IdentityRecords, findings: _Findings) -> str | None:
@@ -689,9 +722,10 @@ def _actions_overlap(first: str, second: str) -> bool:
     return False
 
 
-def _deny_covers(action: str, denied: str) -> bool:
-    """Return whether a case-insensitive deny pattern covers every action the action pattern matches.
+def _deny_covers(action: str, denied: str, *, case_sensitive: bool = False) -> bool:
+    """Return whether a deny pattern covers every action the action pattern matches.
 
+    Actions compare without case; pass ``case_sensitive`` for resource names, which do not.
     Both are provider globs with the semantics of :func:`_actions_overlap`:
     ``*`` is any run, ``?`` one character, brackets are literals. A ``*`` in
     the action pattern is covered only by a ``*`` in the deny, and a ``?`` only
@@ -699,8 +733,8 @@ def _deny_covers(action: str, denied: str) -> bool:
     never counts as covering a wider pattern. The check errs towards "not
     covered": a GAP, never a false PASS.
     """
-    normalized_action = action.casefold()
-    normalized_denied = denied.casefold()
+    normalized_action = action if case_sensitive else action.casefold()
+    normalized_denied = denied if case_sensitive else denied.casefold()
     pending = [(0, 0)]
     seen: set[tuple[int, int]] = set()
     while pending:
@@ -919,6 +953,8 @@ def _h_cl_06(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict
                 findings.unknown.append(f"{state.target}: provider does not record {gap.split(' is ')[0]}")
             elif findings.field(value, f"{state.target}: {gap}") and value is not expected:
                 findings.gaps.append(f"{state.target}: {gap}")
+        if False in (protection.ci_can_delete_versions, protection.ci_can_change_protection):
+            _identity_states(snapshot, findings)
         retention = protection.retention_days
         if retention is None:
             findings.unknown.append(f"{state.target}: provider does not record retention")
@@ -1228,6 +1264,8 @@ def _h_cl_15(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict
                 findings.gaps.append(
                     "a CI identity can disable or redirect the audit log (" + ", ".join(permissions) + ")"
                 )
+            else:
+                _identity_states(snapshot, findings)
         retention = logging.retention_days
         if _managed_elsewhere(logging, findings):
             return ""
@@ -1256,7 +1294,8 @@ def _h_cl_15(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict
         kept = "with no expiry" if isinstance(retention, Unbounded) else f"for {retention} days"
         return (
             f"the audit logs land in immutable storage, kept {kept} under a locked retention, "
-            "and no CI identity can disable or redirect them"
+            "and no CI identity can disable or redirect them (not judged: identities of other accounts or "
+            "projects, SAML provider changes, and identities in a resource group CI can change)"
         )
 
     return _audit_measure("H-CL-15", snapshot, decide)

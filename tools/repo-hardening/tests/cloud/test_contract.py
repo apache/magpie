@@ -1076,6 +1076,9 @@ def test_collect_snapshot_preserves_discovery_permission_error(contract) -> None
         def get_storage_protection(self, target):
             return contract.Unknown("storage forbidden")
 
+        def undiscovered_identities(self):
+            return ()
+
         def get_audit_logging(self, publishing_targets):
             return contract.Unknown("trail list forbidden")
 
@@ -1111,6 +1114,9 @@ def test_collect_snapshot_preserves_static_credential_permission_error(contract,
 
         def last_used(self, identity):
             return state.last_used
+
+        def undiscovered_identities(self):
+            return ()
 
         def get_audit_logging(self, publishing_targets):
             return baseline.snapshot.audit_logging
@@ -1300,6 +1306,71 @@ def test_hcl15_decides_from_the_permission_list(contract, baseline) -> None:
     assert _audit_result(contract, baseline, "H-CL-15", ci_disabling_permissions=None)["status"] == "UNKNOWN"
 
 
+def test_hcl15_without_a_known_ci_identity_is_unknown(contract, baseline) -> None:
+    # An empty permission list proves nothing about identities nobody looked at.
+    def status(identities, **changes):
+        snapshot = replace(
+            baseline.snapshot, identities=identities, audit_logging=_audit(contract, **changes)
+        )
+        return contract.evaluate_measure("H-CL-15", snapshot, baseline.parameters)
+
+    result = status(())
+    assert result["status"] == "UNKNOWN"
+    assert "no CI identities were discovered" in result["evidence"]
+    assert "long-lived credential" in result["confirm"]
+    assert status(contract.Unknown("role list forbidden"))["status"] == "UNKNOWN"
+    # A listed permission, or a destination that fails by itself, stays a GAP.
+    assert status((), ci_disabling_permissions=("cloudtrail:StopLogging",))["status"] == "GAP"
+    assert status((), destination_immutable=False)["status"] == "GAP"
+
+
+def test_hcl15_with_a_configured_identity_left_out_of_discovery_is_unknown(contract, baseline) -> None:
+    snapshot = replace(
+        baseline.snapshot, audit_logging=_audit(contract), undiscovered_identities=("release", "ci-bot")
+    )
+    result = contract.evaluate_measure("H-CL-15", snapshot, baseline.parameters)
+    assert result["status"] == "UNKNOWN"
+    assert "release, ci-bot" in result["evidence"]
+    snapshot = replace(
+        snapshot, audit_logging=_audit(contract, ci_disabling_permissions=("cloudtrail:StopLogging",))
+    )
+    assert contract.evaluate_measure("H-CL-15", snapshot, baseline.parameters)["status"] == "GAP"
+
+
+def test_collect_snapshot_records_the_configured_identities_discovery_left_out(contract, baseline) -> None:
+    class PartialAdapter:
+        def discover_ci_identities(self, repo):
+            return ()
+
+        def undiscovered_identities(self):
+            return ["release"]
+
+        def get_audit_logging(self, publishing_targets):
+            return _audit(contract)
+
+    assert contract.collect_snapshot(PartialAdapter(), baseline.repo).undiscovered_identities == ("release",)
+
+
+@pytest.mark.parametrize("undiscovered", [False, True])
+def test_hcl06_without_every_ci_identity_known_is_unknown(contract, baseline, undiscovered) -> None:
+    snapshot = (
+        replace(baseline.snapshot, undiscovered_identities=("release",))
+        if undiscovered
+        else replace(baseline.snapshot, identities=())
+    )
+    assert contract.evaluate_measure("H-CL-06", baseline.snapshot, baseline.parameters)["status"] == "PASS"
+    result = contract.evaluate_measure("H-CL-06", snapshot, baseline.parameters)
+    assert result["status"] == "UNKNOWN"
+    assert ("release" if undiscovered else "no CI identities were discovered") in result["evidence"]
+
+    # A gap in what was read stays a GAP.
+    state = snapshot.storage[0]
+    for change in ({"versioning": False}, {"ci_can_delete_versions": True}):
+        storage = (replace(state, protection=replace(state.protection, **change)),)
+        gap = contract.evaluate_measure("H-CL-06", replace(snapshot, storage=storage), baseline.parameters)
+        assert gap["status"] == "GAP"
+
+
 CENTRAL_OWNER = "the organization trail in account 210987654321"
 
 
@@ -1425,6 +1496,9 @@ def test_collect_snapshot_passes_publishing_targets(contract, baseline) -> None:
         def get_storage_protection(self, target):
             return baseline.snapshot.storage[0].protection
 
+        def undiscovered_identities(self):
+            return ()
+
         def get_audit_logging(self, publishing_targets):
             seen.append(tuple(publishing_targets))
             return _audit(contract)
@@ -1437,3 +1511,31 @@ def test_collect_snapshot_passes_publishing_targets(contract, baseline) -> None:
     assert seen == [("s3://live",), ("s3://dist",)]
     assert default.publishing_targets == ("s3://live",)
     assert explicit.publishing_targets == ("s3://dist",)
+
+
+@pytest.mark.parametrize("measure", [f"H-CL-0{number}" for number in range(1, 9)])
+def test_no_identity_measure_passes_with_a_configured_identity_left_out(contract, baseline, measure) -> None:
+    assert contract.evaluate_measure(measure, baseline.snapshot, baseline.parameters)["status"] == "PASS"
+    snapshot = replace(baseline.snapshot, undiscovered_identities=("release",))
+    result = contract.evaluate_measure(measure, snapshot, baseline.parameters)
+    assert result["status"] == "UNKNOWN"
+    assert "release" in result["evidence"]
+    assert "long-lived credential" in result["confirm"]
+
+
+def test_a_static_credential_stays_a_gap_with_a_configured_identity_left_out(contract, baseline) -> None:
+    (state,) = baseline.snapshot.identities
+    credential = contract.StaticCredential("access key", "AKIA", None, None)
+    snapshot = replace(
+        baseline.snapshot,
+        identities=(replace(state, static_credentials=(credential,)),),
+        undiscovered_identities=("release",),
+    )
+    assert contract.evaluate_measure("H-CL-01", snapshot, baseline.parameters)["status"] == "GAP"
+
+
+def test_hcl15_pass_names_what_it_does_not_judge(contract, baseline) -> None:
+    snapshot = replace(baseline.snapshot, audit_logging=_audit(contract))
+    result = contract.evaluate_measure("H-CL-15", snapshot, baseline.parameters)
+    assert result["status"] == "PASS"
+    assert "not judged" in result["evidence"]

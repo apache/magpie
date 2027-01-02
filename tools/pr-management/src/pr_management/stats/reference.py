@@ -426,7 +426,7 @@ def classify(pr, ctx, *, partial=False):
     has_qc_marker = bool(triage_events)
     has_ai_footer = any(is_ai for _, is_ai in triage_events)
     has_review = any(
-        r.get("author", {}).get("login") and not is_bot(r["author"]["login"])
+        not is_bot((r.get("author") or {}).get("login"))
         for r in (pr.get("latestReviews", {}).get("nodes") or [])
     )
     # reviewThreads — required for inline-comment-only engagement (e.g. line review without submitted review)
@@ -588,8 +588,8 @@ def compute_weekly_velocity(closed_prs, weeks, ctx):
                 b["merged"] += 1
                 if has_triage:
                     b["merged_triaged"] += 1
-            else:
-                b["closed_not_merged"] += 1
+                continue
+            b["closed_not_merged"] += 1
             if has_triage and responded:
                 b["closed_after_responded"] += 1
             elif has_triage:

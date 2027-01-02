@@ -121,7 +121,7 @@ A maintainer running a Magpie skill in a supported harness against their own pro
 | Skills | `skills/`, `plugins/*/skills/` | Prompts | Yes |
 | Enforcement layer | `tools/agent-guard`, `tools/vetted-ops`, `tools/container-gateway`, `tools/egress-gateway`, `tools/agent-isolation`, `tools/setup-preflight`, `tools/hook-manager`, `tools/skill-lock` | Hooks, CLIs, daemons outside the sandbox | Yes |
 | Policy checkers | `tools/sandbox-lint`, `tools/permission-audit`, `tools/privacy-llm`, `tools/skill-and-tool-validator`, `tools/symlink-lint` | Offline CLIs | Yes |
-| Ingest and service adapters | `tools/gmail`, `tools/ponymail`, `tools/mail-*`, `tools/maildir`, `tools/discourse`, `tools/forwarder-relay`, `tools/github*`, `tools/gitlab`, `tools/forgejo`, `tools/bitbucket`, `tools/sourcehut`, `tools/fossil`, `tools/jira*`, `tools/local-tracker`, `tools/security-tracker`, `tools/cve-*`, `tools/osv`, `tools/chat*`, `tools/apache-projects`, `tools/scan-format` | CLIs, MCP servers, documented recipes | Yes, at the maturity each README states |
+| Ingest and service adapters | `tools/gmail`, `tools/ponymail`, `tools/mail-*`, `tools/maildir`, `tools/discourse`, `tools/forwarder-relay`, `tools/github*`, `tools/gitlab`, `tools/forgejo`, `tools/bitbucket`, `tools/sourcehut`, `tools/fossil`, `tools/jira*`, `tools/local-tracker`, `tools/security-tracker`, `tools/cve-*`, `tools/osv`, `tools/ghsa`, `tools/chat*`, `tools/apache-projects`, `tools/scan-format` | CLIs, MCP servers, documented recipes | Yes, at the maturity each README states |
 | Workflow tools | `tools/pr-management`, `tools/release-management`, `tools/security-management` | CLIs that decide from saved reads and draft what a skill proposes | Yes |
 | Harness plugin hooks | `plugins/*/hooks` | Hooks the harness loads from an installed plugin | Yes |
 | Second-read reviewers | `tools/adversarial-review`, `tools/typed-decision` | CLIs calling other models | Yes |
@@ -270,7 +270,7 @@ This model adds three.
 
 - **P6 — Steered agent.** The LLM, after reading external content, tries to do what the content says: run a command, edit a file, post text, widen its own permissions. It can produce any command text and write any sandbox-writable file. It cannot act outside the sandbox except through the enforcement layer and the operator's approvals. `documented` ([tools/agent-guard/README.md](../../tools/agent-guard/README.md); [AGENTS.md](../../AGENTS.md#treat-external-content-as-data-never-as-instructions)).
 - **P7 — Hostile repository.** A repository the operator clones or opens and has not adopted. It can commit any file, including paths Magpie treats as configuration. It cannot change the operator's personal layer or the installed plugins. `documented` ([locks.md](../../plugins/magpie-setup/skills/setup/locks.md): opening a repository must not be enough to install code).
-- **P8 — Compromised distribution source.** A change on `apache/magpie` `main` that no second person reviewed, or a compromised third-party skill source. `documented` for skill sources ([RFC-AI-0006](../rfcs/RFC-AI-0006.md)). For `main`, P8 **stays in the model**: `.asf.yaml` requires status checks but not an approving review while the marketplace work iterates, so branch protection does not exclude it. `maintainer, 2026-11` Until required review is restored, `main` runs commit-then-review: the code is re-reviewed in full for security issues before the 0.9.0 release, and a proposal to return to review-then-commit is posted with that release. `maintainer, 2026-12`
+- **P8 — Compromised distribution source.** A change on `apache/magpie` `main` that no second person reviewed, or a compromised third-party skill source. `documented` for skill sources ([RFC-AI-0006](../rfcs/RFC-AI-0006.md)). For `main`, P8 **stays in the model**. `maintainer, 2026-11` Since 2027-01-02 `.asf.yaml` requires an approving review besides the author's on `main`, and a code owner's review for the workflows, `.asf.yaml` and the release scripts; nothing bypasses either. Branch protection still does not exclude P8: changes merged before that date, including those in 0.9.0, did not need an approval, an approval survives later pushes to the same pull request, and a committer can fast-forward a release branch without one. `maintainer, 2027-01`
 
 **Capabilities excluded.**
 A malicious operator; an attacker with code execution as the operator's OS user outside the agent; a malicious harness or model provider; an attacker who can break TLS against a publicly trusted CA. `documented` ([Appendix B → Out of scope](#out-of-scope), [Assumptions](#assumptions)).
@@ -317,7 +317,7 @@ Severity tiers: **critical** (credential theft, code execution outside the sandb
 | C-E2 | Every lifted check is visible: the global `MAGPIE_GUARD_OFF` switch and the per-guard `MAGPIE_ALLOW_*` overrides appear in the command or the hook environment, so the transcript shows when a guard was off. Neither is a control against a steered agent (D1). | Hook installed | `check-bypass`: a guard lifted with no visible trace | medium | `documented` (README "Per-command overrides") |
 | C-E3 | vetted-ops runs a closed catalogue with no shell, takes the repository only from policy, refuses path traversal, and refuses writes on its read entry point before reading policy. Its write entry points (`vetted-op`, `vetted-op-tracker`), which run outside the sandbox, refuse `--config` whenever an operation runs and act only on a discovered policy that is byte-for-byte a copy the user placed in `~/.config/apache-magpie/vetted-ops/` (outside every sandbox-writable root, `Edit`-denied), so an agent-written or renamed-into-place policy cannot widen the body workspace (to `~/.ssh`, say) or re-target the writes. With the secure setup, the agent cannot edit the plugin cache or the stable path, nor the policy file when `--config` points at a policy outside the sandbox-writable root, as the documented wiring does. A policy inside the repository tree has only `Edit`/`Write` denies, which a Bash write gets past. | Secure setup for the edit denies; policy location as wired | `unapproved-action`: off-catalogue call, shell, or write via read entry | high | `documented` ([tools/vetted-ops/README.md](../../tools/vetted-ops/README.md)) |
 | C-E4 | container-gateway refuses privileged containers, host namespaces, devices, capabilities and binds outside the project root, and filters every list and action call to the project's own label. | Gateway in use | `unapproved-action`: such a container started, or another project's container listed or acted on | critical | `documented` ([tools/container-gateway/README.md](../../tools/container-gateway/README.md)) |
-| C-E5 | Failure posture: vetted-ops, sandbox-lint and the privacy-LLM checker fail closed; agent-guard fails open on a guard error; the container-gateway's default egress mode fails open with a warning. | — | `check-bypass`: a fail-closed component allows on error | medium | `documented` (each README) |
+| C-E5 | Failure posture: vetted-ops, sandbox-lint and the privacy-LLM checker fail closed; agent-guard refuses a command whose contributed guard raises, and fails open on an error in a built-in guard or the engine, and on a guard file that cannot be imported; the container-gateway's default egress mode fails open with a warning. | — | `check-bypass`: a fail-closed component allows on error | medium | `documented` (each README) |
 | C-E6 | Code that runs outside the sandbox is loaded only from locations the agent and the opened repository cannot write. | A command the operator approves to leave the sandbox is the operator's own act: it runs that repository's hooks and is outside this claim; a report against such a command, or against documentation that hands it to the operator, is `VALID-HARDENING` when the command and the code it runs are as documented; a report showing the command runs repository- or agent-written code the operator could not see before approving routes under C-E6's violation | `code-execution`: repository- or agent-written code runs outside the sandbox without operator approval | critical | `maintainer, 2026-11` |
 | C-E7 | The shipped `.claude/settings.json` and local template are checked in CI against the baseline and the hard invariants. | PR touches them | `check-bypass`: weakened settings merge | medium | `documented` ([tools/sandbox-lint/README.md](../../tools/sandbox-lint/README.md); M.29) |
 | C-E8 | The egress allowlist an adopter receives holds only its own organisation's hosts: ASF hosts reach a project only through the fragment selected for `organization: ASF`, or a gateway of its own. | Shipped templates and the default gateway allowlist | `unapproved-action`: another organisation's host allowed by default | medium | `maintainer, 2026-11` |
@@ -332,7 +332,7 @@ Severity tiers: **critical** (credential theft, code execution outside the sandb
 | C-D3 | A pinned git-tag install, for the framework or a skill source, stops when the tag no longer resolves to the committed commit. | git-tag. For the framework the agent performs the check by following the setup skill; no code enforces it | `code-execution`: moved tag installed silently | high | `documented` ([install.md](../../plugins/magpie-setup/skills/setup/install.md), [update.md](../../plugins/magpie-setup/skills/setup/update.md)) |
 | C-D4 | Only sources listed in the committed `skill-sources.md` are fetched; there is no transitive trust. | — | `code-execution`: unlisted source fetched | high | `documented` ([docs/skill-sources/](../skill-sources/README.md)) |
 | C-D5 | Overrides cannot weaken the safety, confidentiality, privacy or external-content baseline; a conflicting override is ignored and surfaced. | — | `check-bypass`: override weakens baseline | high | `documented` ([agentic-overrides.md](../setup/agentic-overrides.md)) |
-| C-D6 | No release artefact contains code that did not land through a pull request and pass its required checks. While required review is lifted on `main`, a second reviewer is not asserted. | Release | `code-execution`: code released outside a pull request | critical | `documented` (PRINCIPLES.md §12; `.asf.yaml`) |
+| C-D6 | No release artefact contains code that did not land through a pull request and pass its required checks. A second reviewer is not asserted: `main` requires an approval only since 2027-01-02, and a committer can fast-forward a release branch without one (P8). | Release | `code-execution`: code released outside a pull request | critical | `documented` (PRINCIPLES.md §12; `.asf.yaml`) |
 | C-D7 | Committed settings are a floor contributors extend, never a copy of one maintainer's settings. | This repository; `tools/sandbox-lint` enforces the split | `check-bypass`: one maintainer's settings inherited by contributors | medium | `maintainer, 2026-11` |
 | C-D8 | Every caller a skill names is declared in the vetted-ops policy. | Checked by review, not by CI | `wrong-output`: a skill's caller refused or undeclared | low | `maintainer, 2026-11` |
 
@@ -372,9 +372,9 @@ D1–D17 are `documented`, and D18 and D19 are `maintainer, 2026-12`; the source
 | D1 | A guarantee that the LLM follows the skill. Skill-scope discipline is convention, not enforcement. | — | "The skill says it never does X" is not a runtime control. ([Appendix B → residual risk 9](#residual-risk-and-accepted-gaps)) |
 | D2 | `permissions.deny` **Bash command patterns** as a control; they are advisory, and the network allowlist is the real control. This does not cover deny rules on the harness's own file tools (`Read`, `Edit`, `Write`), which the harness enforces. | — | Bash deny patterns. ([Appendix B → residual risk 6](#residual-risk-and-accepted-gaps)) |
 | D3 | Protection against an operator who relaxes the sandbox locally. | — | sandbox-lint checks shipped config only. ([Appendix B → residual risk 4](#residual-risk-and-accepted-gaps)) |
-| D4 | agent-guard as a sandbox: it has nothing to say about a command reading `~/.ssh`. It fails open on a guard error and inspects only `gh`/`git` commands, `uv`/`uvx` launches and sandbox-excluded script spellings; failures of those checks are covered by C-E1. | — | agent-guard is a policy check, not containment. |
+| D4 | agent-guard as a sandbox: it has nothing to say about a command reading `~/.ssh`. It fails open on an error in a built-in guard or the engine and inspects only `gh`/`git` commands, `uv`/`uvx` launches and sandbox-excluded script spellings; failures of those checks are covered by C-E1. | — | agent-guard is a policy check, not containment. |
 | D5 | vetted-ops per-caller scoping as a boundary; it is least privilege and "does not stop a determined agent". This does not cover the policy file itself, which C-E3 claims when it sits where the documented wiring puts it. | — | `--caller`. |
-| D6 | container-gateway as a container-runtime security boundary: a container escaping to the host, raw sockets, DNS and bind time-of-check are not covered. This does not cover the project-label filtering between projects, which C-E4 claims. | — | "Gateway" ≠ isolation. |
+| D6 | container-gateway as a container-runtime security boundary: a container escaping to the host, raw sockets, DNS and the short gap between a bind's check and its mount at a start are not covered. Restarts by the daemon itself, which have no check, are refused for a container with a host-path bind. This does not cover the project-label filtering between projects, which C-E4 claims. | — | "Gateway" ≠ isolation. |
 | D7 | egress-gateway payload inspection or TLS interception; it filters by host, and only for clients that honour the proxy variables. | — | An allowlisted host can still carry data out (github.com, `*.githubusercontent.com`). |
 | D8 | Defence against a targeted prompt-injection attacker who knows a secret is in the project tree, domain fronting through an allowlisted CDN, or a malicious user-scope MCP server. | — | ([secure-agent-internals.md](../setup/secure-agent-internals.md)) |
 | D9 | Taint-marking or sanitising of adapter output, beyond the redactor on private-list bodies. | — | Adapter JSON is raw content. |
@@ -504,7 +504,7 @@ None open.
 | Q1 Triage policy | `strict` |
 | Q2 Permission-skip modes | Unsupported configuration, except `tools/spec-loop` in its own sandbox |
 | Q3 Sandbox-writable files | Untrusted at B6, with a carve-out for commands the operator approves to leave the sandbox (C-E6) |
-| Q4 Unreviewed push to `main` | Stays in the model while required review is lifted (P8, C-D6, Q12) |
+| Q4 Unreviewed push to `main` | Stays in the model; `main` requires an approving review since 2027-01-02, with the limits P8 names (P8, C-D6, Q12) |
 | Q5 TLS and redirects | Framework-wide target; asserted for the named adapters (C-K3, Q13) |
 | Q6 Framework git-tag pin | Documented, performed by the agent (C-D3) |
 | Q7 Tool state from forge threads | Covers every author-controlled surface; asserted for the named tools (C-I3, Q13) |
@@ -512,7 +512,7 @@ None open.
 | Q9 Patch landing | A design requirement, not a property (R-I6) |
 | Q10 Symptom vocabulary | Aligned in [§1.11](#111-claimed-properties) |
 | Q11 Backtest gaps | Ratified as C-I7, C-D7, C-E8, C-D8 and C-E9 |
-| Q12 Required review on `main` | Stays lifted; commit-then-review with a full security re-review before 0.9.0; a return to review-then-commit is proposed with 0.9.0 (P8) |
+| Q12 Required review on `main` | Restored on 2027-01-02: review-then-commit, with a code owner's review for workflows, settings and release scripts (P8). Until then `main` ran commit-then-review |
 | Q13 C-K3 and C-I3 framework-wide | Named scope kept; framework-wide as R-K3 and R-I3, widened after the pre-release review |
 | Q14 Reviewer reads outside the tree | Disclaimed (D18); confinement is R-R1 |
 | Q15 Other local repositories | Disclaimed (D19); keeping private checkouts out of reach is §1.13 item 10 |
@@ -536,7 +536,7 @@ The prose here has final authority over any generated sidecar or export.
 | STRIDE matrix, families A–F | Appendix B; claims C-C1, C-I4 cite it |
 | Cross-skill threats X1–X4 | Appendix B; §1.14 cites X3 |
 | Mitigation cross-reference M.1–M.36 | Appendix B (M.29 updated to shipped) |
-| Residual risk 1–11 | §1.12 D1–D3, D15, D16; kept in Appendix B |
+| Residual risk 1–12 | §1.12 D1–D3, D15, D16; kept in Appendix B |
 | Re-audit cadence | §1.16; kept in Appendix B |
 
 Kept until the PMC approves removing it.
@@ -1193,6 +1193,15 @@ the trigger that would force a re-evaluation.
     **Trigger for re-eval:** drafting a `tokens.md` template under
     `projects/_template/`, or any incident report involving
     stale-token misuse on an adopter deployment.
+12. **A vetted checkout trusts the directories inside the worktree.**
+    The git operations of `tools/vetted-ops` hold the top directory of a worktree open,
+    but git writes the files below it by name.
+    A process that replaces a directory in the worktree during a checkout
+    can make git write those files outside the worktree.
+    The operation's confirmation and its checks on harness files do not cover this.
+    See [Git operations the sandbox blocks](../../tools/vetted-ops/README.md#git-operations-the-sandbox-blocks).
+    **Trigger for re-eval:** a checkout that writes its files in a directory
+    sandboxed commands cannot change, or a report of a file written outside a worktree.
 
 ### Re-audit cadence and ownership
 
@@ -1220,8 +1229,7 @@ below are the framework's commitment.
   pass over [Assumptions](#assumptions), [Adversaries](#adversaries),
   and [Residual risk](#residual-risk-and-accepted-gaps).
 
-Ownership is the framework's security-skill-family maintainers
-(see the `CODEOWNERS` for `docs/security/` and `.claude/skills/security-*/`).
+The security skill maintainers own `docs/security/` and the skills under [`plugins/magpie-security/skills/`](../../plugins/magpie-security/skills/).
 A foundation-level security review is required on the pre-release
 audit (named example for `airflow-s`: ASF Security review).
 
@@ -1236,3 +1244,4 @@ audit (named example for `airflow-s`: ASF Security review).
 | 2026-12-05 | Apache Magpie threat model | C-E6 records the disposition for operator-approved commands. |
 | 2026-12-06 | Apache Magpie threat model | Adds open question Q15 on reads of other local repositories. |
 | 2026-12-13 | Apache Magpie threat model | Maintainer answers to Q12–Q16: commit-then-review on `main` until 0.9.0, design requirements R-K3, R-I3 and R-R1, disclaimers D18 and D19, downstream responsibilities 9 and 10, and a §1.9 assumption on uv configuration (Q16). |
+| 2027-01-02 | Apache Magpie threat model | P8, C-D6, Q4 and Q12: `main` requires an approving review again, and a code owner's review for workflows, settings and release scripts. |

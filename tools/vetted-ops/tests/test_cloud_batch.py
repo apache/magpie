@@ -143,6 +143,55 @@ def test_batch_runs_every_read_and_saves_one_file(
     assert "RoleName" not in out
 
 
+_EXPIRED = (
+    b"An error occurred (ExpiredToken) when calling the ListRoles operation: "
+    b"The security token included in the request is expired"
+)
+
+
+def test_batch_with_an_expired_session_prints_the_login_hint(
+    workspace: Path, script, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script((254, b"", _EXPIRED), (0, json.dumps({"Roles": []}).encode(), b""))
+    plan = _plan(workspace, [_read("aws-iam-list-roles"), _read("aws-iam-get-role", role="ci")])
+    assert _batch(plan) == cloud.EXIT_OK
+    err = capsys.readouterr().err
+    assert "1 of 2 reads failed" in err
+    assert "log in again in your own terminal" in err
+    assert "aws sso login --profile" in err
+
+
+def test_batch_with_an_other_failure_prints_no_login_hint(
+    workspace: Path, script, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script((254, b"", b"An error occurred (AccessDenied) when calling the GetRole operation: denied"))
+    plan = _plan(workspace, [_read("aws-iam-get-role", role="ci")])
+    assert _batch(plan) == cloud.EXIT_OK
+    err = capsys.readouterr().err
+    assert "1 of 1 reads failed" in err
+    assert "log in" not in err
+
+
+@pytest.mark.parametrize(
+    ("provider", "code", "stderr", "expired"),
+    [
+        ("aws", "ExpiredTokenException", "", True),
+        ("aws", None, "Error when retrieving token from sso: Token has expired and refresh failed", True),
+        ("aws", "AccessDenied", "An error occurred (AccessDenied)", False),
+        ("gcp", "UNAUTHENTICATED", "", True),
+        ("gcp", None, "Reauthentication failed. Please run:\n  $ gcloud auth login", True),
+        ("gcp", "PERMISSION_DENIED", "ERROR: (gcloud.x) PERMISSION_DENIED: denied", False),
+        ("azure", None, "AADSTS700082: The refresh token has expired due to inactivity.", True),
+        ("azure", None, "ERROR: Please run 'az login' to setup account.", True),
+        ("azure", "AuthorizationFailed", "ERROR: (AuthorizationFailed) no access", False),
+    ],
+)
+def test_session_expired_reads_the_provider_code_and_text(
+    provider: str, code: str | None, stderr: str, expired: bool
+) -> None:
+    assert cloud_batch.session_expired(provider, code, stderr) is expired
+
+
 @pytest.mark.parametrize(
     ("read", "callers"),
     [

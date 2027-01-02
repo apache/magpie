@@ -22,6 +22,7 @@ same discovery path a real adopter uses."""
 import json
 import os
 import runpy
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -284,6 +285,7 @@ def test_commit_attribution_follows_git_dash_c(tmp_path):
         "gh api repos/a/b --jq 2>/dev/null env",
         "gh api repos/a/b -q >out env",
         "gh api repos/a/b --jq < in env",
+        "find . -maxdepth 0 -exec gh api user --jq env \\;",
     ],
 )
 def test_gh_jq_env_denied(command):
@@ -329,6 +331,10 @@ def test_gh_jq_without_env_allowed(command):
         'gh pr view 1 --json title "${X:--qenv}"',
         "gh pr view 1 --json title $(echo -q env)",
         "bash -c 'gh pr view 1 --json title --jq \"$F\"'",
+        'find . -maxdepth 0 -exec gh api user --jq "$F" \\;',
+        'find . -exec env gh api user 2>/dev/null --jq "$F" \\;',
+        'fd x -x gh api user --jq "$F"',
+        'uv run env gh api user --jq "$F"',
     ],
 )
 def test_gh_jq_filter_the_shell_builds_denied(command):
@@ -385,6 +391,79 @@ def test_commit_coauthor_in_message_file_denied(tmp_path, flag):
     assert reason and "Co-Authored-By" in reason
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        # git takes `=` too, blanks before the separator, and a shortened option
+        'git commit -m x --trailer "Co-Authored-By=C <a@b.c>"',
+        "git commit -m x --trailer='co-authored-by =C <a@b.c>'",
+        "git commit -m x --trailer 'Co-Authored-By : C <a@b.c>'",
+        "git commit -m x --trailer Co-Authored-By",
+        "git commit -m x --tra Co-Authored-By=C",
+        "git -c trailer.separators=':#' commit -m x --trailer 'Co-Authored-By#C <a@b.c>'",
+        "git commit -m 'x\n\nCo-Authored-By : C <a@b.c>'",
+        # a configured key
+        "git -c trailer.x.key=Co-Authored-By commit -m x --trailer 'x=C <a@b.c>'",
+        "env GIT_CONFIG_KEY_0=trailer.x.key GIT_CONFIG_VALUE_0=Co-Authored-By git commit --trailer x=C",
+        # a message on standard input
+        "printf 'x\\n\\nCo-Authored-By: C <a@b.c>\\n' | git commit -F -",
+        "echo 'Co-Authored-By: C <a@b.c>' | git commit --file=-",
+        "echo 'Co-Authored-By: C <a@b.c>' | git commit --fil /dev/stdin",
+        "{ echo x; echo; echo 'Co-Authored-By: C'; } | git commit -aF -",
+        "(echo x; echo 'Co-Authored-By: C') | env git commit -F -",
+        "printf 'x\\nCo-Authored-By: C' | tee log | git commit -F -",
+        "if true; then echo 'Co-Authored-By: C'; fi | git commit -F -",
+        "cat <<'E' | git commit -F -\nx\n\nCo-Authored-By: C\nE",
+        "git commit -F - <<'E'\nx\n\nCo-Authored-By: C\nE",
+        "git commit -F - <<< 'Co-Authored-By: C'",
+        "cat <<< 'Co-Authored-By: C' | git commit -F -",
+        "bash -c \"echo 'Co-Authored-By: C' | git commit -F -\"",
+        "git commit -F - < msg.txt",
+        "git commit -F - 0<msg.txt",
+    ],
+)
+def test_commit_coauthor_in_every_trailer_and_input_form_denied(tmp_path, command):
+    repo = _attribution_repo(tmp_path)
+    (repo / "msg.txt").write_text("subject\n\nCo-Authored-By: a <x@y.z>\n")
+    reason = dispatch(command, cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit -m x --trailer 'Generated-by: Claude Code'",
+        "git commit -m x --trailer Generated-by=x --trailer 'Refs=#1'",
+        "git commit -m x --trailer 'Note: Co-Authored-By is not used'",
+        "git commit -m x --trailer Co-Authored-By-Policy=none",
+        "git commit -m 'explain the Co-Authored-By trailer'",
+        "printf 'x\\n' | git commit -F -",
+        "sed '/^Co-Authored-By:/d' msg.txt | git commit -F -",
+        "grep -v 'Co-Authored-By:' msg.txt | git commit -F -",
+        "echo 'Co-Authored-By: C'; printf x | git commit -F -",
+        "echo 'Co-Authored-By: C' | cat && git commit -F -",
+        "echo 'Co-Authored-By: C' | git commit -m x",
+        "git commit -F - < clean.txt",
+        "git commit -F - < missing.txt",
+        'printf "%s" "$m" | git commit -F -',
+    ],
+)
+def test_commit_without_a_coauthor_trailer_allowed(tmp_path, command):
+    repo = _attribution_repo(tmp_path)
+    (repo / "msg.txt").write_text("subject\n\nCo-Authored-By: a <x@y.z>\n")
+    (repo / "clean.txt").write_text("subject\n\nGenerated-by: x\n")
+    assert dispatch(command, cwd=str(repo)) is None
+
+
+def test_commit_trailer_key_from_the_repository_configuration(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "trailer.pair.key", "Co-Authored-By"], check=True)
+    for token in ("pair", "PAIR", "pa", "co"):
+        reason = dispatch(f"git commit -m x --trailer '{token}=C <a@b.c>'", cwd=str(tmp_path))
+        assert reason and "agent-guard[commit-trailer]" in reason, token
+    assert dispatch("git commit -m x --trailer 'Refs=#1'", cwd=str(tmp_path)) is None
+
+
 def test_commit_message_file_relative_to_git_dash_c(tmp_path):
     repo = _attribution_repo(tmp_path / "repo")
     (repo / "msg.txt").write_text("subject\n\nCo-authored-by: a <x@y.z>\n")
@@ -412,6 +491,89 @@ def test_commit_message_file_without_coauthor_allowed(tmp_path, command):
     repo = _attribution_repo(tmp_path)
     (repo / "msg.txt").write_text("subject\n\nGenerated-by: Claude Code\n")
     assert dispatch(command, cwd=str(repo)) is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "cat > new.txt <<'EOF'\n{}\nEOF\ngit commit -F new.txt",
+        "cat > new.txt <<'EOF' && git add -A && git commit -F new.txt\n{}\nEOF",
+        "tee new.txt <<'EOF' >/dev/null\n{}\nEOF\ngit commit -aF new.txt",
+        'cat > "$TMPDIR/m" <<\'EOF\'\n{}\nEOF\ngit commit -F "$TMPDIR/m"',
+        "cd \"$d\" && cat > new.txt <<'EOF' && git commit -F new.txt\n{}\nEOF",
+        "cat > sub/new.txt <<'EOF'\n{}\nEOF\ngit -C sub commit -F new.txt",
+        "cat > new.txt <<'EOF'\n{}\nEOF\ngit commit -F - < new.txt",
+    ],
+)
+def test_commit_message_file_written_with_a_quoted_heredoc_is_read(tmp_path, line):
+    repo = _attribution_repo(tmp_path)
+    (repo / "sub").mkdir()
+    reason = dispatch(line.format("subject\n\nCo-Authored-By: a <x@y.z>"), cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason and "carries" in reason
+    assert dispatch(line.format("subject\n\nit's the body"), cwd=str(repo)) is None
+
+
+@pytest.mark.parametrize(
+    "writer",
+    [
+        "cp msg.txt clean.txt",
+        "sed -i.bak s/x/y/ clean.txt",
+        "git log -1 --format=%B > clean.txt",
+        "printf 'subject' > clean.txt",
+        "git log -1 | tee clean.txt",
+    ],
+)
+def test_commit_message_file_another_command_may_write_first_is_refused(tmp_path, writer):
+    repo = _attribution_repo(tmp_path)
+    (repo / "clean.txt").write_text("subject\n")
+    command = f"{writer} && git commit -F clean.txt"
+    reason = dispatch(command, cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason and "command of its own" in reason
+    assert dispatch(f"{writer} && MAGPIE_ALLOW_COAUTHOR=1 git commit -F clean.txt", cwd=str(repo)) is None
+    other = _attribution_repo(tmp_path / "other", 'convention = "co-authored-by"\n')
+    assert dispatch(command, cwd=str(other)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git diff --stat > stat.txt; git commit -F clean.txt",
+        "cat clean.txt; git add clean.txt; git commit -F clean.txt; rm clean.txt",
+        "git commit -F missing.txt",
+    ],
+)
+def test_commit_message_file_the_line_only_reads_allowed(tmp_path, command):
+    repo = _attribution_repo(tmp_path)
+    (repo / "clean.txt").write_text("subject\n")
+    assert dispatch(command, cwd=str(repo)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cp co.txt msg.txt; git commit -F - < msg.txt",
+        "cp co.txt msg.txt; git commit -F /dev/stdin <msg.txt",
+        'cp co.txt "${TMPDIR}/m"; git commit -F "$TMPDIR/m"',
+    ],
+)
+def test_a_message_file_is_known_by_every_way_to_name_it(tmp_path, command):
+    reason = dispatch(command, cwd=str(_attribution_repo(tmp_path)))
+    assert reason and "agent-guard[commit-trailer]" in reason and "command of its own" in reason
+
+
+def test_a_word_that_is_no_path_does_not_stop_the_check(tmp_path):
+    repo = _attribution_repo(tmp_path)
+    command = "tr $'\\ud800' x; git commit -F msg.txt --trailer 'Co-Authored-By: a <x@y.z>'"
+    reason = dispatch(command, cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason and "carries" in reason
+
+
+def test_commit_message_file_is_read_after_a_change_of_directory(tmp_path):
+    repo = _attribution_repo(tmp_path)
+    (repo / "sub").mkdir()
+    (repo / "sub" / "msg.txt").write_text("subject\n\nCo-Authored-By: a <x@y.z>\n")
+    reason = dispatch("cd sub && git commit -F msg.txt", cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason and "carries" in reason
 
 
 def test_resolve_commit_attribution_outside_a_repo():
@@ -588,11 +750,26 @@ def test_plain_commit_not_blocked_by_no_verify_guard():
 
 @pytest.mark.parametrize(
     "options",
-    ["-nm x", "-anm x", "-an -m x", "-sn -m x", "-vnF msg", "-m x --no-verif", "-m x --no-veri"],
+    [
+        "-nm x",
+        "-anm x",
+        "-an -m x",
+        "-sn -m x",
+        "-vnF msg",
+        "-m x --no-verif",
+        "-m x --no-veri",
+        "-m x -{n,q}",
+        "-{q,n} -m x",
+        "{-m,x,-n}",
+        "-m x --no-{edit,verify}",
+        "-m x {,-n}",
+        "-{q,{n,s}}m x",
+        "-m x f{1..5000}",  # more words than the guards expand
+    ],
 )
 def test_no_verify_guard_reads_combined_and_shortened_options(options):
     reason = dispatch(f"git commit {options}")
-    assert reason and "agent-guard[no-verify]" in reason
+    assert reason and ("agent-guard[no-verify]" in reason or "5000" in options)
 
 
 @pytest.mark.parametrize(
@@ -682,7 +859,7 @@ def test_a_redirection_the_shells_read_differently_on_git_or_gh_is_refused(comma
 @pytest.mark.parametrize(
     "command",
     [
-        "cat <<<'' x",
+        "cat <<<'x' y",
         "cat 10>x",
         "git status 2>/dev/null",
         "git status \\\n2>&1",
@@ -1659,7 +1836,13 @@ PLUGIN_CACHE_REVIEW = (
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker status",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op x",
-        "uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect",
+        "~/.claude/magpie/adversarial-review/launcher/adversarial-review detect",
+        "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool --tool vulnogram check --pmc x",
+        # Without the plugin the skills run a checkout's cve-tool inside the sandbox.
+        "uv run --project tools/cve-tool cve-tool which",
+        "uv run --project ~/.cache/apache-magpie/framework/current/tools/cve-tool cve-tool which",
+        "cve-tool which",
+        "~/.claude/plugins/cache/x/1.0/tools/adversarial-review/launcher/adversarial-review detect",
         # Not a dispatcher launch: tests, builds and other tools stay untouched.
         "uv run --project tools/vetted-ops pytest -k vetted-op-read",
         "uv run --directory tools/vetted-ops --group dev pytest",
@@ -1684,6 +1867,16 @@ def test_vetted_ops_spelling_allows(command):
         "uv run --project ./tools/vetted-ops vetted-op-tracker status",
         "uv run --project plugins/magpie-vetted-ops/tools/vetted-ops vetted-op x",
         "uvx --from /home/alice/.claude/magpie/adversarial-review adversarial-review detect",
+        # A tool with a launcher is not started with uv from the stable path.
+        "uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect",
+        "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool which",
+        "uvx --from=~/.claude/magpie/security-tools/cve-tool cve-tool which",
+        "uvx --from tools/adversarial-review adversarial-review detect",
+        "/Users/alice/.claude/magpie/adversarial-review/launcher/adversarial-review detect",
+        "/home/alice/.claude/magpie/security-tools/cve-tool/launcher/cve-tool which",
+        "tools/adversarial-review/launcher/adversarial-review detect",
+        "tools/cve-tool/launcher/cve-tool which",
+        "env ~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool which",
         # The right base for the wrong dispatcher is still the wrong base.
         "uvx --from ~/.claude/magpie/vetted-ops adversarial-review detect",
         "cd /repo && uv run --project /Users/alice/.claude/magpie/vetted-ops vetted-op-read x",
@@ -2042,9 +2235,9 @@ def test_an_env_assignment_still_overrides():
 def test_vetted_ops_spelling_refuses_a_quoted_tilde(base):
     reason = agent_guard.dispatch(f"{base} vetted-op-read pr-view 1")
     assert reason and "quoted or escaped" in reason
-    # The same for the uv-launched tools that keep their uvx form.
-    review = base.replace("vetted-ops/launcher/vetted-op", "adversarial-review")
-    reason = agent_guard.dispatch(f"uvx --from {review} adversarial-review detect")
+    # The same for the launchers of the other tools.
+    review = base.replace("vetted-ops/launcher/vetted-op", "adversarial-review/launcher/adversarial-review")
+    reason = agent_guard.dispatch(f"{review} detect")
     assert reason and "quoted or escaped" in reason
 
 
@@ -2104,7 +2297,7 @@ def test_the_eval_wrapper_override():
 def test_vetted_ops_spelling_refuses_the_equals_form_with_a_tilde():
     # `--project=~/…` is not an assignment: the shell leaves the `~` alone.
     reason = agent_guard.dispatch("uvx --from=~/.claude/magpie/adversarial-review adversarial-review x")
-    assert reason and "quoted or escaped" in reason
+    assert reason and "through the launcher" in reason
     reason = agent_guard.dispatch("uv run --project=~/.claude/magpie/vetted-ops vetted-op-read x")
     assert reason and "through the launcher" in reason
 
@@ -2312,7 +2505,7 @@ def test_git_run_pins_each_config_key(monkeypatch, pin):
     assert seen["env"]["GIT_NO_LAZY_FETCH"] == "1"
 
 
-def test_non_git_run_keeps_the_inherited_environment(monkeypatch):
+def test_non_git_run_keeps_the_inherited_environment_but_path(monkeypatch):
     import subprocess
 
     seen = {}
@@ -2323,8 +2516,10 @@ def test_non_git_run_keeps_the_inherited_environment(monkeypatch):
 
     monkeypatch.setattr(agent_guard.subprocess, "run", fake_run)
     monkeypatch.setattr(agent_guard, "find_program", lambda name, cwd=None: f"/opt/bin/{name}")
+    monkeypatch.setenv("PATH", os.pathsep.join(["bin", "/usr/bin", "", "/bin"]))
     agent_guard._run(["gh", "--version"])
-    assert seen == {"args": ["/opt/bin/gh", "--version"], "env": None}
+    env = {**os.environ, "PATH": os.pathsep.join(["/usr/bin", "/bin"])}
+    assert seen == {"args": ["/opt/bin/gh", "--version"], "env": env}
 
 
 def _program(directory, name="gh"):
@@ -2383,6 +2578,55 @@ def test_find_program_skips_the_files_of_the_checkout_it_runs_in(monkeypatch, tm
     assert agent_guard.find_program("gh", str(tmp_path / "home")) == str(installed)
 
 
+def test_a_program_the_guard_starts_finds_none_of_the_project(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    own = _program(project / "node_modules" / ".bin", "helper")
+    installed = _program(tmp_path / "home" / ".local" / "bin")
+    installed.write_text("#!/bin/sh\nhelper\n")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own.parent), str(installed.parent)]))
+    assert agent_guard._run(["gh", "--version"]) is None
+    _program(installed.parent, "helper")
+    assert agent_guard._run(["gh", "--version"]) == "ran"
+
+
+@pytest.mark.parametrize(
+    ("variable", "event"),
+    [
+        ("CLAUDE_PROJECT_DIR", {"tool_name": "Bash", "tool_input": {"command": "true"}}),
+        ("GROK_WORKSPACE_ROOT", {"toolName": "run_terminal_command", "toolInput": {"command": "true"}}),
+    ],
+)
+def test_find_program_skips_the_project_the_harness_names(monkeypatch, tmp_path, variable, event):
+    project = tmp_path / "project"
+    (project / ".git").mkdir(parents=True)
+    (project / "sub").mkdir()
+    own = _program(project / "bin")
+    installed = _program(tmp_path / "home" / ".local" / "bin")
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own.parent), str(installed.parent)]))
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    monkeypatch.setenv(variable, str(project / "sub"))
+    handle = agent_guard.claude_event if "tool_name" in event else agent_guard.grok_event
+    try:
+        handle({**event, "cwd": str(tmp_path / "elsewhere")})
+        assert agent_guard.find_program("gh", str(tmp_path / "elsewhere")) == str(installed)
+        assert agent_guard._run(["gh", "--version"]) == "ran"
+    finally:
+        agent_guard.set_project_dir(None)
+
+
+def test_a_git_program_of_the_project_is_known(monkeypatch, tmp_path):
+    own = _program(tmp_path / "project" / "bin", "git-extra")
+    monkeypatch.chdir(tmp_path / "project")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own.parent), os.environ["PATH"]]))
+    monkeypatch.setattr(agent_guard, "_git_programs_cache", None)
+    assert agent_guard._is_git_program("extra")
+
+
 def test_find_program_keeps_the_programs_under_home(monkeypatch, tmp_path):
     installed = _program(tmp_path / ".local" / "bin")
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -2416,8 +2660,8 @@ READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller x
         f"{READ}; echo done",
         f"echo $({READ})",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller x rollup-append 1 A f.md && echo ok",
-        "uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --target branch 2>&1 | tail -5",
-        "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool fetch --cve-id X --state-only | cat",
+        "~/.claude/magpie/adversarial-review/launcher/adversarial-review run --target branch 2>&1 | tail -5",
+        "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool fetch --cve-id X --state-only | cat",
         "~/.claude/scripts/magpie-run-evals.sh suite && echo ok",
     ],
 )
@@ -2431,7 +2675,7 @@ def test_chained_exclusion_denies(command):
     "command",
     [
         READ,
-        "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool fetch --cve-id X --state-only",
+        "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool fetch --cve-id X --state-only",
         "~/.claude/scripts/magpie-run-evals.sh suite",
         # Not excluded launches: chaining them is fine.
         "cd tools/vetted-ops && uv run pytest -q | tail -3",
@@ -2584,3 +2828,35 @@ def test_a_segment_whose_words_were_rewritten_has_no_known_redirections():
     seg = agent_guard.split_segments("git -c alias.ci=commit ci -m x 2>/dev/null")[-1]
     assert seg.argv[3] == "commit"
     assert seg.redirections is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # A quoted or escaped space expands to nothing: the name is literal.
+        '"/tmp/a b/tool" --x',
+        "'/tmp/a b/tool' --x",
+        "/tmp/a\\ b/tool --x",
+        '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version',
+    ],
+)
+def test_a_literal_command_path_with_a_space_allows(command):
+    assert dispatch(command) is None
+
+
+def test_a_git_path_with_a_space_is_judged_by_the_git_rules():
+    reason = dispatch('"/tmp/a b/git" commit --no-verify')
+    assert reason and "agent-guard[no-verify]" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        '"/tmp/$DIR/a b/tool" --x',
+        '"/tmp/a b/$(echo git)" push',
+        "/tmp/a\\ b/gi? push",
+    ],
+)
+def test_an_expansion_in_a_path_with_a_space_is_refused(command):
+    reason = dispatch(command)
+    assert reason and "agent-guard[expansion]" in reason

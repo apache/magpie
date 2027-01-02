@@ -40,9 +40,9 @@ guard is an additional boundary, not a replacement for the dispatcher.
 | Surface | Grok contract | Magpie integration |
 |---|---|---|
 | Hook event | `PreToolUse` | `agent-guard` |
-| Shell matcher | `Bash` | marketplace plugin or setup-installed project hook |
-| Captured shell tool | `run_terminal_command` | reads `toolInput.command` |
-| Workspace path | `GROK_WORKSPACE_ROOT` | source/snapshot project hook |
+| Shell matcher | `Bash` and `monitor` | marketplace plugin or setup-installed project hook |
+| Captured shell tools | `run_terminal_command`, `monitor` | reads `toolInput.command` |
+| Workspace path | `GROK_WORKSPACE_ROOT` | snapshot project hook |
 | Plugin path | `GROK_PLUGIN_ROOT` | marketplace/plugin hook |
 | Deny | JSON decision with reason | shared `evaluate()` result |
 | Allow | exit 0 | shared `evaluate()` result |
@@ -68,6 +68,14 @@ A real `PreToolUse` payload captured on 2026-10-08 is retained in
 The capture was triggered by asking Grok to run `pwd`.
 The captured event reported `toolName: "run_terminal_command"` and placed the
 shell command in `toolInput.command`.
+
+Grok Build 1.0.106 (`f5c6f2a85b5a`) also runs a shell command from its `monitor` tool,
+which runs a script in the background and reports the lines it prints.
+Its event reports `toolName: "monitor"` with the command in `toolInput.command`
+(captured 2026-12-28, also in `test_grok.py`).
+Grok maps the Claude Code matcher `Bash` to `run_terminal_command` but does not map `Monitor` to `monitor`,
+so the plugin hook and both templates name `monitor` themselves.
+On 1.0.106 the guard denied `git commit --no-verify --dry-run` through both tools.
 
 ## Installation
 
@@ -95,7 +103,9 @@ That avoids running the same guard twice.
 Source-style adopters that do not use the marketplace plugin may install the
 project-hook template from
 `plugins/magpie-setup/templates/grok-agent-guard-hook.json`.
-It resolves the guard through `GROK_WORKSPACE_ROOT` and invokes `--grok`.
+It invokes `--grok` on the [staged guard engine](../../setup/staged-guard-engine.md#the-framework-checkout) that
+`~/.local/share/apache-magpie/grok/agent-guard/current` names, never on the working tree's own `tools/`,
+and blocks every shell call (a JSON `deny` with exit 2) until you stage a copy.
 
 ### Pinned snapshot
 
@@ -124,7 +134,7 @@ because xAI is not in the default-approved set, skills that read `<private-list>
 
 ## Guard behavior
 
-For a relevant `run_terminal_command` event, the adapter passes the command and
+For a relevant `run_terminal_command` or `monitor` event, the adapter passes the command and
 optional string `cwd` to the harness-neutral `evaluate()` core.
 
 A denial emits a Grok deny decision containing the shared guard reason and exits

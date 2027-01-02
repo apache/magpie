@@ -30,10 +30,13 @@ else, so the same tree always yields the same score:
     for a concrete backend), and ``**Vendor:**`` (the backend identity,
     or ``agnostic`` for an interface; a tool that ships several
     independent backends lists them joined by ``+``, and each counts
-    as a vendor). An optional ``**Coverage:**``
-    of ``partial`` / ``partial-read-only`` marks a foundation that
-    implements only part of its contracts; it is reported but never
-    counted as a backend vendor.
+    as a vendor). A contract interface backed by a JSON adapter
+    registry (such as ``tools/hook-manager/registry.json``) also
+    declares ``**Registry:** <file>``, and each key under its
+    ``adapters`` object counts as a shipping backend vendor. An optional
+    ``**Coverage:**`` of ``partial`` / ``partial-read-only`` marks a
+    foundation that implements only part of its contracts; it is
+    reported but never counted as a backend vendor.
 2.  ``skills/*/SKILL.md`` — the ``organization:`` frontmatter field
     (declared org scope) plus the skill body (scanned for the concrete
     backends it names).
@@ -106,7 +109,7 @@ CONTRACT_POLICY: dict[str, tuple[str, str]] = {
     ),
     "contract:security-cross-ref": (
         VENDOR_BACKED,
-        "Vulnerability database / cross-reference alias lookup (OSV.dev / NVD)",
+        "Vulnerability database / cross-reference alias lookup (OSV.dev / GitHub Advisory Database)",
     ),
     "contract:typed-decision": (
         VENDOR_BACKED,
@@ -187,6 +190,7 @@ CONTRACT_USAGE_TOKENS: dict[str, tuple[str, ...]] = {
 _CAP_RE = re.compile(r"^\*\*Capability:\*\*[ \t]+(.+)$", re.MULTILINE)
 _KIND_RE = re.compile(r"^\*\*Kind:\*\*[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 _VENDOR_RE = re.compile(r"^\*\*Vendor:\*\*[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+_REGISTRY_RE = re.compile(r"^\*\*Registry:\*\*[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 _COVERAGE_RE = re.compile(r"^\*\*Coverage:\*\*[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 _ORG_RE = re.compile(r"^organization:[ \t]*(.+?)[ \t]*$", re.MULTILINE)
 
@@ -325,6 +329,84 @@ def _parse_capabilities(raw: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in raw.split("+") if part.strip())
 
 
+def _load_registry_tool(
+    tool_dir: Path,
+    tool_name: str,
+    contracts: tuple[str, ...],
+    raw_registry: str,
+    coverage: str,
+) -> ToolMeta:
+    """Load backend adapters declared via ``**Registry:**`` inside ``tools/<name>/``."""
+    reg_rel = raw_registry.strip().strip("`").strip()
+    if not reg_rel:
+        raise ValueError(f"tools/{tool_name}: **Registry:** must name a JSON file")
+    resolved_dir = tool_dir.resolve()
+    reg_path = (resolved_dir / reg_rel).resolve()
+    if not reg_path.is_relative_to(resolved_dir) or not reg_path.is_file():
+        raise ValueError(
+            f"tools/{tool_name}: **Registry:** '{reg_rel}' must name an existing file inside "
+            f"tools/{tool_name}/"
+        )
+    try:
+        payload = json.loads(reg_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"tools/{tool_name}: **Registry:** '{reg_rel}' is not valid JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError(f"tools/{tool_name}: **Registry:** '{reg_rel}' must be a JSON object")
+    adapters = payload.get("adapters")
+    if not isinstance(adapters, dict) or not adapters:
+        raise ValueError(
+            f"tools/{tool_name}: **Registry:** '{reg_rel}' must contain a non-empty 'adapters' object"
+        )
+    seen: dict[str, str] = {}
+    for name, entry in adapters.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' has an empty adapter key {name!r}"
+            )
+        if any(ord(ch) < 0x20 or ch == "|" for ch in name):
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter key {name!r} "
+                "contains a control character or '|', which would break the generated "
+                "score table"
+            )
+        normalized = name.strip().casefold()
+        if normalized in seen:
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' has duplicate "
+                f"adapter names {seen[normalized]!r} and {name!r} (names are "
+                "compared after trimming whitespace and ignoring case)"
+            )
+        seen[normalized] = name
+        if normalized == AGNOSTIC.casefold() or "+" in name.strip():
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter key "
+                f"{name!r} cannot be '{AGNOSTIC}' or contain '+'"
+            )
+        if not isinstance(entry, dict):
+            entry_type = {
+                bool: "boolean",
+                float: "number",
+                int: "number",
+                list: "array",
+                str: "string",
+                type(None): "null",
+            }.get(type(entry), type(entry).__name__)
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter {name!r} "
+                f"must be a JSON object, got {entry_type}"
+            )
+    vendors = sorted(name.strip() for name in adapters)
+    rel_name = reg_path.relative_to(resolved_dir).as_posix()
+    return ToolMeta(
+        name=f"{tool_name}/{rel_name}",
+        contracts=contracts,
+        kind=IMPLEMENTATION,
+        vendor=" + ".join(vendors),
+        coverage=coverage,
+    )
+
+
 def load_tools(repo_root: Path) -> list[ToolMeta]:
     """Read every ``tools/*/README.md`` that declares a ``contract:*`` capability."""
     tools: list[ToolMeta] = []
@@ -374,6 +456,9 @@ def load_tools(repo_root: Path) -> list[ToolMeta]:
                 coverage=coverage,
             )
         )
+        reg_m = _REGISTRY_RE.search(text)
+        if reg_m:
+            tools.append(_load_registry_tool(readme.parent, name, contracts, reg_m.group(1), coverage))
     return tools
 
 

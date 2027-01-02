@@ -29,17 +29,20 @@ reviewed code change rather than a runtime decision.
 """
 
 import contextlib
+import fnmatch
 import json
 import os
 import re
 import stat as stat_mod
+import subprocess
 import time
 import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
+from urllib.parse import quote
 
 from . import cve_tool, procedures
 from .procedures import Plan
@@ -95,6 +98,7 @@ _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,100}$")
 
 #: A full or short git commit hash.
 _COMMIT_HASH = re.compile(r"^[0-9a-f]{7,64}$")
+_FULL_COMMIT = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 #: A mailing-list archive thread id (lists.apache.org).
@@ -195,6 +199,22 @@ def ref(value: str) -> str:
     if ".." in value:
         raise ParamError(f"path traversal in git ref: {value!r}")
     return _check(_REF, value, "git ref")
+
+
+#: A `branch-heads` glob: the branch-name rule `[git] pr_base` uses
+#: (`git_ops._BRANCH`, so `/` as in `release/1.x`) with `*` allowed anywhere, the
+#: first character included (`*-stable`). Never whitespace, `:` or a leading dash.
+_BRANCH_GLOB = re.compile(r"^[A-Za-z0-9*][A-Za-z0-9._/+*-]{0,199}$")
+
+
+def branch_pattern(value: str) -> str:
+    """A `branch-heads` glob, matched client-side; it never reaches a URL, and still refuses `..`."""
+    if ".." in value:
+        raise ParamError(f"path traversal in branch pattern: {value!r}")
+    checked = _check(_BRANCH_GLOB, value, "branch pattern")
+    if checked.endswith(("/", ".", ".lock")) or "//" in checked:
+        raise ParamError(f"invalid branch pattern: {value!r}")
+    return checked
 
 
 def repo_path(value: str) -> str:
@@ -313,8 +333,33 @@ def version(value: str) -> str:
     return _check(_VERSION, value, "version")
 
 
+def _ghsa_packages(value: str) -> str:
+    """Validate each name@version in a GitHub advisory package query."""
+    entries = value.split(",", 100)
+    if len(entries) > 100:
+        raise ParamError("at most 100 package versions are allowed per query")
+    for entry in entries:
+        name, separator, release = entry.rpartition("@")
+        if not separator or not name or not release:
+            raise ParamError("each package entry must have a name and version (name@version)")
+        package_name(name)
+        version(release)
+    return value
+
+
+def _ghsa_advisory_type(value: str) -> str:
+    if value not in ("reviewed", "malware"):
+        raise ParamError("advisory_type must be 'reviewed' or 'malware'")
+    return value
+
+
 def commit_hash(value: str) -> str:
     return _check(_COMMIT_HASH, value, "commit hash")
+
+
+def full_commit(value: str) -> str:
+    """A commit's full hash, never an abbreviation."""
+    return _check(_FULL_COMMIT, value, "full commit hash")
 
 
 def sha256(value: str) -> str:
@@ -938,8 +983,9 @@ class Op:
     #: returns the value or raises `ParamError`, like the shared validators.
     validators: dict[str, Callable[[str], str]] = field(default_factory=dict)
     #: Checks the body bytes before anything runs (a JSON document's shape, for
-    #: one); receives the body and the other validated parameters, and raises
-    #: `ParamError` to refuse.
+    #: one); receives the body and the other validated parameters, with the
+    #: policy's ``upstream_repo`` added under that key, and raises `ParamError`
+    #: to refuse.
     check_body: Callable[[bytes, dict[str, str]], None] | None = None
     #: For a ``gh`` read: turns the command's output into what the caller sees,
     #: so a field the caller must not receive (an issue body) never reaches it.
@@ -1438,6 +1484,133 @@ _register(
             f"repos/{_upstream(cfg)}/git/matching-refs/tags/{prefix}",
             "--jq",
             ".[].ref",
+        ],
+    )
+)
+
+# ---- release branches and the ASF actions allowlist -----------------------
+#
+# `branch-heads` serves the repo-hardening audit's live-release-branch list;
+# the `asf-allowlist*` ops serve H-ASF-06 (docs/designs/2026-12-30-pin-release-branches.md).
+# The allowlist ops address one fixed repository and issue: no parameter steers them.
+
+#: Every upstream branch with its head commit, one page of the `refs` connection
+#: at a time (`gh --paginate` fills `$endCursor`).
+_BRANCH_HEADS_QUERY = (
+    "query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){"
+    'refs(refPrefix:"refs/heads/",first:100,after:$endCursor){pageInfo{hasNextPage endCursor} '
+    "nodes{name target{... on Commit{oid committedDate}}}}}}"
+)
+
+
+def _branch_heads_argv(cfg: dict[str, str], pattern: str) -> list[str]:
+    owner, name = _owner_name(_upstream(cfg))
+    return [
+        "gh",
+        "api",
+        "graphql",
+        "--paginate",
+        "-F",
+        f"owner={owner}",
+        "-F",
+        f"name={name}",
+        "-f",
+        f"query={_BRANCH_HEADS_QUERY}",
+        "--jq",
+        # One compact JSON object per line; `render` keeps the matching names.
+        ".data.repository.refs.nodes[] | {name, sha: .target.oid, committed: .target.committedDate} | tojson",
+    ]
+
+
+def _branch_heads_render(output: bytes, params: dict[str, str]) -> bytes:
+    """Keep the branches whose name matches the glob (`fnmatchcase`: `*` crosses `/`)."""
+    pattern = params["pattern"]
+    kept: list[str] = []
+    for line in output.decode("utf-8", "replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            head = json.loads(line)
+        except ValueError:
+            raise OutputRefused(
+                "branch-heads: the refs read did not return one JSON object per line"
+            ) from None
+        if not isinstance(head, dict) or not isinstance(head.get("name"), str):
+            raise OutputRefused("branch-heads: a ref without a name came back")
+        if fnmatch.fnmatchcase(head["name"], pattern):
+            kept.append(json.dumps({k: head.get(k) for k in ("name", "sha", "committed")}))
+    return "".join(f"{line}\n" for line in kept).encode()
+
+
+_register(
+    Op(
+        name="branch-heads",
+        params=("pattern",),
+        summary="List upstream branches matching a glob, with head SHA and commit date (release-branch liveness).",
+        validators={"pattern": branch_pattern},
+        build=_branch_heads_argv,
+        render=_branch_heads_render,
+    )
+)
+
+#: The repository holding the ASF GitHub Actions allowlist, and its tracking issue.
+ASF_ALLOWLIST_REPO = "apache/infrastructure-actions"
+ASF_ALLOWLIST_ISSUE = "666"
+#: The first line of every Magpie comment on a sub-issue starts so, before the repository it reports.
+ASF_REPORT_MARKER = "<!-- magpie-h-asf-06:"
+
+_register(
+    Op(
+        name="asf-allowlist",
+        params=(),
+        summary="Fetch the ASF GitHub Actions allowlist (actions.yml of apache/infrastructure-actions), raw.",
+        build=lambda cfg: [
+            "gh",
+            "api",
+            f"repos/{ASF_ALLOWLIST_REPO}/contents/actions.yml",
+            "-H",
+            "Accept: application/vnd.github.raw",
+        ],
+    )
+)
+
+#: The sub-issues of the allowlist's tracking issue, each with its last 100
+#: comments. Owner, name and number are fixed in the text, never variables.
+_ASF_SUB_ISSUES_QUERY = (
+    'query{repository(owner:"apache",name:"infrastructure-actions"){'
+    f"issue(number:{ASF_ALLOWLIST_ISSUE}){{subIssues(first:100){{pageInfo{{hasNextPage}} "
+    "nodes{number title body state comments(last:100){totalCount nodes{author{login} body}}}}}}}"
+)
+
+
+_register(
+    Op(
+        name="asf-allowlist-issues",
+        params=(),
+        summary=(
+            "List the sub-issues of apache/infrastructure-actions#666, with only the comments "
+            "carrying Magpie's H-ASF-06 marker."
+        ),
+        build=lambda cfg: [
+            "gh",
+            "api",
+            "graphql",
+            "-f",
+            f"query={_ASF_SUB_ISSUES_QUERY}",
+            "--jq",
+            # Fail loudly rather than answer with part of the list: a missing
+            # sub-issue hides an action. A sub-issue with more comments than the
+            # read returns says so in `comments_complete`, since an older marker
+            # comment may be among those left out.
+            (
+                ".data.repository.issue.subIssues as $s"
+                ' | if $s.pageInfo.hasNextPage then error("asf-allowlist-issues: more than 100 sub-issues; '
+                'the list would be incomplete") else'
+                " [$s.nodes[] | {number, title, body, state, comments: [.comments.nodes[]"
+                f' | select(.body | split("\\n")[0] | startswith("{ASF_REPORT_MARKER}"))'
+                " | {author: (.author.login // null), body}],"
+                " comments_complete: (.comments.totalCount <= 100)}] end"
+            ),
         ],
     )
 )
@@ -2201,6 +2374,34 @@ _register(
 
 _register(
     Op(
+        name="pr-list-milestone",
+        params=("milestone", "base"),
+        summary="List upstream PRs merged into a base branch under a configured milestone, oldest merge first.",
+        enums={"milestone": "milestones"},
+        build=lambda cfg, milestone, base: [
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            _upstream(cfg),
+            "--state",
+            "merged",
+            "--base",
+            base,
+            "--search",
+            f'milestone:"{milestone}"',
+            "--limit",
+            "1000",
+            "--json",
+            "number,title,mergeCommit,mergedAt,labels",
+            "--jq",
+            "sort_by(.mergedAt)",
+        ],
+    )
+)
+
+_register(
+    Op(
         name="pr-diff",
         params=("number",),
         summary="Read one upstream PR's diff.",
@@ -2573,20 +2774,27 @@ _register(
 _register(
     Op(
         name="pr-review-approve",
-        params=("number", "body"),
+        params=("number", "head_sha", "body"),
+        validators={"head_sha": full_commit},
         writes=True,
-        summary="Submit an approving review on an upstream PR from a body file.",
+        summary="Submit an approving review of one commit of an upstream PR from a body file.",
         body_files=("body",),
-        build=lambda cfg, number, body: [
+        # The reviews endpoint, because `gh pr review` cannot name the commit
+        # and approves whatever the head is by then.
+        build=lambda cfg, number, head_sha, body: [
             "gh",
-            "pr",
-            "review",
-            number,
-            "--repo",
-            _upstream(cfg),
-            "--approve",
-            "--body-file",
-            body,
+            "api",
+            "--method",
+            "POST",
+            f"repos/{_upstream(cfg)}/pulls/{number}/reviews",
+            "-f",
+            "event=APPROVE",
+            "-f",
+            f"commit_id={head_sha}",
+            "-F",
+            f"body=@{body}",
+            "--jq",
+            ".html_url",
         ],
     )
 )
@@ -2880,6 +3088,90 @@ _register(
             number,
             "--repo",
             _upstream(cfg),
+            "--body-file",
+            body,
+        ],
+    )
+)
+
+
+def run_gh(
+    argv: list[str], *, stdin: bytes | None = None, capture: bool = False, quiet: bool = False
+) -> subprocess.CompletedProcess[bytes]:
+    """
+    Run one ``gh`` command the way the dispatcher runs a ``gh`` operation.
+
+    No shell, the body (if any) on stdin, and the dispatcher's own environment, whose
+    ``PATH`` ``programs.restrict_path`` has already reduced. A check an operation makes
+    before it runs goes through here too, so it reaches the same host as the operation.
+    """
+    if argv[:1] != ["gh"]:
+        raise ParamError(f"run_gh runs gh only, not {argv[:1]!r}")
+    kwargs: dict[str, Any] = {"check": False, "input": stdin}
+    if capture:
+        kwargs["stdout"] = subprocess.PIPE
+    if quiet:
+        kwargs["stderr"] = subprocess.DEVNULL
+    return subprocess.run(argv, **kwargs)
+
+
+def _asf_sub_issue_numbers() -> set[str]:
+    """
+    The current sub-issues of the allowlist's tracking issue, read through ``gh``.
+
+    Any failure to read or parse refuses: an unknown list never admits an issue.
+    """
+    argv = [
+        "gh",
+        "api",
+        f"repos/{ASF_ALLOWLIST_REPO}/issues/{ASF_ALLOWLIST_ISSUE}/sub_issues",
+        "--paginate",
+        "--jq",
+        ".[].number",
+    ]
+    done = run_gh(argv, capture=True, quiet=True)
+    if done.returncode != 0:
+        raise ParamError(f"could not list the sub-issues of {ASF_ALLOWLIST_REPO}#{ASF_ALLOWLIST_ISSUE}")
+    return {line.strip() for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip()}
+
+
+def asf_sub_issue(value: str) -> str:
+    """An issue number that is a current sub-issue of apache/infrastructure-actions#666."""
+    checked = number(value)
+    if checked not in _asf_sub_issue_numbers():
+        raise ParamError(
+            f"issue {checked} is not a current sub-issue of {ASF_ALLOWLIST_REPO}#{ASF_ALLOWLIST_ISSUE}"
+        )
+    return checked
+
+
+def _check_asf_report_body(body: bytes, params: dict[str, str]) -> None:
+    """The body's first line has to be the marker for the repository this policy serves."""
+    expected = f"{ASF_REPORT_MARKER} {_upstream(params)} -->"
+    first = body.split(b"\n", 1)[0].removesuffix(b"\r").decode("utf-8", "replace")
+    if first != expected:
+        raise ParamError(f"the comment's first line must be exactly {expected!r}, got {first[:120]!r}")
+
+
+_register(
+    Op(
+        name="asf-allowlist-report",
+        params=("sub_issue", "body"),
+        writes=True,
+        summary=(
+            "Post Magpie's H-ASF-06 report on a sub-issue of apache/infrastructure-actions#666 "
+            "from a body file whose first line names the upstream repo."
+        ),
+        validators={"sub_issue": asf_sub_issue},
+        body_files=("body",),
+        check_body=_check_asf_report_body,
+        build=lambda cfg, sub_issue, body: [
+            "gh",
+            "issue",
+            "comment",
+            sub_issue,
+            "--repo",
+            ASF_ALLOWLIST_REPO,
             "--body-file",
             body,
         ],
@@ -3610,6 +3902,138 @@ _register(
             "url": f"{cfg['cve_services_api']}/cve/{cve_id}",
             "method": "GET",
         },
+    )
+)
+
+# ---- GitHub Advisory Database reads ---------------------------------------
+
+_GHSA_API_GET = ("gh", "api", "--hostname", "github.com", "--method", "GET")
+#: OSV's ecosystem name -> GitHub's name, the release form GitHub matches there, and an example.
+#: For the other forms GitHub can leave advisories out, often all of them, with no error. That reads
+#: like "not affected", so the package reads refuse them. Checked against the live API.
+_GHSA_ECOSYSTEMS = {
+    "PyPI": ("pip", r"v?[0-9][^+]*", "requests@2.31.0"),
+    "Maven": ("maven", r".+", "org.example:lib@1.2.0"),
+    "npm": ("npm", r"v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+].+)?", "@scope/name@1.2.0"),
+    "Go": ("go", r"v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+].+)?", "golang.org/x/net@v0.17.0"),
+    "crates.io": ("rust", r"[0-9].*", "tokio@1.2.0"),
+    "NuGet": ("nuget", r"[0-9].*", "Newtonsoft.Json@13.0.1"),
+    "RubyGems": ("rubygems", r"[0-9][^-]*", "nokogiri@1.13.0"),
+    "Packagist": ("composer", r"[0-9][^+]*", "laravel/framework@8.0.0"),
+    "Hex": ("erlang", r"[0-9].*", "phoenix@1.7.0"),
+    "Pub": ("pub", r"[0-9].*", "http@0.13.3"),
+    "GitHub Actions": ("actions", r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-.+)?", "actions/checkout@v4.2.0"),
+    "SwiftURL": ("swift", r"[0-9].*", "github.com/vapor/vapor@4.0.0"),
+}
+
+#: GitHub answers a longer request URL with HTTP 414. The list is sent in it.
+_GHSA_AFFECTS_LIMIT = 7000
+
+
+def _ghsa_known_name(name: str, gh_ecosystem: str) -> bool:
+    """Whether GitHub can have advisories under this form of a name."""
+    if gh_ecosystem == "actions":
+        # Advisories are for the repository, not for an action in one of its folders.
+        return name.count("/") == 1
+    if gh_ecosystem == "swift":
+        return "://" not in name and not name.endswith(".git")
+    return True
+
+
+def _ghsa_package_argv(
+    packages: str, ecosystem: str, advisory_type: str, *, with_versions: bool
+) -> list[str]:
+    if ecosystem not in _GHSA_ECOSYSTEMS:
+        supported = ", ".join(_GHSA_ECOSYSTEMS)
+        raise ParamError(
+            f"GitHub Advisory Database does not support ecosystem {ecosystem!r}. Supported: {supported}"
+        )
+    gh_ecosystem, release_form, example = _GHSA_ECOSYSTEMS[ecosystem]
+    for entry in packages.split(","):
+        name, _, release = entry.rpartition("@") if with_versions else (entry, "", "")
+        if not _ghsa_known_name(name, gh_ecosystem) or (
+            with_versions and not re.fullmatch(release_form, release)
+        ):
+            raise ParamError(
+                f"GitHub can miss advisories for {entry!r}; "
+                f"for {ecosystem} write the package and its release like {example!r}"
+            )
+    affects = packages
+    if gh_ecosystem == "pip" and not with_versions:
+        # PyPI treats `-`, `_` and `.` as equal and GitHub does not, so ask for each of them.
+        variants = [re.sub(r"[-_.]+", separator, packages) for separator in "-_."]
+        affects = ",".join(dict.fromkeys([packages, *variants]))
+    if len(quote(affects, safe="")) > _GHSA_AFFECTS_LIMIT:
+        raise ParamError("the package list is too long for one request; split it into several queries")
+    # gh encodes field values, including '+' in a version, and follows every page.
+    return [
+        *_GHSA_API_GET,
+        "advisories",
+        "-f",
+        f"ecosystem={gh_ecosystem}",
+        "-f",
+        f"affects={affects}",
+        "-f",
+        f"type={advisory_type}",
+        "-F",
+        "is_withdrawn=false",
+        "-F",
+        "per_page=100",
+        "--paginate",
+        "--slurp",
+    ]
+
+
+_register(
+    Op(
+        name="ghsa-get",
+        params=("ghsa",),
+        summary="Read one published GitHub advisory by GHSA ID.",
+        build=lambda cfg, ghsa: [*_GHSA_API_GET, f"advisories/{ghsa}"],
+    )
+)
+
+_register(
+    Op(
+        name="ghsa-find-cve",
+        params=("cve_id",),
+        summary="Find GitHub advisories for a published CVE ID.",
+        build=lambda cfg, cve_id: [
+            *_GHSA_API_GET,
+            "advisories",
+            "-f",
+            f"cve_id={cve_id}",
+            "-F",
+            "per_page=100",
+            "--paginate",
+            "--slurp",
+        ],
+    )
+)
+
+_register(
+    Op(
+        name="ghsa-list-package",
+        params=("package_name", "ecosystem", "advisory_type"),
+        summary="List reviewed or malware GitHub advisories that affect a package at any version.",
+        enums={"ecosystem": "ecosystems"},
+        validators={"advisory_type": _ghsa_advisory_type},
+        build=lambda cfg, package_name, ecosystem, advisory_type: _ghsa_package_argv(
+            package_name, ecosystem, advisory_type, with_versions=False
+        ),
+    )
+)
+
+_register(
+    Op(
+        name="ghsa-query-packages",
+        params=("packages", "ecosystem", "advisory_type"),
+        summary="Query reviewed or malware GitHub advisories for one or more package versions.",
+        enums={"ecosystem": "ecosystems"},
+        validators={"packages": _ghsa_packages, "advisory_type": _ghsa_advisory_type},
+        build=lambda cfg, packages, ecosystem, advisory_type: _ghsa_package_argv(
+            packages, ecosystem, advisory_type, with_versions=True
+        ),
     )
 )
 

@@ -16,6 +16,8 @@
 # under the License.
 """One pass case and one case per blocker for every skill's Step 0 rules."""
 
+from pathlib import Path
+
 import pytest
 
 from conftest import BUILD_SOURCE_ONLY, WAVE_BUILD
@@ -671,6 +673,29 @@ def test_verify_rc_keyserver_defaults(project, preflight):
     assert result["values"]["keyserver"] == "keys.openpgp.org"
 
 
+ATR_DIST = {"release_dist_backend": "atr", "atr_platform_url": "https://releases.apache.org/"}
+
+
+@pytest.mark.parametrize(
+    ("config", "url"),
+    [
+        (ATR_DIST, "https://releases.apache.org/vote/foo/1.1.0"),
+        (ATR_DIST | {"atr_project": "foo-providers"}, "https://releases.apache.org/vote/foo-providers/1.1.0"),
+    ],
+)
+def test_staging_url_under_atr_is_the_candidate_page(project, preflight, config, url):
+    for skill, *argv in (("rc-cut", "1.1.0", "rc1"), ("verify-rc", "1.1.0-rc1")):
+        result = preflight(project(config), skill, *argv)
+        assert result["ok"], result
+        assert result["values"]["staging_url"] == url
+
+
+def test_verify_rc_atr_without_platform_url_blocks(project, preflight):
+    result = preflight(project({"release_dist_backend": "atr"}), "verify-rc", "1.1.0-rc1")
+    blocked_on(result, "staging URL derived from atr_platform_url")
+    assert result["values"]["staging_url"] is None
+
+
 def test_verify_rc_missing_template(project, preflight):
     result = preflight(project(drop=("release_dist_url_template",)), "verify-rc", "1.1.0-rc1")
     blocked_on(result, "`release_dist_url_template`")
@@ -868,6 +893,22 @@ def test_release_branch_template_blocks_calver_without_override(project, preflig
     root = project({"release_branch_base": "v{X}-{Y}-stable"})
     blocked_on(preflight(root, "prepare", "2026-10-06"), "could not resolve {X}/{Y}")
     blocked_on(preflight(root, "rc-cut", "2026-10-06", "rc1"), "could not resolve {X}/{Y}")
+
+
+def test_rc_cut_forwards_release_branch_for_calendar_version(project, preflight, load):
+    root = Path(__file__).resolve().parents[3]
+    skill = root / "plugins/magpie-release-management/skills/rc-cut"
+    for filename, action in (("SKILL.md", "preflight"), ("build-configuration.md", "load")):
+        text = (skill / filename).read_text(encoding="utf-8")
+        command = text.partition(f"tools/release-config release-config {action}")[2].partition("```")[0]
+        assert "--skill rc-cut" in command, filename
+        assert "[--release-branch <branch>]" in command, filename
+
+    repo = project({"release_branch_base": "v{X}-{Y}-stable"})
+    args = ("rc-cut", "2026-10-06", "rc1", "--release-branch", "main")
+    result = preflight(repo, *args)
+    assert result["ok"], result
+    assert load(repo, *args)["metadata"]["release_branch"] == "main"
 
 
 def test_prepare_automated_signing_asf(project, preflight):

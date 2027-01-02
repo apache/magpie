@@ -89,11 +89,15 @@ grouped, prioritised report → wait for confirmation before any write.
   (`P0-skipped-gate`, remedied by one `if: always()` umbrella job as the only
   required context), cache entries that never restore (`P2-cache-miss`), and
   per-run `apt-get` installs (`P2-apt-install`) (#1783).
+  They also include required up-to-date branches (`P1-strict-checks`, reported only with evidence of cost, and not under a merge queue), full CI on every push to a release branch that lands changes in bursts (`P1-push-release`), pull request runs that continue after the merge (`P2-merged-runs`), and many backport pull requests on one release branch (`P3-backport-batch`, which proposes one sync pull request a committer fast-forwards to).
+  A `strict` or merge-queue setting that neither `.asf.yaml` nor a ruleset gives is reported as unknown, not off (#3693).
   `scripts/summarize_runs.py` summarises the run and job TSVs fetched in
   Step 1; the skill runs it from its
   `<framework>/plugins/magpie-repo-health/skills/workflow-optimization/scripts/`
   copy, which `magpie-security-tools` bundles, because the plugin cache a
   marketplace install uses is unreadable from the sandbox (#2522).
+  A job skipped by its `if:` is listed as `skipped` and left out of the job
+  count, the median and the short-job count (#3510).
   The GitHub Actions Policy, `.asf.yaml` and `creation_cap` checks
   run only when `project.md` declares `organization: ASF`.
 - Ninth skill: `repo-hardening-audit` (checks how a repository is set up
@@ -104,17 +108,40 @@ grouped, prioritised report → wait for confirmation before any write.
   the catalogue by `applies_to` through `repo-hardening-select`
   (`tools/repo-hardening/`), then runs the file and API checks and the combined report;
   it does not run the cloud adapters yet.
+  Under every profile it proposes the live release branches with `repo-hardening-branches plan`
+  (head commit at most a year old; the default branch is always covered and never asked about),
+  the maintainer confirms the list, `repo-hardening-select --release-branch` records it as `release_branches` (carried into the summary and the `hardening_branches` block of the state file, which the next audit's `plan --from-state` reads),
+  and the file checks read each confirmed branch's workflow files through `--branch-root`; a saved branch that vanished is dropped with a note
+  ([design](../../../docs/designs/2026-12-30-pin-release-branches.md)).
+  Under `asf` it saves the `asf-allowlist` and `asf-allowlist-issues` reads for H-ASF-06 and, once H-ASF-06 passes,
+  shows each drafted comment for a sub-issue of `apache/infrastructure-actions#666` and posts it with the vetted
+  `asf-allowlist-report` write only on the maintainer's yes.
+  Only when that operation is unavailable (unknown, or not granted) does it hand over a `gh issue comment` command for the maintainer's own terminal; never after a no, and never after the operation refuses the issue or the body.
+  A confirmed branch whose files were not read leaves H-WF-02 and H-ASF-06 UNKNOWN, so no comment is drafted;
+  the report replaces the recorded branch list only when the selection says the branches were confirmed in that run (`release_branches_confirmed`).
+  `plan` lists a branch whose name is not a plain ref under `unreadable` only, so the skill never puts such a name into a command.
+  `plan` says `settled: false` when a `branch-heads` read failed or is not granted (`--not-granted`, one line naming the grant), carries the earlier branches it could not verify under `unverified`, and the skill passes `--branches-confirmed` only on a settled plan, so a failed read never erases the recorded list.
+  Under `asf` the default branch's workflow files are read from upstream too, and `repo-hardening-check-files --default-branch <name> --branch-root <name>=<dir>` makes H-ASF-06 judge that copy (every other check reads the checkout);
+  without it H-ASF-06 judges the checkout and drafts no comment.
+  A branch directory with any file unread carries `.magpie-incomplete`, and the file checks treat it as a branch not read, so it never passes.
+  The comment names the default branch by name, skips closed sub-issues, and carries a workflow's version comment only when it reads as a version; why nothing was drafted goes in `asf_report_notes`, outside the length-capped evidence, whatever the status.
 - Tenth skill: `repo-hardening-apply` (turns the GAP measures of a
   `repo-hardening-audit` summary into file changes through the recipes of
   `repo-hardening-apply-files`; see [repo-hardening.md](repo-hardening.md)).
   `mode: Drafting`, `experimental`, invoked as `hardening-apply`. It commits locally through
   `vetted-op-git` after the user approves the diff and drafts the PR for the
   user to confirm; its settings step (under `self-admin`) and cloud drafts have shipped.
+  For each confirmed release branch it plans H-WF-02 alone (`--branch` with `--default-branch`, `--allowlist` under `asf`),
+  commits in a worktree at that branch's head, and opens one pull request per branch with `gh pr create --web --base <branch>`,
+  each confirmed on its own; the `target-branch` blocks for those branches go into the default-branch `dependabot.yml` change, and a Renovate configuration is never edited.
+  H-WF-02 planned on the default branch with release branches always brings H-DP-01 with it, even when only H-WF-02 was asked for; under Renovate the branches it leaves out are `manual` items.
+  Before a release branch no update bot will cover (the default-branch change declined, or Renovate leaving it out), the skill says its pins will not be kept current and asks whether to go on.
 - Skill `repo-hardening-guide` (a paced, resumable walk through hardening;
   see [repo-hardening.md](repo-hardening.md)).
   `mode: Triage`, `experimental`, invoked as `hardening-guide`.
   It asks how much explanation the maintainer wants, runs the audit's configuration, profile and project-type steps, plans the open measures within the target level by priority,
   and walks them one at a time, handing each chosen measure to `hardening-apply`.
+  It runs the audit's release-branch step and offers *Change the branches* at the plan question.
   It changes nothing itself and can be paused at any question; the session is kept in the repo-health state file by `repo-hardening-guide`.
   Docs: `docs/repo-health/hardening-guide.md`.
 - Design docs: `docs/repo-health/README.md` — family overview and the

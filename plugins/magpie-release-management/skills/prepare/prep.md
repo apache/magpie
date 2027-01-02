@@ -3,6 +3,9 @@
 
 # Step 2 — Draft the prep PR (sub-command: `prep`)
 
+**Start with a backport sync.** When `<release-branch-base>` is a release branch, run [`release-backport-sync`](../backport-sync/SKILL.md) for the line's `vX-Y-test` branch first and land its PR,
+so the prep covers every merged change of the release's milestone.
+
 `prepare <command>` below stands for
 `uv run --project <framework>/tools/release-management release-management prepare <command>`
 ([`tools/release-management`](../../../../tools/release-management/README.md#prepare)); every command prints JSON and runs nothing,
@@ -19,6 +22,10 @@ gh api -H "Accept: application/vnd.github.raw+json" 'repos/<upstream>/contents/<
 
 Every path and ref this step and 2c put in a `gh api` URL must match `^[A-Za-z0-9._/-]+$`, must not start with `-` and must not contain `..`;
 when one does not, stop and ask the user. Keep the URL in single quotes.
+
+An entry with a `<word>` part, such as `plugins/foo-<name>/plugin.json`, stands for every file with any name in that place.
+Read those from a local `<upstream>` clone at `<release-branch-base>`, with one quoted argument per entry:
+`'<manifest-file>=<clone>/<manifest-file>'`; `versions` and `category-x` expand it.
 
 Then read the version string each one carries:
 
@@ -164,7 +171,7 @@ exclusion matches; a quoted or expanded path stays sandboxed and every
 reviewer reports `unavailable`:
 
 ```bash
-uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --project-root <adopter-repo> --repo-dir <checkout-being-pushed> --base <pr-base-ref> --title "<pr-title>" --body-file <pr-body-file>
+~/.claude/magpie/adversarial-review/launcher/adversarial-review run --project-root <adopter-repo> --repo-dir <checkout-being-pushed> --base <pr-base-ref> --title "<pr-title>" --body-file <pr-body-file>
 ```
 
 The plugin points `~/.claude/magpie/adversarial-review` at its installed version

@@ -252,25 +252,31 @@ def test_a_realpath_first_on_path_is_not_run(tmp_path: Path) -> None:
 
 
 def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
-    bin_dir = _plant(tmp_path)
-    # What the launcher runs, alone in a directory, not their own: `uv python
-    # install` links a real python3.14 beside a standalone uv (~/.local/bin), a
-    # distribution ships one in /usr/bin, and the launcher would rightly run
-    # that one instead of refusing the planted copy.
-    tools = tmp_path / "tools"
-    tools.mkdir()
-    for tool in ("sh", "uv", "realpath"):
-        (tools / tool).symlink_to(Path(shutil.which(tool) or tool).resolve())
+    install = _managed_python()
+    if install is None:
+        pytest.skip("needs a uv-managed Python 3.14 to copy")
+    installs = tmp_path / "installs"
+    shutil.copytree(install, installs / install.name, symlinks=True)
+    # uv by its own path, with nothing else on PATH: `uv python install` links a
+    # real python3.14 beside a standalone uv (~/.local/bin), a distribution ships
+    # one in /usr/bin, and the launcher would rightly run that one instead of
+    # refusing the planted copy.
+    uv = Path(shutil.which("uv") or "uv").resolve()
+    text = LAUNCHER.read_text(encoding="utf-8")
+    lookup = "link=$(command -v uv 2>/dev/null) || link="
+    assert text.count(lookup) == 1
+    launcher = tmp_path / "launcher"
+    launcher.write_text(text.replace(lookup, f'link="{uv}"'), encoding="utf-8")
     # Nothing inherited: uv also finds a Python through the environment, an
     # active conda environment's CONDA_PREFIX for one.
     env = {
         "HOME": REAL_HOME,
-        "PATH": f"{bin_dir}{os.pathsep}{tools}",
+        "PATH": str(tmp_path / "none"),
         # uv writes a temporary file as it looks, and the launcher counts
         # TMPDIR among the directories the sandbox can write.
         "TMPDIR": str(tmp_path),
-        # An empty install directory: uv sees no managed Python, only PATH's.
-        "UV_PYTHON_INSTALL_DIR": str(tmp_path / "none"),
+        # The only Python uv sees.
+        "UV_PYTHON_INSTALL_DIR": str(installs),
         # uv colours its listing under FORCE_COLOR (as in CI); the launcher
         # must still read the paths out of it.
         "FORCE_COLOR": "1",
@@ -280,7 +286,7 @@ def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
     # "not installed", which proves nothing about refusing it.
     seen = subprocess.run(
         [
-            "uv",
+            str(uv),
             "python",
             "list",
             "--only-installed",
@@ -295,18 +301,153 @@ def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
         text=True,
         check=False,
     )
-    if str(bin_dir) not in seen.stdout:
+    if str(installs) not in seen.stdout:
         pytest.skip(f"uv does not list the planted copy here: {seen.stdout.strip() or seen.stderr.strip()}")
     done = subprocess.run(
-        ["sh", str(LAUNCHER), "-c", "pass"], env=env, capture_output=True, text=True, check=False
+        ["/bin/sh", str(launcher), "-c", "pass"],
+        cwd="/usr",
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if "sandbox can write" not in done.stderr:
         traced = subprocess.run(
-            ["sh", "-x", str(LAUNCHER), "-c", "pass"], env=env, capture_output=True, text=True, check=False
+            ["/bin/sh", "-x", str(launcher), "-c", "pass"],
+            cwd="/usr",
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         pytest.fail(f"uv listed:\n{seen.stdout}\nthe launcher, traced:\n{traced.stderr[-6000:]}")
     assert done.returncode == 2
     assert "uv python install 3.14" in done.stderr
+
+
+# --- which uv it starts, and with which PATH --------------------------------------
+
+
+def _script(path: Path, body: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def _start(
+    tmp_path: Path, cwd: Path, path: list[Path], extra: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run the launcher from ``cwd``, with a home of its own below ``tmp_path``.
+
+    The copy does not list the temporary directories: every path here is in one."""
+    text = LAUNCHER.read_text(encoding="utf-8")
+    listed = (
+        '"${TMPDIR:-/tmp}" /tmp /private/tmp /var/tmp /private/var/tmp /var/folders /private/var/folders '
+    )
+    assert text.count(listed) == 1
+    launcher = tmp_path / "launcher"
+    launcher.write_text(text.replace(listed, ""), encoding="utf-8")
+    env = {
+        "HOME": str(tmp_path / "home"),
+        "PATH": os.pathsep.join([*map(str, path), "/usr/bin", "/bin"]),
+        "TMPDIR": str(tmp_path),
+        **extra,
+    }
+    return subprocess.run(
+        ["/bin/sh", str(launcher), "-c", "pass"],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.fixture
+def tree(tmp_path: Path) -> Path:
+    """A home with a uv that writes its PATH down and names a Python there, a project with a bin directory, and another directory."""
+    root = tmp_path.resolve()
+    python = _script(root / "home/python/python3.14", "echo started")
+    _script(root / "home/.local/bin/uv", f'echo "$PATH" > "{root}/uv-path"\necho "{python}"')
+    (root / "home/project/.venv/bin").mkdir(parents=True)
+    (root / "home/other").mkdir()
+    return root
+
+
+@pytest.mark.parametrize("variable", [None, "CLAUDE_PROJECT_DIR", "GROK_WORKSPACE_ROOT"])
+@pytest.mark.parametrize("below", ["", "sub"])
+def test_a_uv_link_in_the_project_is_refused(tree: Path, variable: str | None, below: str) -> None:
+    project = tree / "home/project"
+    (project / "sub").mkdir()
+    link = project / ".venv/bin/uv"
+    link.symlink_to(_script(tree / "elsewhere/bin/uv", f'touch "{tree}/ran"'))
+    extra = {variable: str(project / below)} if variable else {}
+    cwd = tree / "home/other" if variable else project / below
+    done = _start(tree, cwd, [project / ".venv/bin", tree / "home/.local/bin"], extra)
+    assert done.returncode == 2, done.stderr
+    assert str(link) in done.stderr
+    assert not (tree / "ran").exists()
+
+
+@pytest.mark.parametrize("variable", [None, "CLAUDE_PROJECT_DIR", "GROK_WORKSPACE_ROOT"])
+def test_a_uv_link_in_the_project_root_is_refused(tree: Path, variable: str | None) -> None:
+    project = tree / "home/project"
+    link = project / "uv"
+    link.symlink_to(_script(tree / "elsewhere/bin/uv", f'touch "{tree}/ran"'))
+    extra = {variable: str(project)} if variable else {}
+    cwd = tree / "home/other" if variable else project
+    done = _start(tree, cwd, [project, tree / "home/.local/bin"], extra)
+    assert done.returncode == 2, done.stderr
+    assert f"refused the uv on PATH ({link})" in done.stderr
+    assert not (tree / "ran").exists()
+
+
+def test_uv_gets_a_path_without_the_project_root(tree: Path) -> None:
+    project = tree / "home/project"
+    done = _start(tree, project, [tree / "home/.local/bin", project], {})
+    assert done.returncode == 0, done.stderr
+    assert str(project) not in (tree / "uv-path").read_text().strip().split(os.pathsep)
+
+
+@pytest.mark.parametrize("cache", ["home/.cache", "caches"])
+def test_a_uv_link_in_a_cache_is_refused(tree: Path, cache: str) -> None:
+    link = tree / cache / "bin/uv"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(_script(tree / "elsewhere/bin/uv", f'touch "{tree}/ran"'))
+    path = [link.parent, tree / "home/.local/bin"]
+    done = _start(tree, tree / "home/other", path, {"XDG_CACHE_HOME": str(tree / "caches")})
+    assert done.returncode == 2, done.stderr
+    assert f"refused the uv on PATH ({link})" in done.stderr
+    assert not (tree / "ran").exists()
+
+
+def test_a_uv_link_in_a_temporary_directory_is_refused(tree: Path) -> None:
+    link = tree / "bin/uv"
+    link.parent.mkdir()
+    link.symlink_to("/usr/bin/true")
+    done = subprocess.run(
+        ["/bin/sh", str(LAUNCHER), "-c", "pass"],
+        cwd=tree / "home/other",
+        env={"HOME": str(tree / "home"), "PATH": f"{link.parent}:/usr/bin:/bin", "TMPDIR": str(tree)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 2, done.stderr
+    assert f"refused the uv on PATH ({link})" in done.stderr
+
+
+def test_uv_gets_a_path_without_what_the_sandbox_can_write(tree: Path) -> None:
+    project = tree / "home/project"
+    cache = tree / "home/.cache/bin"
+    cache.mkdir(parents=True)
+    path = [project / ".venv/bin", Path(".venv/bin"), cache, tree / "home/.local/bin"]
+    done = _start(tree, project, path, {})
+    assert done.returncode == 0, done.stderr
+    entries = (tree / "uv-path").read_text(encoding="utf-8").strip().split(os.pathsep)
+    assert entries[0] == str(tree / "home/.local/bin")
+    assert not [entry for entry in entries if ".venv" in entry or ".cache" in entry]
 
 
 @pytest.mark.parametrize("start", ["home", "above-home"])

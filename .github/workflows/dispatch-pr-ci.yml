@@ -68,8 +68,8 @@ jobs:
       contents: read
       # The comment linking the dispatched runs.
       pull-requests: write
-      # The `pending` status of each dispatched check, and the `skill-size`
-      # status when there is nothing to measure.
+      # The `pending` status of each dispatched check, the `skill-size` status
+      # when there is nothing to measure, and `fast-forward-only`.
       statuses: write
     steps:
       - name: Dispatch the required checks on the pull request branch
@@ -107,7 +107,7 @@ jobs:
           # step with the `results` of those jobs.
           checks_of() {
             case "$1" in
-              ci.yml) printf '%s\n' "prek / prek-ok" "tests / tests-ok" "codeql / codeql-ok" ;;
+              ci.yml) echo ci-ok ;;
               rat.yml) echo rat ;;
               zizmor.yml) echo zizmor ;;
               skill-size.yml) echo skill-size ;;
@@ -144,6 +144,13 @@ jobs:
               -f description="No skill or agent-instruction file changed" >/dev/null
             runs+="- \`skill-size.yml\`: not run, no skill or agent-instruction file changed"$'\n'
           fi
+          # These PRs are squash-merged, so they pass the status that holds the
+          # merge button on a fast-forward PR (`fast-forward-only.yml`), whose
+          # signal a PR opened with `GITHUB_TOKEN` does not start.
+          if [[ "$base" =~ ^v[0-9]+-[0-9]+-test$ ]]; then
+            gh api "repos/$REPO/statuses/$sha" -f state=success -f context=fast-forward-only \
+              -f description="This PR needs no fast-forward: squash-merge it as usual." >/dev/null
+          fi
 
           # Link the dispatched runs from the PR: until they finish and post
           # their statuses, the PR has no other way to reach them.
@@ -166,9 +173,9 @@ jobs:
           fi
 
           # Point each pending check at its job once the run has planned it:
-          # the job named as the check, or, for a gate check such as
-          # `prek / prek-ok`, the first job of its group (`prek / prek (hooks)`),
-          # where the work runs. Only a status that is still pending is
+          # the job named as the check, or, for a check named
+          # `<group> / <job>`, the first job of its group, where the work
+          # runs. Only a status that is still pending is
           # re-pointed, so a result its run already reported is never
           # overwritten. Prints the runs that still have a check to link.
           link_jobs() {

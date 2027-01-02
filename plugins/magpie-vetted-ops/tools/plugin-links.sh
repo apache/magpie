@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 #
-# Shared by the three SessionStart hooks. They run before a Python launcher
+# Shared by the three SessionStart hooks that keep fixed paths. They run before a Python launcher
 # is necessarily available, including on macOS without GNU sort. Each hook sets
 # its fixed PATH before it sources this file.
 
@@ -113,16 +113,20 @@ advance_link() (
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$destination" ]; then
     return 0
   fi
-  until mkdir "$lock" 2>/dev/null; do
-    # A killed hook may have left an empty lock directory behind.
-    if [ -n "$(find "$lock" -maxdepth 0 -type d -mmin +1 -print 2>/dev/null)" ]; then
-      rmdir "$lock" 2>/dev/null || true
+  # A file created exclusively, not a directory: two concurrent `mkdir` calls
+  # can both succeed on Ubuntu 26.04. The tests before it keep the redirection
+  # from opening a pipe or device that is already there.
+  until [ ! -e "$lock" ] && [ ! -L "$lock" ] && (set -C; : >"$lock") 2>/dev/null; do
+    # A killed hook may have left its lock behind; an older version's is an
+    # empty directory.
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +1 -print 2>/dev/null)" ]; then
+      rm -f "$lock" 2>/dev/null || rmdir "$lock" 2>/dev/null || true
     fi
     tries=$((tries + 1))
     [ "$tries" -lt 40 ] || { echo "magpie: $lock is held; leaving $link alone" >&2; return 0; }
     sleep 0.05
   done
-  trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+  trap 'rm -f "$lock" 2>/dev/null || true' EXIT
 
   if [ -L "$link" ]; then
     old=$(readlink "$link") || return 0
@@ -159,3 +163,63 @@ advance_link() (
   fi
   "$@" "$destination" "$link"
 )
+
+# real_dir <path>: create it if missing; fail unless it is a real directory the user owns.
+real_dir() {
+  local dir=$1 owner
+  [ -L "$dir" ] && return 1
+  # A concurrent session may win mkdir. Check the resulting directory either way.
+  [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null || true
+  [ ! -L "$dir" ] && [ -d "$dir" ] || return 1
+  # Not `stat`: GNU `stat -f` reports the file system, BSD `stat -c` does not exist.
+  # POSIX `find -user` takes a numeric uid on both, and never follows the link
+  # checked against above (no -L, no -H).
+  owner="$(find "$dir" -maxdepth 0 -user "$(id -u)" -print 2>/dev/null)"
+  [ -n "$owner" ]
+}
+
+# publish_uv_cache TOOL VERSION: the protected uv cache a tool's launcher runs uv on,
+# so a sandboxed command cannot influence the environment a command outside the
+# sandbox starts. Keep one directory per plugin version and point `current` at
+# the newest. A real directory at `current` is the operator's manual cache and is
+# left alone. Never fails: without the cache the launcher refuses to run and
+# names the command that creates it.
+publish_uv_cache() {
+  local base="$HOME/.local/share/apache-magpie" version=$2 dir name versions="" newest
+  local cache="$base/$1/uv-cache"
+  local current="$cache/current"
+  case "$version" in */* | .* | "") return 0 ;; esac
+  for dir in "$HOME/.local" "$HOME/.local/share" "$base" "$base/$1" "$cache"; do
+    real_dir "$dir" || return 0
+  done
+  if [ ! -e "$cache/$version" ] && [ ! -L "$cache/$version" ]; then
+    mkdir -m 700 "$cache/$version" 2>/dev/null || true
+  fi
+  [ -d "$cache/$version" ] && [ ! -L "$cache/$version" ] || return 0
+  [ ! -e "$current" ] || [ -L "$current" ] || return 0
+  for dir in "$cache"/*; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    name=${dir##*/}
+    [ "$name" = current ] || versions="$versions$name"$'\n'
+  done
+  newest=$(printf '%s' "$versions" | newest_version 2>/dev/null || true)
+  [ -n "$newest" ] || return 0
+  [ "$(readlink "$current" 2>/dev/null || true)" != "$cache/$newest" ] || return 0
+  # Swap the link in one step, so a launch never finds `current` missing
+  # (uv would create a real directory there). `ln -sfn` unlinks first, so it
+  # is only the fallback for when the launcher cannot start.
+  run_launcher -I -c '
+import os, sys
+target, link = sys.argv[1], sys.argv[2]
+tmp = f"{link}.tmp.{os.getpid()}"
+try:
+    os.symlink(target, tmp)
+    os.replace(tmp, link)
+except OSError:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+' "$cache/$newest" "$current" 2>/dev/null \
+    || ln -sfn "$cache/$newest" "$current" 2>/dev/null || true
+}

@@ -222,7 +222,7 @@ Before running its default behaviour, this skill consults
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/release-promote.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
+See [Project rules](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -272,7 +272,7 @@ Then read what the tool cannot see:
 
 1. **Planning issue found and carries `vote-passed`.**
    Either `--planning-issue <url>` was passed or the skill can locate an open planning issue on `<upstream>` matching `<version>` in its title.
-   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
+   An issue found by its title counts only when a committer opened it, decided by the [committer check](../../planning-issue-authors.md); otherwise show it to the RM and ask for `--planning-issue`.
 2. **Target URL not already populated.**
    For `svnpubsub` backend: attempt a non-mutating directory listing of `values.target_url`.
    A "does not exist" result (`svn: E200009`) is the normal starting state, not a blocker; promotion is what creates it.

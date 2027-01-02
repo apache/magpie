@@ -63,3 +63,17 @@ Magpie adds no OS-level sandbox for OpenCode: say that filesystem isolation need
 Offer `sandbox-lint --opencode opencode.json` for the `permission` policy, and do not require or write Claude configuration.
 Then guide the same two live probes through the active OpenCode session.
 After completing the OpenCode branch, stop before the Claude-specific procedure below.
+
+When the selected runtime is Freehand, follow [docs/adapters/harnesses/freehand.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/freehand.md).
+Freehand has **no built-in sandbox and no approval prompt**: Magpie adds no OS-level sandbox and no `freehand-iso` wrapper for Freehand, so the adopter must run Freehand inside their own container or VM.
+Propose registering the fail-closed `pre_bash` hook recipe in `~/.freehand/config.json` ([agent-guard Freehand recipe](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#freehand)), staging the guard engine under `~/.local/share/apache-magpie/freehand/agent-guard/` ([staged-guard-engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot)), and installing Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)); without the launcher or staged engine, the hook blocks every bash call.
+Do not require or write Claude configuration.
+After completing the Freehand branch, stop before the Claude-specific procedure below.
+
+When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md).
+Magpie ships no action guard or isolation profile for OpenHands yet, and the generic `agent-iso` launch is untested with it, so there is nothing to install: say so, and do not report the setup as isolated.
+A local OpenHands backend is not a sandbox: guide the adopter to one of the [container setups](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#trust-and-security-boundary), mounting only the project they are working on, and to the policy that confirms every action.
+Load the skills through the [family plugins](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#family-plugins-load), not `.agents/skills/`, where OpenHands skips every Magpie skill.
+Do not present the `magpie-agent-guard` plugin as protection: its hook never fires in OpenHands.
+Do not require or write Claude configuration.
+After completing the OpenHands branch, stop before the Claude-specific procedure below.

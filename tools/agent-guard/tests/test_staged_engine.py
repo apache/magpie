@@ -612,8 +612,8 @@ def test_staged_real_engine_still_checks_the_skill_caller(
         assert "vetted-ops-caller" not in result.stdout
 
 
-#: The hooks this repository commits for its own checkout.
-CHECKOUT_HARNESSES = ("codex", "copilot")
+#: The hooks for a framework checkout: committed for Codex and Copilot CLI, a template for Grok.
+CHECKOUT_HARNESSES = ("codex", "copilot", "grok")
 
 
 def _checkout_command(harness: str) -> str:
@@ -621,6 +621,11 @@ def _checkout_command(harness: str) -> str:
         hooks = json.loads((REPO_ROOT / ".github/hooks/magpie.json").read_text(encoding="utf-8"))["hooks"]
         (entry,) = hooks["preToolUse"]
         return entry["bash"]
+    if harness == "grok":
+        template = REPO_ROOT / "plugins/magpie-setup/templates/grok-agent-guard-hook.json"
+        (group,) = json.loads(template.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+        (handler,) = group["hooks"]
+        return handler["command"]
     config = tomllib.loads((REPO_ROOT / ".codex/config.toml").read_text(encoding="utf-8"))
     (group,) = config["hooks"]["PreToolUse"]
     (handler,) = group["hooks"]
@@ -736,9 +741,13 @@ def test_checkout_hook_answers_as_the_snapshot_hook_does(harness: str) -> None:
     assert checkout.endswith(snapshot[snapshot.index("out=$(") :])
 
 
-@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+# Grok sends another payload: test_grok.py runs its hook end to end.
+@pytest.mark.parametrize("harness", ["codex", "copilot"])
 def test_staged_real_engine_denies_through_the_checkout_hook(
-    harness: str, launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
+    harness: str,
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_project: Path,
+    tmp_path: Path,
 ) -> None:
     home = tmp_path / "home"
     assert _stage(_real_framework(tmp_path, "0.0.0.dev1"), home, harness).returncode == 0
@@ -749,9 +758,9 @@ def test_staged_real_engine_denies_through_the_checkout_hook(
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
             "tool_input": {"command": command},
-            "cwd": str(REPO_ROOT),
+            "cwd": str(launcher_project),
         }
-        return _run_checkout_hook(harness, home, event=json.dumps(event), env=env)
+        return _run_checkout_hook(harness, home, cwd=launcher_project, event=json.dumps(event), env=env)
 
     denied = run("git commit --no-verify -m x")
     assert denied.returncode == 0, denied.stderr

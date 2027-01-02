@@ -62,10 +62,10 @@ for the cases it does not cover.
 > for day-to-day use. What it does **not** set up on its own is the
 > repo-side machinery — the committed pin, the gitignored snapshot, drift
 > detection, agentic overrides — or the secure-agent setup, which you run
-> once as [`/magpie:setup-isolated-setup-install`](../quick-start.md#step-3--isolate--guard).
+> once as [`/magpie-setup:isolated-setup-install`](../quick-start.md#step-3--isolate--guard).
 > When a project wants every contributor pinned to one committed version,
-> add the [pinned snapshot install](../quick-start/other-install-methods.md) alongside it. The
-> two are complementary, not exclusive.
+> use the [pinned snapshot install](../quick-start/other-install-methods.md) instead:
+> on a machine, the snapshot replaces the marketplace install.
 
 > [!NOTE]
 > The **canonical release** of Apache Magpie remains the signed source
@@ -153,13 +153,14 @@ A third, `magpie-security-tools`, carries the framework tools the skills run as
 `<framework>/tools/<tool>`: tracker field and rollup edits, CVE JSON and the scan
 importer for security; PR, release and contributor-metrics tools; the privacy gate;
 setup's permission audit. Despite the historical name it goes with every family that
-runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
+runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health`, `magpie-issue` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
 installs by default. Its session hook materialises a copy of
 them once per installed version under `~/.cache/apache-magpie/framework/` and points
 `~/.cache/apache-magpie/framework/current` at it, which is what `<framework>` means on a marketplace
 install. The plugin cache is read-only to a sandboxed command; the copy is not, so the
 skills' `uv run --project <framework>/tools/<tool> …` works unchanged (and so does
-`uvx --from`). The tools run sandboxed, so the writable copy grants nothing new.
+`uvx --from`). Those commands run sandboxed, so the writable copy grants nothing new.
+A command for your own terminal runs outside the sandbox, so the skills give it with the plugin's copy, `~/.claude/magpie/security-tools/<tool>`, instead.
 The copy is made with the `magpie-python` launcher in `~/.local/bin`: until that is installed the hook copies nothing and says so when the session starts, so start a new session after you install it.
 The hook looks for uv in the system directories, `~/.local/bin`, `~/.cargo/bin`, Homebrew, Linuxbrew, MacPorts and the Nix profile, not on the session's `PATH`.
 The hook writes only through real directories you own, so it leaves the copy (or `~/.claude/magpie/security-tools`) alone, and says so when the session starts, when a directory on the way, such as `~/.cache`, is a symbolic link.
@@ -186,10 +187,10 @@ can say so, because it is the floor everything else is managed from.
 |---|---|---|
 | `magpie-security` | 16 | ~2.1k |
 | `magpie-setup` | 13 | ~1.7k |
-| `magpie-release-management` | 10 | ~1.5k |
+| `magpie-release-management` | 11 | ~1.6k |
 | `magpie-pr-management` | 10 | ~1.7k |
-| `magpie-issue` | 8 | ~1.4k |
-| `magpie-repo-health` | 11 | ~1.9k |
+| `magpie-issue` | 9 | ~1.5k |
+| `magpie-repo-health` | 11 | ~2.0k |
 | `magpie-utilities` | 8 | ~1.1k |
 | `magpie-contributor-growth` | 9 | ~1.4k |
 | `magpie-mentoring` | 5 | ~0.9k |
@@ -330,46 +331,67 @@ Quick reference:
 
 | Agent | One-liner | Manifest in this repo |
 |---|---|---|
-| **Claude Code** | `/plugin marketplace add apache/magpie` → `/plugin install magpie-setup@apache-magpie` | `.claude-plugin/marketplace.json` + `.claude-plugin/plugin.json` |
-| **OpenAI Codex CLI** | `codex plugin marketplace add apache/magpie` → install `magpie-setup` | `.agents/plugins/marketplace.json`; per plugin root, whichever manifest [resolution](#which-manifest-codex-reads) picks |
+| **Claude Code** | `/plugin marketplace add apache/magpie@stable` → `/plugin install magpie-setup@apache-magpie` | `.claude-plugin/marketplace.json` + `.claude-plugin/plugin.json` |
+| **OpenAI Codex CLI** | `codex plugin marketplace add apache/magpie@stable` → install `magpie-setup` | `.agents/plugins/marketplace.json`; per plugin root, whichever manifest [resolution](#which-manifest-codex-reads) picks |
 | **VS Code / GitHub Copilot** | install straight from the repo URL `https://github.com/apache/magpie`, or add it as a plugin marketplace | root `plugin.json` (AP1), `marketplace.json` (repo root) |
-| **Google Antigravity** | `agy plugin install https://github.com/apache/magpie` | root `plugin.json` + `skills/` |
+| **Google Antigravity** | `agy plugin install https://github.com/apache/magpie/tree/stable` | root `plugin.json` + `skills/` |
 | **Cursor** | add via the plugin/skill install flow pointing at the repo | root `plugin.json` (AP1) |
 | **microsoft/apm** | `apm install apache/magpie --target copilot` (Copilot only) | root `plugin.json` (AP1) |
 | **Kiro** | the setup snapshot (`.agents/skills/`, read natively by Kiro CLI 3.7.1 or later), or the repository as a Kiro Power (`kiro-cli powers install <fresh clone>`; in the IDE, **Import power from repository URL**) | root `plugin.json` (AP1), installed as a Power; skills at `skills/<name>/SKILL.md` |
 | **OpenCode** | no marketplace: the pinned snapshot's `.agents/skills/` (project), or skills linked into `~/.agents/skills/` (personal) | native `skills/<name>/SKILL.md` |
-| **Pi** | `pi install git:github.com/apache/magpie` (once per user) | root `package.json` (`pi` key) + `skills/` |
+| **Pi** | `pi install git:github.com/apache/magpie@stable` (once per user) | root `package.json` (`pi` key) + `skills/` |
 | **Goose** | `goose plugin install https://github.com/apache/magpie` (once per user), then `npm ci` of the sandbox runtime | `.goose-plugin/plugin.json` + `hooks/hooks.json` |
-| **JetBrains IDEs** (IntelliJ, PyCharm, …) | nothing of its own — install for the agent you run inside the IDE, e.g. Claude Code's `/plugin marketplace add apache/magpie` | none; a host, not a distribution target |
+| **JetBrains IDEs** (IntelliJ, PyCharm, …) | nothing of its own — install for the agent you run inside the IDE, e.g. Claude Code's `/plugin marketplace add apache/magpie@stable` | none; a host, not a distribution target |
 
 Detailed steps per agent follow.
 
 ### Stable and development channels
 
-Choose whether to follow releases or ongoing development on `main`:
+The ref you install from decides which versions you get and when you move to a new one:
 
-| Channel | Ref | Moves | Who it is for |
+| Ref | What you get | When it moves | Who it is for |
 |---|---|---|---|
-| **Stable** | `stable` branch | to every new highest release, across lines (`0.9.0`, `0.9.1`, `1.0.0`, …) | most adopters: the recommended default |
-| **Major line** | `vX` branch (`v0`, `v1`) | to every new highest release of that major line | adopters who stay on `0.*` until they choose `1.*` |
-| **Minor line** | `vX-Y` branch (`v0-9`, `v1-0`) | to every release of that minor line | adopters who stay on `0.9.*` until they choose `0.10` or `1.0` |
-| **Exact release** | tag `X.Y.Z` (`0.9.0`) | never | teams that want one fixed release until they upgrade by hand |
-| **Development** | `main` branch (`.dev<YYYYMMDDHHMM>` stamps) | with every `bump-dev-version` | framework contributors and early testers |
+| `stable` | the latest voted release, on any line | with every new highest release (`0.9.0`, `0.9.1`, `1.0.0`, …) | most people: the recommended default |
+| `vX` (`v0`, `v1`) | the latest release of one major line | with every new highest release of that line | staying on `0.*` until you choose `1.*` |
+| `vX-Y` (`v0-9`, `v1-0`) | the latest release of one minor line | with every release of that line | staying on `0.9.*` until you choose `0.10` or `1.0` |
+| `X.Y.Z` (`0.9.0`), a tag | one exact release | never | one fixed release until you upgrade by hand |
+| `main` | the development version (`.dev<YYYYMMDDHHMM>`), not voted on | with every dev-version bump | framework contributors and early testers |
 
 The release refs move only after a release vote passes, and only ever forward, so your agent's normal update picks up each new release.
-`stable`, `v0` and `v0-9` are created when `0.9.0` is released; until then, pin the exact tag.
-The rules behind them are in the [release-branches design](../designs/2026-12-14-release-branches-and-versioned-site.md#install-refs-for-adopters).
-The documentation for releases is on [`magpie.apache.org`](https://magpie.apache.org/); for `main`, in the [`main` tree](https://github.com/apache/magpie/tree/main/docs) (a `dev.magpie.apache.org` build from `main` is planned).
+`stable`, `v0` and `v0-9` start with release `0.9.0`; until that is out, install from `main`.
+Each later line's branches start with its first release.
 
-- **Release refs:**
-  - **Claude Code:** pass the ref when adding the marketplace: `/plugin marketplace add apache/magpie@stable` (or `@v0`, `@v0-9`, `@0.9.0`).
-  - **Snapshot installs:** run `/magpie-setup install method:git-tag` to pin a release tag, the [git branch](../quick-start/other-install-methods.md#git-branch-development) method with `stable`, `v0` or `v0-9` to follow one, or `method:svn-zip` for the signed source archive (`dist/release/magpie/<version>/`); see [other install methods](../quick-start/other-install-methods.md).
-  - Other agents take a ref in their own syntax; each is listed here once it has been tested with a branch ref.
-  - With an exact tag, move to a newer release (for example `0.9.1` or `1.0.0`) by updating the pinned tag and re-running `/magpie-setup:setup reconcile`.
-  - Switching from `main` to a release ref is a downgrade by version string (`1.0.0.dev<stamp>` to `0.9.0`), which agents do not apply as an update: remove the marketplace and add it again at the new ref.
-- **Development (`main`):**
-  - Omit the `@<version>` tag (`/plugin marketplace add apache/magpie` or `codex plugin marketplace add apache/magpie`) to track `main` directly.
-  - Refresh with your agent's marketplace update flow (see [Upgrading Magpie](#upgrading-magpie) and [Versioning](#versioning)).
+Do not install from `vX-Y-test` or `vX-Y-stable` (`v0-9-test`, `v0-9-stable`).
+The release manager prepares releases there, so they hold content that has not been voted on.
+Despite its name, `v0-9-stable` is not the `stable` branch.
+
+How each agent takes the ref (`stable` shown; any ref from the table goes in its place):
+
+| Agent | Add or install | Refresh |
+|---|---|---|
+| **Claude Code** | `/plugin marketplace add apache/magpie@stable` | `/plugin marketplace update apache-magpie` |
+| **Codex CLI** | `codex plugin marketplace add apache/magpie@stable` | `codex plugin marketplace upgrade apache-magpie` |
+| **Copilot CLI** | `copilot plugin marketplace add apache/magpie#stable` | `copilot plugin marketplace update apache-magpie`, then `copilot plugin update <plugin>@apache-magpie` |
+| **Antigravity** | `agy plugin install https://github.com/apache/magpie/tree/stable` | the same command, with the same `/tree/<ref>` |
+| **Pi** | `pi install git:github.com/apache/magpie@stable` | `pi update --extensions` |
+| **Goose** | takes no ref: always `main` | `goose plugin update magpie` |
+
+For the agents not in this table, no way to pick a ref has been tested; expect `main`.
+Without a ref, every agent installs `main`, the repository's default branch.
+
+Moving between refs:
+
+- **To a newer exact release:** remove the marketplace (or the plugin, on Antigravity and Pi), add it at the new tag, and run `/magpie-setup:setup reconcile`.
+- **From `main` to a release:** the release has a lower version string (`1.0.0.dev<stamp>` to `0.9.0`), and agents do not apply that as an update.
+  Remove the marketplace and add it again at the release ref.
+
+**Snapshot installs** choose a ref too: `/magpie-setup install method:git-tag` pins a release tag,
+the [git branch](../quick-start/other-install-methods.md#git-branch-development) method follows `stable`, `v0`, `v0-9` or `main`,
+and `method:svn-zip` takes the signed source archive (`dist/release/magpie/<version>/`).
+See [other install methods](../quick-start/other-install-methods.md).
+
+The rules behind the refs are in the [release-branches design](../designs/2026-12-14-release-branches-and-versioned-site.md#install-refs-for-adopters).
+The documentation for releases is on [`magpie.apache.org`](https://magpie.apache.org/); for `main`, in the [`main` tree](https://github.com/apache/magpie/tree/main/docs) (a `dev.magpie.apache.org` build from `main` is planned).
 
 ### Claude Code
 
@@ -388,8 +410,8 @@ That command also moves a family the session form left behind; Claude Code has n
 On a version change the `magpie-setup` plugin's bundled `SessionStart` hook
 also prompts you to run `/magpie-setup:upgrade`.
 
-Adding the marketplace from a tag rather than untagged pins which version the
-install tracks — see [Versioning](#versioning).
+The ref you add the marketplace at decides which versions the install follows:
+see [Stable and development channels](#stable-and-development-channels).
 
 With the security family, a project whose `security_model.implementation` names a plugin-backed implementation
 (today `alpha-omega`, the Alpha-Omega threat-model plugin) also needs that plugin, at user scope.
@@ -507,7 +529,7 @@ Antigravity replaced
 Gemini CLI, which Google retired for individual accounts on 2026-06-18;
 Magpie no longer ships a Gemini extension.
 
-No upgrade prompt fires on Antigravity yet: re-run `/magpie-setup:upgrade`
+No upgrade prompt fires on Antigravity yet: re-run `/magpie:upgrade`
 after refreshing the plugin. The secure setup is per user; see
 [the Antigravity adapter](../adapters/harnesses/antigravity.md).
 
@@ -609,8 +631,8 @@ user-scope store — `~/.claude/plugins/` (`known_marketplaces.json` and
 the terminal, the VS Code extension, and the JetBrains plugin alike. Install
 from any one of them and the skills are there in the others. The same holds for
 the [auto-install](#auto-install-arriving-magpie-ready) block: it lives in the
-project's `.claude/settings.json`, so opening that project in IntelliJ picks it
-up exactly as opening it in a terminal does.
+project's `.claude/settings.json`, so opening that project in IntelliJ reads it
+exactly as opening it in a terminal does.
 
 Project-scope installs are keyed by the project's **path**, so a repo opened at
 the same path in the IDE and in a terminal shares them; a second clone
@@ -631,22 +653,24 @@ elsewhere is a separate project and installs separately.
 
 ## Auto-install: arriving Magpie-ready
 
-Everything above is a person typing an install command. A project can instead
-commit the wiring, so a contributor who clones it and opens their agent finds
-Magpie already there. **Only Claude Code can actually do this**, and the
-difference is structural rather than a gap someone forgot to fill.
+Everything above is a person choosing what to install. A project can also
+commit a recommendation, so everyone who clones it is pointed at the same
+marketplace and plugins. How far that goes depends on the agent: Codex installs
+its default plugin, and Claude Code records the set but leaves the install to
+each contributor. The differences are structural rather than a gap someone
+forgot to fill.
 
 ### What each harness supports
 
 | Harness | Auto-install | Mechanism |
 |---|---|---|
-| **Claude Code** | ✅ per-family | `extraKnownMarketplaces` + `enabledPlugins` in the project's `.claude/settings.json` |
+| **Claude Code** | ⚠️ recommended per family, installed by each contributor | `extraKnownMarketplaces` + `enabledPlugins` in the project's `.claude/settings.json`. Since 2.1.349 a session does not load a plugin that only the project enables until [the contributor installs it](team-adoption.md#what-a-contributor-gets-on-clone) |
 | **OpenAI Codex CLI** | ✅ the floor | `policy.installation: "INSTALLED_BY_DEFAULT"` on `magpie-setup` in `.agents/plugins/marketplace.json`; every other family stays `AVAILABLE` |
 | **VS Code / GitHub Copilot** | ❌ | No repo-side mechanism. The catalogue advertises; it cannot pre-install |
 | **Google Antigravity** | ❌ | Install is explicit-only. Plugins are installed per user under `~/.gemini/config/plugins/`; there is no repo-side plugin declaration |
 | **Pi** | ❌ by design | `pi install -l` could record the package in a project's `.pi/settings.json`, but Magpie's Pi package carries the secure setup, which is per user; install it with `pi install git:github.com/apache/magpie` instead |
 | **Goose** | ❌ by design | A project's `.agents/plugins/` could carry a plugin, but Magpie's Goose plugin carries the secure setup, which is per user; install it with `goose plugin install https://github.com/apache/magpie` instead |
-| **JetBrains IDEs** | ✅ inherited | Whatever the agent running inside the IDE supports. With Claude Code's JetBrains plugin that is the row above — the project's `.claude/settings.json` applies unchanged, because plugin state is one user-scope store shared by every host of the same CLI |
+| **JetBrains IDEs** | Inherited | Whatever the agent running inside the IDE supports. With Claude Code's JetBrains plugin that is the row above — the project's `.claude/settings.json` applies unchanged, because plugin state is one user-scope store shared by every host of the same CLI |
 
 Codex's `INSTALLED_BY_DEFAULT` is per-plugin, so it can express exactly the
 floor this page argues for: `magpie-setup` arrives installed, every other
@@ -666,8 +690,9 @@ value drifts.
 
 ### Claude Code: the default set
 
-Add to the project's `.claude/settings.json` — committed, so it applies to
-everyone who trusts the repo:
+Add to the project's `.claude/settings.json` — committed, so everyone who
+trusts the repo gets the same recommendation. It does not install anything:
+each contributor [installs the plugins once](team-adoption.md#what-a-contributor-gets-on-clone).
 
 ```json
 {
@@ -709,7 +734,8 @@ prematurely, leaking security language onto a public thread, emptying a PR via
 force-push). It is in the default set because a guard nobody remembered to
 install guards nothing: it costs no always-on context — it is a hook, not
 skills — and it is most valuable in exactly the sessions where nobody was
-thinking about it. It only ever *denies*, so the failure mode of having it on
+thinking about it. Listing it here does not turn it on: like the others, it
+runs only once the contributor has installed it. It only ever *denies*, so the failure mode of having it on
 is a blocked command with a stated reason, not a silent action.
 
 `magpie-vetted-ops` is the other substrate plugin, and the one entry that is
@@ -723,9 +749,9 @@ configured. Without the sandbox every vetted operation keeps its prompt.
 
 > [!NOTE]
 > The guard runs from the installed plugin, so no repository or worktree needs
-> a local copy — and a contributor who has not enabled it is not protected by
-> it. That asymmetry is the argument for defaulting it on rather than
-> documenting it as optional.
+> a local copy — and a contributor who has not installed it is not protected by
+> it. That asymmetry is the argument for putting it in the default set, and for
+> naming the install commands in the project's contributing guide.
 
 Point the marketplace at a release ref, for example `"repo": "apache/magpie@stable"`,
 if the project would rather not track `main`
@@ -759,7 +785,7 @@ A pinned snapshot is asked on every harness: a snapshot behind the committed loc
 |---|---|---|---|
 | **Claude Code** | `/magpie-setup:upgrade` | `/plugin marketplace update apache-magpie`, or auto-update | ✅ (session hook marker) |
 | **Codex CLI** | `$magpie-setup:upgrade` (Codex lists it under the plugin name on a snapshot too) | `codex plugin marketplace upgrade apache-magpie` | ✅ when `codex plugin list` is readable; the session hook prompts once ([trust it first](#automatic-upgrade-detection)) |
-| **Antigravity** | `/magpie-setup:upgrade` | re-run `agy plugin install https://github.com/apache/magpie` | ✅ when the plugin listing is readable |
+| **Antigravity** | `/magpie:upgrade` | re-run the install command with the same `/tree/<ref>` ([refs](#stable-and-development-channels)) | ✅ when the plugin listing is readable |
 | **VS Code / Copilot, Cursor (AP1 plugin)** | `/magpie-setup:upgrade` | the editor's plugin update | ❌ run it after updating |
 | **Copilot CLI** | `magpie-setup-upgrade` | the pinned snapshot: `upgrade` runs `setup update` | ✅ snapshot drift |
 | **Pi** | `/skill:upgrade` | `pi update --extensions` | ❌ run it after updating |
@@ -787,7 +813,7 @@ automatic while the *changes* stay confirmed.
 | **Codex CLI** | The same [`plugins/magpie-setup/hooks/check-upgrade.sh`](../../plugins/magpie-setup/hooks/check-upgrade.sh), on the same `startup` `SessionStart` event, wired in [`plugins/magpie-setup/hooks/codex-hooks.json`](../../plugins/magpie-setup/hooks/codex-hooks.json) as `/bin/bash -p "${PLUGIN_ROOT}/hooks/check-upgrade.sh"`. The plugin's [`.codex-plugin/plugin.json`](../../plugins/magpie-setup/.codex-plugin/plugin.json) names that file, because Codex cannot parse the Claude Code `hooks/hooks.json` (see [Which manifest Codex reads](#which-manifest-codex-reads)). `PLUGIN_ROOT` is the installed `magpie-setup` root, where the script finds its manifests and `skills/setup`. Codex sets `PLUGIN_ROOT`/`PLUGIN_DATA` (and the `CLAUDE_*` pair for compatibility), which the script reads. It runs only once you have trusted it — see the caveat below. |
 | **VS Code / Copilot, Cursor (AP1)** | None. Agent Plugins 1.0 specifies no hook component and VS Code ignores client extension directories, so there is nothing to fire. Run `/magpie-setup:upgrade` after updating. |
 | **Kiro** | None shipped. Magpie's manifest is Agent Plugins 1.0, which has no hook component; Kiro CLI 3.9.0 or later runs hooks only from a 1.1 manifest with `hooks.json`, which Magpie does not ship. Upgrade by the route's own step ([Kiro harness guide](../adapters/harnesses/kiro.md#upgrade-magpie)). |
-| **Antigravity** | None yet. Plugins can carry a `SessionStart` hook, but Magpie does not ship one for Antigravity until a plugin-root path for it is verified. Run `/magpie-setup:upgrade` after refreshing the plugin. |
+| **Antigravity** | None yet. Plugins can carry a `SessionStart` hook, but Magpie does not ship one for Antigravity until a plugin-root path for it is verified. Run `/magpie:upgrade` after refreshing the plugin. |
 | **Pi** | None. Run `/skill:upgrade` after `pi update --extensions`. |
 | **Goose** | None. Run `magpie:upgrade` after `goose plugin update magpie` and the `npm ci` that restores the sandbox runtime. |
 | Other agents | Run `/magpie-setup:upgrade` manually after updating the package. |
@@ -878,9 +904,8 @@ suffix**. Between releases the manifests therefore read
 release that does not exist yet. Only a tagged release carries a bare version.
 
 **The dev suffix is a UTC timestamp, and it has to move for adopters to pick
-anything up.** This marketplace is served straight from the `main` branch of a
-git repo, so consumers *do* install dev versions — the suffix reaching them is
-the normal case, not the exception. `claude plugin update` compares version
+anything up.** Anyone who installs from `main`
+gets dev versions, so the suffix does reach them. `claude plugin update` compares version
 strings, not commit SHAs: while the suffix stays frozen at a constant like
 `.dev0`, an adopter's `claude plugin update` answers "already at the latest
 version" and never moves the pinned commit, however far behind `main` the

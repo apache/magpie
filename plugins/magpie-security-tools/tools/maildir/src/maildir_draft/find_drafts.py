@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from maildir_draft.create_draft import read_subject
+from maildir_draft.read_archive import _header_text, _raw_header_text
 
 _REPLY_PREFIX = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.IGNORECASE)
 
@@ -89,9 +90,10 @@ def find_drafts(
         flags = msg.get_flags()
         if "T" in flags:
             continue
-        threading = _ids(msg.get("In-Reply-To")) | _ids(msg.get("References"))
+        in_reply_to = _raw_header_text(msg.get("In-Reply-To"))
+        threading = _ids(in_reply_to) | _ids(_raw_header_text(msg.get("References")))
         recipients = f"{msg.get('To', '')} {msg.get('Cc', '')}".lower()
-        msg_subject = str(msg.get("Subject", ""))
+        msg_subject = _header_text(msg, "Subject")
         matched = not any_criterion or (
             bool(wanted_ids & threading)
             or (wanted_subject is not None and wanted_subject in _normalise_subject(msg_subject))
@@ -104,7 +106,7 @@ def find_drafts(
                 "file": key,
                 "subject": msg_subject,
                 "to": str(msg.get("To", "")),
-                "in_reply_to": str(msg.get("In-Reply-To", "")),
+                "in_reply_to": in_reply_to,
                 "date": str(msg.get("Date", "")),
                 "draft_flag": "D" in flags,
             }

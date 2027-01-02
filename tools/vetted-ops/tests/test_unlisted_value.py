@@ -45,8 +45,11 @@ ENUM_OPS = sorted(name for name, op in ops.OPS.items() if op.enums)
 #: A valid value for every parameter an enum-gated operation takes besides its enums.
 OTHER_PARAMS = {
     "number": "7",
+    "base": "main",
     "item_id": "PVTI_item1",
     "package_name": "jinja2",
+    "packages": "jinja2@1.0.0",
+    "advisory_type": "reviewed",
     "version": "1.0.0",
     # The Vulnogram operations refuse on `pmc`, their first parameter, before
     # the record id or a title / record file is read.

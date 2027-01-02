@@ -62,6 +62,8 @@ Two manifest families, because the ecosystems have not converged:
   There is no `apm.yml`: `microsoft/apm` reads the AP1 root `plugin.json`, and an `apm.yml` carrying the same identity fields makes it refuse the install.
   Antigravity CLI reads the AP1 root `plugin.json` and the root `skills/` tree
   (`agy plugin install https://github.com/apache/magpie`); it needs no file of its own.
+  The install docs name the `stable` ref, with `main` as the development choice; each agent's spelling of a ref
+  is in `docs/setup/marketplace.md` § Stable and development channels. Goose takes none and installs `main`.
   Antigravity cannot install from Magpie's marketplace catalogues: its CLI (1.5.31)
   cannot add a marketplace (`unknown marketplace`), and its validator refuses
   repository-relative plugin sources, so the root install is its only route (#3071).

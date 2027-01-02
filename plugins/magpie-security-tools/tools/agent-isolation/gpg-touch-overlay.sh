@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -136,7 +136,21 @@
 # blocks; otherwise a stray click on the terminal, or a missing toolkit,
 # would leave every later touch waiting with nothing on screen.
 
+# macOS runs this with bash 3.2, which writes every here-document and
+# here-string to a file in /tmp, where a sandboxed wrapper may not write. So
+# there are none below.
+
 set -uo pipefail
+# The script's own commands come from the system and package-manager
+# directories only, whatever PATH the session has. `wrap` finds the program it
+# runs on the caller's PATH, and hands that PATH on to it.
+USER_PATH=$PATH
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin
+export PATH
+# The directory this was started in: hooks and watchers move to the state
+# folder (see _enter_state).
+START_DIR=$PWD
+readonly USER_PATH START_DIR
 
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 readonly SELF
@@ -204,66 +218,260 @@ else
     RUNTIME_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/magpie-gpg-touch"
 fi
 
-# One registration per signing context, never one pid file for all of
-# them. Two agent sessions sign at the same time often enough, and a
-# terminal git signs beside them, and a single shared file gave every
-# one of them the power to kill a watcher it did not start: whoever
-# disarmed first took down whatever was in the file, and two arms that
-# raced both wrote to it, so the loser's watcher became unreachable and
-# ran on with its window up. A file per owner removes the sharing, so
-# the question "is this mine to kill?" always has an answer.
-readonly OWNERS_DIR="$RUNTIME_DIR/owners"
-
-# What the window says the touch is *for*: one file per owner, keyed by
-# the same id as its registration, holding the working directory on the
-# first line and the command on the second.
+# What it holds, each named relative to it:
 #
-# A separate directory rather than a suffix inside `owners/`, because
-# `_sweep_owners` reads every entry there as a registration — a
-# `s-abc.ctx` sitting beside `s-abc` would be parsed as one, fail, and be
-# swept away on the next arm.
-#
-# Keying by owner id is what makes the ride-along case work: an arm that
-# finds its session already watched writes the file anyway and returns,
-# and the running watcher — which holds this path, not the text — shows
-# the newer command the next time it raises the window.
-readonly CONTEXT_DIR="$RUNTIME_DIR/context"
+# owners/        One registration per signing context, never one pid file for
+#                all of them. Two agent sessions sign at the same time often
+#                enough, and a terminal git signs beside them, and a single
+#                shared file gave every one of them the power to kill a watcher
+#                it did not start: whoever disarmed first took down whatever was
+#                in the file, and two arms that raced both wrote to it, so the
+#                loser's watcher became unreachable and ran on with its window
+#                up. A file per owner removes the sharing, so the question "is
+#                this mine to kill?" always has an answer.
+# context/       What the window says the touch is *for*: one file per owner,
+#                keyed by the same id as its registration, holding the working
+#                directory on the first line and the command on the second. A
+#                separate directory rather than a suffix inside `owners/`,
+#                because `_sweep_owners` reads every entry there as a
+#                registration -- a `s-abc.ctx` sitting beside `s-abc` would be
+#                parsed as one, fail, and be swept away on the next arm. Keying
+#                by owner id is what makes the ride-along case work: an arm that
+#                finds its session already watched writes the file anyway and
+#                returns, and the running watcher -- which holds the id, not the
+#                text -- shows the newer command the next time it raises the
+#                window.
+# window.lock/   The lease on the window, the one thing that must stay single
+#                across owners (see _lease_acquire).
+# dismissed      The signers of the last window the operator dismissed.
+# touch-policy   The card's last answer to "does signing or authenticating need
+#                a touch?", `on` or `off`. A touch policy changes only when
+#                someone runs `ykman openpgp keys set-touch`, and every git
+#                command that can reach the key arms, so asking the card on each
+#                of them would add its round trip to every push for nothing. The
+#                two answers are not equally safe to keep: a stale `on` costs a
+#                spare window, a stale `off` a signature that blocks with
+#                nothing on screen until gpg-agent gives up. So `on` is kept for
+#                TOUCH_POLICY_TTL_MIN minutes and `off` is asked again every
+#                time.
+# watcher.log    The debug log (see _open_log).
+readonly TOUCH_POLICY_TTL_MIN=10
 
-# The runtime directories are used only when none of them is a symlink or
-# owned by another user; otherwise the overlay steps aside and the command
-# runs without it.
-_runtime_dirs_usable() {
-    local d
-    for d in "$RUNTIME_DIR" "$OWNERS_DIR" "$CONTEXT_DIR"; do
-        [[ -L $d ]] && return 1
-        [[ -e $d && ! -O $d ]] && return 1
+# ------------------------------------------------------ state folder ---
+
+# Sandboxed commands write the state folder too: a wrapper inside the sandbox
+# and a hook outside it have to find each other there. So nothing in it is
+# trusted, and any name in it may stand for something else a moment after it was
+# looked at. Hence:
+#
+#   * A change is made only from inside the folder it is made in, by a `./name`.
+#     The process goes there first and then asks the kernel where it is; from
+#     then on, another folder or a link put in place of the path changes
+#     nothing. The folder that holds the state folder is the user's own.
+#   * Files are created exclusively under a temporary name and renamed into
+#     place, never opened for writing by a name that may exist.
+#   * A file is read from inside its folder too, and opened once, in a way that
+#     follows no link and waits for no pipe (_file_text). A check before that
+#     only saves the work. No redirection names a file in here: the shell's own
+#     open follows links and waits.
+#   * What is read is checked for its form before it is used, and decides
+#     nothing but which window is shown, which files in here go, and which pids
+#     are looked at: a process is signalled only after `ps` showed it to be this
+#     script's own watcher (_kill_watcher).
+#   * However much is in it, a hook looks at a fixed number of entries and
+#     removes a fixed number, in one process, and leaves the rest to the next.
+readonly FOLDER_NAMES_MAX=3000   # names of a folder read at a time
+readonly FOLDER_REMOVE_MAX=300   # names of a folder removed at a time
+readonly OWNERS_MAX=500          # registrations kept; what is over is removed
+readonly OWNERS_MAX_SLOW=50      # the same without perl, at a process for each
+readonly LEASE_CHAIN_MAX=20      # takeovers of the window's lease in a row
+
+# Go to the state folder, and stay there. With `create`, make it first. Fails,
+# and the overlay then steps aside, when it is a link, not this user's, or not
+# where it belongs. A second call has nothing left to do.
+#
+# /bin/pwd is a program and so answers from the kernel, where the builtin may
+# repeat the path it was given.
+STATE_AT=""
+_enter_state() {
+    [[ -n $STATE_AT ]] && return 0
+    local parent=${RUNTIME_DIR%/*} at
+    if [[ ${1:-} == create && ! -d $RUNTIME_DIR ]]; then
+        [[ -d $parent ]] || mkdir -p -- "$parent" 2>/dev/null
+        # Not `mkdir -m`: BSD's sets the mode in a second step, by name.
+        (umask 077; mkdir -- "$RUNTIME_DIR") 2>/dev/null
+    fi
+    builtin cd -P -- "$RUNTIME_DIR" 2>/dev/null || return 1
+    at="$(/bin/pwd -P 2>/dev/null)"
+    if [[ ${at##*/} == "${RUNTIME_DIR##*/}" && .. -ef $parent && -O . ]]; then
+        STATE_AT=$at
+        _mend
+        return 0
+    fi
+    builtin cd / || exit 1
+    return 1
+}
+
+# Clear away what would keep the overlay from its folders for good: a link in
+# place of one, a file in place of the registry, a folder of this user's that
+# lacks a permission.
+_mend() {
+    local name
+    for name in owners context window.lock; do
+        if [[ -L ./$name || ( $name == owners && -e ./$name && ! -d ./$name ) ]]; then
+            rm -f "./$name" 2>/dev/null
+        elif [[ -d ./$name && -O ./$name && ! ( -r ./$name && -w ./$name && -x ./$name ) ]]; then
+            _put_away "$name"
+        fi
+    done
+}
+
+# Make folder $1 of the state folder unless it is there.
+_make_folder() { [[ -d ./$1 ]] || mkdir "./$1" 2>/dev/null; }
+
+# Run the command in $2... inside folder $1 of the state folder, in a process
+# of its own; fails without running it when that folder is not where it belongs.
+_in_folder() (
+    builtin cd -P -- "./$1" 2>/dev/null || exit 1
+    [[ -n $STATE_AT && "$(/bin/pwd -P 2>/dev/null)" == "$STATE_AT/$1" && -O . ]] || exit 1
+    shift
+    "$@"
+)
+
+# Whether $1 can be the id of a context: what _owner_id and `wrap` make, and
+# nothing that leads out of a folder.
+_valid_id() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)?$ ]]; }
+
+# Whether $1 is a file to read, and no link.
+_plain_file() { [[ -f $1 && ! -L $1 && -r $1 ]]; }
+
+# The helpers below each make one change, or one open, in the current folder,
+# with a single system call on the name. BSD's mv and ln look at the new name
+# first and act on it after that, and a name that changes in between leads them
+# into the directory behind it. So on macOS, which always has perl, perl makes
+# the call. Elsewhere a GNU option makes the tool take the name as it is, and
+# perl stands in for a tool without the option.
+_perl() { PERL5OPT="" PERL5LIB="" perl -e "$@" 2>/dev/null; }
+
+# Rename $1 to $2, replacing a link there rather than moving into the directory
+# it may lead to.
+_rename() {
+    [[ $PLATFORM != Darwin ]] && mv -f -T "./$1" "./$2" 2>/dev/null && return 0
+    _perl 'rename $ARGV[0], $ARGV[1] or exit 1' "./$1" "./$2"
+}
+
+# Create the symbolic link $2 with text $1. Fails when there is a $2, whatever
+# it is.
+_new_link() {
+    [[ $PLATFORM != Darwin ]] && ln -s -T "$1" "./$2" 2>/dev/null && return 0
+    _perl 'symlink $ARGV[0], $ARGV[1] or exit 1' "$1" "./$2"
+}
+
+# Create file $1 with text $2. Fails when there is a $1, whatever it is. The
+# shell's noclobber is no help: it still opens a pipe or a device.
+_new_file() {
+    [[ $PLATFORM != Darwin ]] &&
+        printf '%s' "$2" | dd of="./$1" bs=65536 conv=excl 2>/dev/null && return 0
+    printf '%s' "$2" | _perl 'use Fcntl;
+        sysopen my $f, $ARGV[0], O_WRONLY | O_CREAT | O_EXCL or exit 1;
+        while (<STDIN>) { print $f $_ or exit 1 }
+        close $f or exit 1' "./$1"
+}
+
+# Remove the entries of the state folder in $@, a folder with the files in it.
+# Not with `rm -r`: BSD's goes into a folder by its name after it looked at it,
+# and empties whatever a link put there meanwhile leads to. A folder that holds
+# more than FOLDER_REMOVE_MAX names, or a folder with something in it, stays.
+_discard() {
+    local entry
+    for entry in "$@"; do
+        if [[ -d ./$entry && ! -L ./$entry ]]; then
+            rmdir "./$entry" 2>/dev/null && continue
+            _in_folder "$entry" _empty 2>/dev/null
+            rmdir "./$entry" 2>/dev/null
+        else
+            rm -f "./$entry" 2>/dev/null
+        fi
     done
     return 0
 }
+_empty() {
+    _perl 'opendir my $d, "." or exit 1;
+        my @names;
+        while (@names < $ARGV[0] && defined(my $name = readdir $d)) {
+            push @names, "./$name" unless $name =~ /^\.\.?\z/;
+        }
+        unlink $_ or rmdir $_ for @names;
+        exit 0' "$FOLDER_REMOVE_MAX" && return 0
+    find . ! -name . -prune ! -type d -exec rm -f {} +
+}
 
-# The window is the one thing that must stay single across owners, so it
-# is leased rather than owned: an atomic directory create, which is the
-# one primitive both macOS and Linux have without flock(1).
-readonly WINDOW_LOCK="$RUNTIME_DIR/window.lock"
-readonly DISMISSED_MARKER="$RUNTIME_DIR/dismissed"
+# Take entry $1 of the state folder out of the way in one step, and then
+# discard it. What cannot be discarded at once is left under the other name.
+_put_away() {
+    local away="$1.released.$$.$RANDOM"
+    _rename "$1" "$away" && _discard "$away"
+}
 
-# The card's last answer to "does signing or authenticating need a
-# touch?", `on` or `off`. A touch policy changes only when someone runs
-# `ykman openpgp keys set-touch`, and every git command that can reach
-# the key arms, so asking the card on each of them would add its round
-# trip to every push for nothing. The two answers are not equally safe
-# to keep: a stale `on` costs a spare window, a stale `off` a signature
-# that blocks with nothing on screen until gpg-agent gives up. So `on` is
-# kept for TOUCH_POLICY_TTL_MIN minutes and `off` is asked again every
-# time.
-readonly TOUCH_POLICY_CACHE="$RUNTIME_DIR/touch-policy"
-readonly TOUCH_POLICY_TTL_MIN=10
+# Print the start of file $1, as much as any file in here holds. Fails when
+# what the name stands for as it is opened is no regular file, or one that has
+# another name too. dd, for a system without perl, cannot tell the last.
+_file_text() {
+    _perl 'use Fcntl;
+        sysopen my $f, $ARGV[0], O_RDONLY | O_NOFOLLOW | O_NONBLOCK or exit 3;
+        -f $f && (stat _)[3] == 1 && defined sysread $f, my $text, 65536 or exit 3;
+        print $text' "./$1"
+    case $? in 0) return 0 ;; 3) return 1 ;; esac
+    dd if="./$1" bs=65536 count=1 iflag=nofollow,nonblock 2>/dev/null
+}
+
+# Make line $2 the content of file $1 in the current folder, in one step: a
+# reader never sees half of it.
+_put() {
+    local tmp=".$1.$$.$RANDOM"
+    _new_file "$tmp" "$2"$'\n' && _rename "$tmp" "$1" && return 0
+    rm -f "./$tmp" 2>/dev/null
+    return 1
+}
+
+# Remove the files named in $2... from folder $1.
+_remove_from() {
+    local folder=$1 name
+    local -a files=()
+    shift
+    for name in "$@"; do
+        [[ -e ./$folder/$name || -L ./$folder/$name ]] && files+=("./$name")
+    done
+    (( ${#files[@]} )) || return 0
+    _in_folder "$folder" rm -f -- "${files[@]}" 2>/dev/null
+}
+
+# Start this script over as mode $1, with its output in a new debug log, or
+# stay with it going nowhere. The log has to be opened by something that never
+# opens what is already there, and handed on: the shell cannot (see _new_file).
+# Whatever is started then inherits the open file, so their lines follow each
+# other in it.
+_open_log() {
+    local perl
+    exec >/dev/null 2>&1
+    perl="$(command -v perl)" || return 0
+    rm -f ./watcher.log
+    export MAGPIE_GPG_TOUCH_LOG=open MAGPIE_GPG_TOUCH_STARTED_IN="${MAGPIE_GPG_TOUCH_STARTED_IN:-$START_DIR}"
+    export PERL5OPT="" PERL5LIB="" PATH=$USER_PATH
+    exec "$perl" -e 'use Fcntl; if (sysopen my $f, "./watcher.log", O_WRONLY | O_CREAT | O_EXCL) { open STDOUT, ">&", $f; open STDERR, ">&", $f } exec @ARGV' "$SELF" "$1"
+}
 
 # ---------------------------------------------------- command lookup ---
 
 # The resolved path of directory $1, or $1 itself when it cannot be read.
 _real_dir() {
-    (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s\n' "$1"
+    local dir
+    dir="$( (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s' "$1" )"
+    # bash keeps exactly two leading slashes, which a text comparison misses.
+    if [[ $dir == //* ]]; then
+        dir="/${dir#"${dir%%[!/]*}"}"
+    fi
+    printf '%s\n' "$dir"
 }
 
 # The resolved directories a sandboxed session may write, one per line: where
@@ -275,7 +483,7 @@ _real_dir() {
 _session_dirs() {
     local dir up home
     home="$(_real_dir "${HOME%/}/")"
-    for dir in "$PWD" "${CLAUDE_PROJECT_DIR:-}" "${MAGPIE_GPG_TOUCH_CWD:-}"; do
+    for dir in "$START_DIR" "${MAGPIE_GPG_TOUCH_STARTED_IN:-}" "${CLAUDE_PROJECT_DIR:-}" "${MAGPIE_GPG_TOUCH_CWD:-}"; do
         [[ $dir == /?* ]] || continue
         up="$(_real_dir "$dir")"
         [[ $up == / ]] || printf '%s\n' "$up"
@@ -294,17 +502,19 @@ _session_dirs() {
 
 # Whether path $1 is one of the directories in $2, one per line, or under one.
 _under_any() {
-    local dir
-    while IFS= read -r dir; do
+    local dir rest=$2$'\n'
+    while [[ -n $rest ]]; do
+        dir=${rest%%$'\n'*}
+        rest=${rest#*$'\n'}
         [[ -n $dir && ( $1 == "$dir" || $1 == "$dir"/* ) ]] && return 0
-    done <<<"$2"
+    done
     return 1
 }
 
-# The first $1 on PATH that lies, and leads, outside every directory the
-# session can write; nothing when there is none.
+# The first $1 on the caller's PATH that lies, and leads, outside every
+# directory the session can write; nothing when there is none.
 _find_command() {
-    local rest="$PATH:" entry real dirs
+    local rest="$USER_PATH:" entry real dirs
     dirs="$(_session_dirs)"
     while [[ -n $rest ]]; do
         entry=${rest%%:*}
@@ -406,7 +616,10 @@ signing_pids() {
             kill -0 "$pid" 2>/dev/null && printf '%s\n' "$pid"
             continue
         fi
-        read -r -a words <<<"$args"
+        set -f
+        # shellcheck disable=SC2206 # split into words, with no globbing
+        words=($args)
+        set +f
         _signing_args "${words[@]}" && printf '%s\n' "$pid"
     done < <(pgrep -u "$(id -u)" -x "$SIGNER_NAMES" 2>/dev/null)
     return 0
@@ -446,6 +659,8 @@ pinentry_up() { pgrep -u "$(id -u)" -x 'pinentry.*' >/dev/null 2>&1; }
 # OpenPGP card with touch support -- all mean unknown, and unknown keeps
 # the window: a false alarm costs a click, a missing window a silent
 # block. Unknown is not cached.
+#
+# Leaves the process in the state folder.
 touch_may_be_needed() {
     local -a slots=("$@")
     (( ${#slots[@]} )) || slots=(sign auth)
@@ -455,13 +670,12 @@ touch_may_be_needed() {
     done
     local csign="" cauth="" uif sign auth
     # The cache holds the card's last answer, `<sign> <auth>`, each `on`
-    # or `off`. It is read only when it is not a symlink and the runtime
-    # directories are usable. An `on` for a slot asked about is believed
-    # for TOUCH_POLICY_TTL_MIN; an all-`off` answer is never believed, and
-    # the card is asked again.
-    if [[ ! -L $TOUCH_POLICY_CACHE ]] && _runtime_dirs_usable &&
-       [[ -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_TTL_MIN" 2>/dev/null)" ]]; then
-        read -r csign cauth <"$TOUCH_POLICY_CACHE" 2>/dev/null || { csign=""; cauth=""; }
+    # or `off`. An `on` for a slot asked about is believed for
+    # TOUCH_POLICY_TTL_MIN; an all-`off` answer is never believed, and the
+    # card is asked again.
+    if _enter_state && _plain_file ./touch-policy &&
+       [[ -n "$(find ./touch-policy -prune -mmin -"$TOUCH_POLICY_TTL_MIN" 2>/dev/null)" ]]; then
+        read -r csign cauth < <(_file_text touch-policy) || { csign=""; cauth=""; }
         if [[ $csign =~ ^(on|off)$ && $cauth =~ ^(on|off)$ ]]; then
             _slots_answer "$csign" "$cauth" "${slots[@]}" && return 0
         fi
@@ -469,18 +683,12 @@ touch_may_be_needed() {
     # Test seam: the gpg to ask, so the tests never reach a real card.
     uif="$("${MAGPIE_GPG_TOUCH_GPG:-gpg}" --card-status --with-colons 2>/dev/null |
         sed -n 's/^uif:\([^:]*\):[^:]*:\([^:]*\):.*/\1 \2/p' | head -n 1)"
-    read -r sign auth <<<"$uif"
-    [[ ${sign:-} =~ ^[0-9]+$ && ${auth:-} =~ ^[0-9]+$ ]] || return 0
+    sign=${uif%% *}
+    auth=${uif#* }
+    [[ $sign =~ ^[0-9]+$ && $auth =~ ^[0-9]+$ ]] || return 0
     [[ $sign == 0 ]] && sign=off || sign=on
     [[ $auth == 0 ]] && auth=off || auth=on
-    # Written to a temporary file created exclusively, then renamed over
-    # the cache name.
-    if mkdir -p "$RUNTIME_DIR" 2>/dev/null && _runtime_dirs_usable; then
-        local tmp="$RUNTIME_DIR/.touch-policy.$$"
-        (set -C; printf '%s %s\n' "$sign" "$auth" >"$tmp") 2>/dev/null &&
-            mv -f "$tmp" "$TOUCH_POLICY_CACHE" 2>/dev/null
-        rm -f "$tmp" 2>/dev/null
-    fi
+    _enter_state create && _put touch-policy "$sign $auth"
     _slots_answer "$sign" "$auth" "${slots[@]}"
 }
 
@@ -758,7 +966,13 @@ _scd_advance() {
                 print line
             }')" || return 0
     local used probed state
-    { read -r used; read -r probed; read -r state; } <<<"$out"
+    out+=$'\n'
+    used=${out%%$'\n'*}
+    out=${out#*$'\n'}
+    probed=${out%%$'\n'*}
+    state=${out#*$'\n'}
+    state=${state%$'\n'}
+    state=${state% }
     [[ $used =~ ^[0-9]+$ ]] || return 0
     scd_offset=$(( scd_offset + used ))
     scd_state=$state
@@ -881,10 +1095,13 @@ _gui_available() {
 # nothing and leave the window up.
 SESSION_LAUNCHER=()
 _set_session_launcher() {
-    if command -v setsid >/dev/null 2>&1; then
-        SESSION_LAUNCHER=(setsid)
+    # By their full paths: the watcher is started with the caller's PATH.
+    local launcher
+    if launcher="$(command -v setsid)"; then
+        SESSION_LAUNCHER=("$launcher")
     else
-        SESSION_LAUNCHER=(perl -e 'use POSIX qw(setsid); setsid() or die "setsid: $!"; exec @ARGV or die "exec: $!"' --)
+        launcher="$(command -v perl)"
+        SESSION_LAUNCHER=("${launcher:-perl}" -e 'use POSIX qw(setsid); setsid() or die "setsid: $!"; exec @ARGV or die "exec: $!"' --)
     fi
 }
 
@@ -931,23 +1148,106 @@ _owner_id() {
     printf '%s\n' "$id${tool:+.${tool//[^A-Za-z0-9_-]/_}}"
 }
 
-# The registered contexts of the session whose own id is $1, one per line:
-# the session-wide one, and one per command.
-_session_contexts() {
-    local reg
-    for reg in "$OWNERS_DIR/$1" "$OWNERS_DIR/$1".*; do
-        [[ -e $reg ]] && printf '%s\n' "${reg##*/}"
+# Read all registrations, in one process, into _owners: a line for each,
+#
+#   <id> <owner> <watcher> <baseline or -> <owner state> <watcher state>
+#
+# where a state is `live`, `gone`, or `denied` for a process that may not be
+# signalled. A file that is no registration has gone pids 0. When not all names
+# were looked at, the last line is for `+`, which is no id.
+#
+# Of more than OWNERS_MAX, the ones past that number are removed, but never $1.
+# Any of them may be a session's own. Its command then goes on without a window
+# at worst, and its next one registers anew. Also removed: names that are no
+# ids, and what a writer that died left half-written.
+_owners=""
+_scan_owners() {
+    _owners=""
+    [[ -d ./owners ]] || return 0
+    _owners="$(_in_folder owners _list_owners "${1:-}")"
+}
+_list_owners() {
+    _perl 'use Fcntl;
+        my ($keep, $names_max, $max, $remove) = @ARGV;
+        sub state_of { $_[0] < 2 ? "gone" : kill(0, $_[0]) ? "live" : $! == 1 ? "denied" : "gone" }
+        opendir my $d, "." or exit 3;
+        my ($looked, $kept, @names) = (0, 0);
+        push @names, $keep if length $keep && lstat "./$keep";
+        while ($looked < $names_max && defined(my $name = readdir $d)) {
+            $looked++;
+            push @names, $name unless $name =~ /^\.\.?\z/ || $name eq $keep;
+        }
+        for my $name (@names) {
+            if ($name =~ /^\./) {
+                my @at = lstat "./$name";
+                unlink "./$name" if @at && $at[9] < time - 60 && $remove-- > 0;
+                next;
+            }
+            if ($name !~ /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)?\z/ || ++$kept > $max) {
+                last if $remove-- <= 0;
+                unlink "./$name" or rmdir "./$name";
+                next;
+            }
+            my ($text, $f) = "";
+            sysopen($f, "./$name", O_RDONLY | O_NOFOLLOW | O_NONBLOCK) &&
+                -f $f && (stat _)[3] == 1 && sysread $f, $text, 200;
+            my ($owner, $watcher, $baseline) =
+                $text =~ /^([1-9][0-9]{0,8}) ([1-9][0-9]{0,8})(?: (0|[1-9][0-9]{0,8}))?$/m;
+            ($owner, $watcher) = (0, 0) unless $owner && $owner > 1 && $watcher > 1;
+            rmdir "./$name" unless $owner;
+            print join(" ", $name, $owner, $watcher, $baseline // "-", state_of($owner), state_of($watcher)), "\n";
+        }
+        print "+ 0 0 - live live\n" if $looked >= $names_max || $remove < 0;
+    ' "$1" "$FOLDER_NAMES_MAX" "$OWNERS_MAX" "$FOLDER_REMOVE_MAX"
+    case $? in 0|3) return 0 ;; esac
+    _list_owners_slow "$1"
+}
+_list_owners_slow() {
+    local name owner watcher baseline n=0
+    local -a over=()
+    for name in ${1:+"$1"} *; do
+        [[ -e ./$name || -L ./$name ]] || continue
+        (( n > 0 )) && [[ $name == "$1" ]] && continue
+        n=$(( n + 1 ))
+        (( n <= FOLDER_REMOVE_MAX )) || break
+        if (( n > OWNERS_MAX_SLOW )) || ! _valid_id "$name"; then
+            over+=("./$name")
+            continue
+        fi
+        read -r owner watcher baseline < <(_file_text "$name")
+        [[ $owner =~ ^[1-9][0-9]{0,8}$ && $watcher =~ ^[1-9][0-9]{0,8}$ ]] || { owner=0; watcher=0; }
+        [[ $baseline =~ ^(0|[1-9][0-9]{0,8})$ ]] || baseline=-
+        printf '%s %s %s %s %s %s\n' "$name" "$owner" "$watcher" "$baseline" \
+            "$(_state_of "$owner")" "$(_state_of "$watcher")"
     done
+    (( ${#over[@]} )) && rm -f "${over[@]}" 2>/dev/null
+    (( n <= FOLDER_REMOVE_MAX )) || printf '+ 0 0 - live live\n'
+}
+_state_of() {
+    if (( $1 < 2 )); then printf 'gone'
+    elif kill -0 "$1" 2>/dev/null; then printf 'live'
+    elif _gone "$1"; then printf 'gone'
+    else printf 'denied'
+    fi
+}
+
+# The registered contexts of the session whose own id is $1, one line each as
+# above: the session-wide one, and one per command.
+_session_contexts() {
+    local id rest
+    _scan_owners "$1"
+    while read -r id rest; do
+        [[ $id == "$1" || $id == "$1".* ]] && printf '%s %s\n' "$id" "$rest"
+    done < <(printf '%s\n' "$_owners")
     return 0
 }
 
-# Those of them that are watching right now: owner and watcher both alive.
+# Those of them that are watching right now, owner and watcher both alive, as
+# `<id> <baseline or ->`.
 _live_session_contexts() {
-    local id
-    while IFS= read -r id; do
-        _read_registration "$id" || continue
-        kill -0 "$_owner_pid" 2>/dev/null && kill -0 "$_watcher_pid" 2>/dev/null &&
-            printf '%s\n' "$id"
+    local id baseline owner_state watcher_state
+    while read -r id _ _ baseline owner_state watcher_state; do
+        [[ $owner_state == live && $watcher_state == live ]] && printf '%s %s\n' "$id" "$baseline"
     done < <(_session_contexts "$1")
     return 0
 }
@@ -955,39 +1255,24 @@ _live_session_contexts() {
 # A registration records two pids: the owner, whose death means the
 # context is gone however it went, and the watcher, which is the only
 # process this owner may kill. A third field, when there is one, is the
-# connection count the watcher started from, for a sibling to share. Written
-# through a temporary file so a reader never sees half a line.
+# connection count the watcher started from, for a sibling to share.
 _register() {
-    local id=$1 owner=$2 watcher=$3 baseline=${4:-} tmp="$OWNERS_DIR/.$1.$$"
-    _runtime_dirs_usable || return 1
-    # The temporary file is created exclusively (noclobber), and mv then
-    # replaces the registration name itself.
-    (set -C; printf '%s %s%s\n' "$owner" "$watcher" "${baseline:+ $baseline}" >"$tmp") 2>/dev/null &&
-        mv -f "$tmp" "$OWNERS_DIR/$id" 2>/dev/null
+    local id=$1 owner=$2 watcher=$3 baseline=${4:-}
+    _in_folder owners _put "$id" "$owner $watcher${baseline:+ $baseline}"
 }
 
-# Sets _owner_pid / _watcher_pid / _baseline from a registration, or fails.
-# _baseline is empty for a watcher that was given none. Both pids are plain
-# decimal numbers above 1, short enough for any pid; a file with anything
-# else is no registration.
+# Sets _owner_pid / _watcher_pid from the registration of context $1, or fails.
+# Both pids are plain decimal numbers above 1, short enough for any pid; a file
+# with anything else is no registration.
 _owner_pid=""
 _watcher_pid=""
-_baseline=""
 _read_registration() {
-    # Two statements: in `local id=$1 reg="$OWNERS_DIR/$id"` every word is
-    # expanded before any assignment, so `reg` would name the *caller's*
-    # `$id`, and only matched while every caller happened to keep the same
-    # name for the same value.
-    local id=$1
-    local reg="$OWNERS_DIR/$id"
+    local reg="./owners/$1"
     _owner_pid=""
     _watcher_pid=""
-    _baseline=""
-    # Tested before the redirection, not around it: a `<` on a file that
-    # is not there fails before any `2>` on the same command applies, and
-    # the shell's complaint would land on the hook's stderr.
-    [[ -r $reg ]] || return 1
-    read -r _owner_pid _watcher_pid _baseline <"$reg" || return 1
+    _valid_id "$1" || return 1
+    _plain_file "$reg" || return 1
+    read -r _owner_pid _watcher_pid _ < <(_in_folder owners _file_text "$1") || return 1
     [[ $_owner_pid =~ ^[1-9][0-9]{0,8}$ && $_watcher_pid =~ ^[1-9][0-9]{0,8}$ ]] &&
         (( _owner_pid > 1 && _watcher_pid > 1 ))
 }
@@ -1000,10 +1285,12 @@ _ps() { command -p ps "$@"; }
 # gone or `ps` may not run (a macOS sandbox denies it). The command line ends
 # the same whatever still stands before it: setsid, perl, env or bash.
 _is_watcher() {
-    local uid="" command=""
-    read -r uid command <<<"$(_ps -ww -o uid= -o command= -p "$1" 2>/dev/null)"
+    local shown uid
+    shown="$(_ps -ww -o uid= -o command= -p "$1" 2>/dev/null)"
+    shown=${shown#"${shown%%[![:space:]]*}"}
+    uid=${shown%%[[:space:]]*}
     [[ -n $uid ]] || return 2
-    [[ $uid == "$EUID" && $command == *" $SELF _watch" ]]
+    [[ $uid == "$EUID" && $shown == *" $SELF _watch" ]]
 }
 
 # Whether pid $1 is gone. One this process may not signal, as in a sandbox, is
@@ -1057,58 +1344,64 @@ _scrub() {
 # window with no context is the old behaviour, and never a reason to
 # fail the commit the hook is standing in front of.
 _write_context() {
-    local id=$1 cwd=$2 command=$3 tmp
-    mkdir -p "$CONTEXT_DIR" 2>/dev/null || return 0
-    _runtime_dirs_usable || return 0
-    tmp="$CONTEXT_DIR/.$id.$$"
-    # Created exclusively (noclobber), as in _register.
-    (
-        set -C
-        {
-            printf '%s\n' "$(_flatten "$cwd")"
-            printf '%s\n' "$(_scrub "$(_flatten "$command")")"
-        } >"$tmp"
-    ) 2>/dev/null &&
-        mv -f "$tmp" "$CONTEXT_DIR/$id" 2>/dev/null
+    local id=$1 cwd=$2 command=$3
+    _make_folder context || return 0
+    _in_folder context _put "$id" \
+        "$(_flatten "$cwd")"$'\n'"$(_scrub "$(_flatten "$command")")"
     # What the previous command signed is not what this one will: the
     # signing wrapper records the new object once git hands it over.
-    rm -f "$CONTEXT_DIR/$id.object" 2>/dev/null
+    _remove_from context "$id.object"
     return 0
 }
 
-_forget_context() {
-    rm -f "$CONTEXT_DIR/$1" "$CONTEXT_DIR/$1.signer" "$CONTEXT_DIR/$1.object" \
-        "$CONTEXT_DIR/$1.background" 2>/dev/null || true
+# Remove everything the contexts in $@ left.
+_forget() {
+    local id
+    local -a files=()
+    _remove_from owners "$@"
+    for id in "$@"; do
+        files+=("$id" "$id.signer" "$id.object" "$id.background")
+    done
+    _remove_from context "${files[@]}"
+    return 0
 }
 
 # Tell the live watcher of context $1 that its command went to the
 # background. Fails when there is no such watcher, or no way to tell it.
 _mark_background() {
     _read_registration "$1" && kill -0 "$_watcher_pid" 2>/dev/null || return 1
-    [[ -e $CONTEXT_DIR/$1.background ]] && return 0
-    (set -C; : >"$CONTEXT_DIR/$1.background") 2>/dev/null
+    [[ -e ./context/$1.background ]] && return 0
+    _in_folder context _new_file "$1.background" ""
 }
 
 # A context whose owner is gone left its watcher behind, and a watcher
 # nobody will disarm holds its window until MAX_WAIT. This is what turns
 # a crashed session from a ten-minute stuck overlay into nothing at all.
+#
+# The registration of $1, the caller's own, is the last to go when there are too
+# many. Sets _owners_left to how many are left. Only a few watchers are killed,
+# since each takes a `ps`; the others see that their owner is gone by themselves.
+_owners_left=0
 _sweep_owners() {
-    local reg id
-    _runtime_dirs_usable || return 0
-    for reg in "$OWNERS_DIR"/*; do
-        [[ -e $reg ]] || continue
-        id=${reg##*/}
-        if ! _read_registration "$id"; then
-            rm -f "$reg" 2>/dev/null
-            _forget_context "$id"
+    local id watcher owner_state watcher_state kills=0
+    local -a over=()
+    _owners_left=0
+    _enter_state || return 0
+    _scan_owners "${1:-}"
+    while read -r id _ watcher _ owner_state watcher_state; do
+        [[ -n $id ]] || continue
+        if [[ $owner_state != gone ]]; then
+            _owners_left=$(( _owners_left + 1 ))
             continue
         fi
-        if _gone "$_owner_pid"; then
-            _kill_watcher "$_watcher_pid"
-            rm -f "$reg" 2>/dev/null
-            _forget_context "$id"
+        if [[ $watcher_state != gone ]] && (( kills < 5 )); then
+            kills=$(( kills + 1 ))
+            _kill_watcher "$watcher"
         fi
-    done
+        over+=("$id")
+    done < <(printf '%s\n' "$_owners")
+    (( ${#over[@]} )) && _forget "${over[@]}"
+    return 0
 }
 
 # The transcript that will hold the result of the tool call in payload $1:
@@ -1143,6 +1436,12 @@ _refused() {
         grep -qx true
 }
 
+# The context this watcher belongs to, as whoever started it says.
+WATCH_ID=${MAGPIE_GPG_TOUCH_CONTEXT:-}
+WATCH_ID=${WATCH_ID##*/}
+_valid_id "$WATCH_ID" || WATCH_ID=""
+readonly WATCH_ID
+
 # Whether this watcher's context still names it. Removing the registration is
 # how a disarm ends a watch it cannot signal, and a later arm of the same
 # context replaces it. The hook registers just after it starts the watcher, so
@@ -1150,10 +1449,8 @@ _refused() {
 # watcher (`p-`), which ends with the wrapper.
 _registered=0
 _still_registered() {
-    local id=${MAGPIE_GPG_TOUCH_CONTEXT:-}
-    id=${id##*/}
-    case $id in s-*|h-*) ;; *) return 0 ;; esac
-    if _read_registration "$id" && [[ $_watcher_pid == "$$" ]]; then
+    case $WATCH_ID in s-*|h-*) ;; *) return 0 ;; esac
+    if _read_registration "$WATCH_ID" && [[ $_watcher_pid == "$$" ]]; then
         _registered=1
         return 0
     fi
@@ -1163,12 +1460,9 @@ _still_registered() {
 # The watch ended with no disarm to clean up after it: take its own
 # registration along. A wrapper's (`p-`) is the wrapper's to remove.
 _end_own_watch() {
-    local id=${MAGPIE_GPG_TOUCH_CONTEXT:-}
-    id=${id##*/}
-    case $id in s-*|h-*) ;; *) return 0 ;; esac
-    _read_registration "$id" && [[ $_watcher_pid == "$$" ]] || return 0
-    rm -f "$OWNERS_DIR/$id" 2>/dev/null
-    _forget_context "$id"
+    case $WATCH_ID in s-*|h-*) ;; *) return 0 ;; esac
+    _read_registration "$WATCH_ID" && [[ $_watcher_pid == "$$" ]] || return 0
+    _forget "$WATCH_ID"
     _cleanup_if_idle
 }
 
@@ -1176,53 +1470,101 @@ _end_own_watch() {
 # starts from a clean slate rather than inheriting a dismissal or a lock
 # left by a holder that is no longer around.
 _cleanup_if_idle() {
-    local reg
-    _runtime_dirs_usable || return 0
-    for reg in "$OWNERS_DIR"/*; do
-        [[ -e $reg ]] && return 0
-    done
-    rm -f "$DISMISSED_MARKER" 2>/dev/null
-    [[ -n ${WINDOW_LOCK:-} ]] && rm -rf "$WINDOW_LOCK" 2>/dev/null
+    local entry n=0
+    _sweep_owners
+    [[ -n $STATE_AT ]] && (( _owners_left == 0 )) || return 0
     # No owner left means no context belongs to anybody, including the
     # temporary files of a writer that died mid-write.
-    [[ -n ${CONTEXT_DIR:-} ]] && rm -rf "$CONTEXT_DIR" 2>/dev/null
+    for entry in dismissed window.lock context; do
+        [[ -e ./$entry || -L ./$entry ]] || continue
+        _discard "$entry"
+        [[ -e ./$entry || -L ./$entry ]] && _rename "$entry" "$entry.released.$$.$RANDOM"
+    done
+    # An older version left the claims.
+    for entry in ./*.released.* ./window.lock.claim.*; do
+        [[ -e $entry || -L $entry ]] || continue
+        _discard "${entry#./}"
+        n=$(( n + 1 ))
+        (( n < 2 )) || break
+    done
     return 0
 }
 
 # ------------------------------------------------------- window lease ---
 
-# mkdir either creates the directory or it does not, and only one caller
-# can be the one that did -- no lock file, no flock(1), nothing to leave
-# half-written. The holder writes its pid inside so a lease left by a
-# watcher that died can be told from one in use, and reclaimed.
-_lease_acquire() {
-    if mkdir "$WINDOW_LOCK" 2>/dev/null; then
-        (set -C; printf '%s\n' "$$" >"$WINDOW_LOCK/holder") 2>/dev/null
-        return 0
-    fi
-    local holder
-    holder="$(cat "$WINDOW_LOCK/holder" 2>/dev/null || true)"
-    if [[ -z $holder ]] || ! kill -0 "$holder" 2>/dev/null; then
-        rm -rf "$WINDOW_LOCK" 2>/dev/null
-        if mkdir "$WINDOW_LOCK" 2>/dev/null; then
-            (set -C; printf '%s\n' "$$" >"$WINDOW_LOCK/holder") 2>/dev/null
-            return 0
+# A lease is a symbolic link whose text is its holder's pid; it leads nowhere
+# and nothing follows it. Creating one either gets the name or does not, only one
+# caller can be the one that did, and the text is there as soon as the name is:
+# no flock(1), no moment at which a lease shows without its holder's pid, and no
+# file on the way that could be another by the time it is used.
+#
+# `holder` names the first holder. A lease whose holder died is taken over by
+# creating `after.<n>.<pid>`, the n-th takeover, from the dead holder <pid>;
+# the last link of that chain names the holder of now. Nothing is removed on
+# the way, so a caller that comes late to a takeover loses the name to the
+# one before it, or, when the lease has changed hands since, leaves a link
+# that no chain leads to. Anything else under one of those names, such as the
+# file of an older version, is nobody's lease and is taken over like a dead
+# holder's, as pid 0.
+#
+# After LEASE_CHAIN_MAX links the chain is used up. The one caller that creates
+# `cleared` then takes the whole folder out of the way and starts a new one.
+
+# Print the pid in the last link of the chain, empty for none, and the name that
+# would take over from it.
+_lease_chain() {
+    local pid holder="" next=holder n=0
+    while [[ -e ./$next || -L ./$next ]]; do
+        if (( n == LEASE_CHAIN_MAX )); then
+            holder=""
+            break
         fi
+        pid="$(readlink "./$next" 2>/dev/null)"
+        [[ $pid =~ ^[1-9][0-9]{0,8}$ ]] || pid=0
+        holder=${pid#0}
+        next="after.$n.$pid"
+        n=$(( n + 1 ))
+    done
+    (( n == LEASE_CHAIN_MAX )) && next=cleared
+    printf '%s %s\n' "$holder" "$next"
+}
+
+# Set _lease_holder and _lease_next to those two.
+_read_lease() {
+    local chain
+    _lease_holder=""
+    _lease_next=holder
+    [[ -d ./window.lock ]] && chain="$(_in_folder window.lock _lease_chain)" || return 0
+    _lease_holder=${chain% *}
+    _lease_next=${chain#* }
+}
+
+_lease_acquire() {
+    mkdir ./window.lock 2>/dev/null
+    _read_lease
+    [[ -z $_lease_holder ]] || _gone "$_lease_holder" || return 1
+    _in_folder window.lock _new_link "$$" "$_lease_next" || return 1
+    if [[ $_lease_next == cleared ]]; then
+        _put_away window.lock
+        mkdir ./window.lock 2>/dev/null
+        _in_folder window.lock _new_link "$$" holder || return 1
     fi
-    return 1
+    _lease_held
 }
 
 _lease_held() {
-    [[ "$(cat "$WINDOW_LOCK/holder" 2>/dev/null || true)" == "$$" ]]
+    _read_lease
+    [[ $_lease_holder == "$$" ]]
 }
 
+# The rename ends the lease in one step. Removed in place, the directory could
+# take along the lease of whoever comes next.
 _lease_release() {
-    _lease_held || return 0
-    rm -rf "$WINDOW_LOCK" 2>/dev/null
+    _lease_held && _put_away window.lock
+    return 0
 }
 
 arm() {
-    _runtime_dirs_usable || return 0
     if [[ -z ${MAGPIE_GPG_TOUCH_DRY_RUN:-} ]]; then
         _gui_available || return 0
     fi
@@ -1247,7 +1589,8 @@ arm() {
     # slot for a push. A card whose slots in that list are all `off` never
     # asks, and needs no watcher.
     local -a slots
-    read -r -a slots <<<"$(_slots_for "$([[ -n $cwd ]] && _command_dir "$cwd" "$command_text")" "$command_text")"
+    # shellcheck disable=SC2207 # a list of plain words
+    slots=($(_slots_for "$([[ -n $cwd ]] && _command_dir "$cwd" "$command_text")" "$command_text"))
     (( ${#slots[@]} )) || return 0
     touch_may_be_needed "${slots[@]}" || return 0
 
@@ -1258,17 +1601,18 @@ arm() {
         return 0
     fi
 
-    mkdir -p "$OWNERS_DIR" 2>/dev/null || return 0
-    _sweep_owners
+    _enter_state create && _make_folder owners || return 0
+    local id
+    id="$(_owner_id "$session" "$tool")"
+    _sweep_owners "$id"
 
     # One watcher per command, so that the end of one leaves its parallel
     # siblings watched. Only a harness that names no tool call gets one per
     # session, and there a second command rides along with the first.
-    local id
-    id="$(_owner_id "$session" "$tool")"
+    #
     # Written before that early return, not after it. The rider is the
     # command actually about to block, so it is the one the window
-    # should name; the watcher already holds this path and reads it
+    # should name; the watcher already holds this id and reads the file
     # afresh each time it raises the window.
     _write_context "$id" "$cwd" "$command_text"
     if _read_registration "$id" && kill -0 "$_watcher_pid" 2>/dev/null; then
@@ -1276,21 +1620,10 @@ arm() {
         local watcher=0
         _is_watcher "$_watcher_pid" || watcher=$?
         (( watcher == 1 )) || return 0
-        rm -f "$OWNERS_DIR/$id" 2>/dev/null
     fi
 
     # The watcher leads its own process group, so disarm can take down the
     # window it spawned with a single group kill.
-    # Every writer to the log appends — the watcher's trace, the window's
-    # output, the environment line — because a single non-append writer
-    # would overwrite the others' lines at its own offset. The truncation
-    # is separate, once, here.
-    local log=/dev/null
-    if _debugging; then
-        log="$RUNTIME_DIR/watcher.log"
-        rm -f "$log" 2>/dev/null
-        (set -C; : >"$log") 2>/dev/null || log=/dev/null
-    fi
     _set_session_launcher
     # The watcher is told whose it is. A hook exits the moment it has
     # spawned, so the process worth watching for is the harness itself:
@@ -1308,13 +1641,12 @@ arm() {
     # waiting for its own, would have no window. So the lowest count any
     # live sibling started from wins. Read after counting: a sibling whose
     # connection was counted had registered before its command started.
-    local baseline="" slot sibling
+    local baseline="" slot lowest
     for slot in "${slots[@]}"; do
         if [[ $slot == auth ]]; then
             baseline="$(agent_socket_rows "$(agent_sockets)")"
-            while IFS= read -r sibling; do
-                _read_registration "$sibling" && [[ $_baseline =~ ^[0-9]+$ ]] &&
-                    (( _baseline < baseline )) && baseline=$_baseline
+            while read -r _ lowest; do
+                [[ $lowest != - ]] && (( lowest < baseline )) && baseline=$lowest
             done < <(_live_session_contexts "$(_owner_id "$session")")
             break
         fi
@@ -1326,12 +1658,20 @@ arm() {
     [[ -n $transcript && -r $transcript ]] && from="$(wc -c <"$transcript" | tr -d ' ')"
     MAGPIE_GPG_TOUCH_PARENT=$harness \
     MAGPIE_GPG_TOUCH_BASELINE=$baseline \
-    MAGPIE_GPG_TOUCH_CONTEXT="$CONTEXT_DIR/$id" \
+    MAGPIE_GPG_TOUCH_CONTEXT=$id \
     MAGPIE_GPG_TOUCH_TRANSCRIPT=$transcript \
     MAGPIE_GPG_TOUCH_TRANSCRIPT_FROM=$from \
     MAGPIE_GPG_TOUCH_TOOL=$tool \
-        "${SESSION_LAUNCHER[@]}" "$SELF" _watch >>"$log" 2>&1 &
+        _start_watcher
     _register "$id" "$harness" "$!" "$baseline"
+}
+
+# Start a watcher in the background, `$!`, with the MAGPIE_GPG_TOUCH_* variables
+# the caller sets for it. It opens its own log.
+_start_watcher() {
+    PATH=$USER_PATH PERL5OPT="" PERL5LIB="" \
+    MAGPIE_GPG_TOUCH_STARTED_IN=$START_DIR MAGPIE_GPG_TOUCH_LOG=1 \
+        "${SESSION_LAUNCHER[@]}" "$SELF" _watch >/dev/null 2>&1 &
 }
 
 # ------------------------------------------------------------- disarm ---
@@ -1348,33 +1688,35 @@ disarm() {
         tool="$(printf '%s' "$payload" | jq -r '.tool_use_id // empty' 2>/dev/null)"
         background="$(printf '%s' "$payload" | jq -r '.tool_response.backgroundTaskId? // empty' 2>/dev/null)"
     fi
-    _runtime_dirs_usable || return 0
+    _enter_state || return 0
 
     # The command that ended, and none of its parallel siblings. A payload
     # that names no command ends everything the session armed.
-    local id ids
+    local id
+    local -a ids
     id="$(_owner_id "$session" "$tool")"
     # A command sent to the background "ends" as it launches, before it has
     # asked for its touch, and no hook fires when it really ends. So its
     # watcher is told, and ends itself. The task id is what says so: a
     # command that only asked for the background may have been refused.
     if [[ -n $background && -n $tool ]] && _mark_background "$id"; then
-        _sweep_owners
+        _sweep_owners "$id"
         return 0
     fi
-    ids=$id
-    [[ -n $tool ]] || ids+=$'\n'"$(_session_contexts "$id")"
-    while IFS= read -r id; do
-        [[ -n $id ]] || continue
+    ids=("$id")
+    if [[ -z $tool ]]; then
+        while read -r id _; do
+            ids+=("$id")
+        done < <(_session_contexts "$id")
+    fi
+    for id in "${ids[@]}"; do
         _read_registration "$id" && _kill_watcher "$_watcher_pid"
-        rm -f "$OWNERS_DIR/$id" 2>/dev/null
-        # Unconditionally: an arm that wrote the context and then found the
-        # session already watched left a file behind with no registration of
-        # its own to hang it off.
-        _forget_context "$id"
-    done <<<"$ids"
-    # Somebody else's crashed session is nobody's to wait for.
-    _sweep_owners
+    done
+    # Unconditionally: an arm that wrote the context and then found the
+    # session already watched left a file behind with no registration of its
+    # own to hang it off.
+    _forget "${ids[@]}"
+    # Somebody else's crashed session is nobody's to wait for: swept here too.
     _cleanup_if_idle
 }
 
@@ -1388,18 +1730,17 @@ disarm() {
 # counts. Without a session id in the environment, any live hook-armed
 # (`s-` or `h-`) watcher does -- never a wrapper's own `p-` one.
 _hook_watcher_alive() {
-    local session=${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}} reg id
+    local session=${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}} id owner_state watcher_state
+    _enter_state || return 1
     if [[ -n $session ]]; then
         [[ -n "$(_live_session_contexts "$(_owner_id "$session")")" ]]
         return
     fi
-    for reg in "$OWNERS_DIR"/*; do
-        [[ -e $reg ]] || continue
-        id=${reg##*/}
+    _scan_owners
+    while read -r id _ _ _ owner_state watcher_state; do
         case $id in s-*|h-*) ;; *) continue ;; esac
-        _read_registration "$id" || continue
-        kill -0 "$_owner_pid" 2>/dev/null && kill -0 "$_watcher_pid" 2>/dev/null && return 0
-    done
+        [[ $owner_state == live && $watcher_state == live ]] && return 0
+    done < <(printf '%s\n' "$_owners")
     return 1
 }
 
@@ -1440,58 +1781,102 @@ _object_summary() {
     esac
 }
 
-# Set by _capture_signed: the file the signer's input was read into (gpg
-# reads the object on stdin), or empty when it was left on stdin; and the
-# summary of the object, or empty when it could not be seen.
-SIGN_INPUT=""
-SIGNED_SUMMARY=""
+# Reads all of stdin, then writes one line, `<kind>\t<detail>` as
+# _object_summary finds them, or an empty one for anything else, and after it
+# every byte it read. Nothing is written unless everything was read, and the
+# status is 0 only when everything was written, or the reader wanted no more.
+readonly READ_OBJECT='
+    $SIG{PIPE} = "IGNORE";
+    binmode STDIN;
+    binmode STDOUT;
+    my $data = "";
+    while (1) {
+        my $n = sysread STDIN, $data, 65536, length $data;
+        if (!defined $n) { next if $! == 4; exit 1 }
+        last unless $n;
+    }
+    my ($headers, $message) = split /\n\n/, $data, 2;
+    my ($kind, $detail) = ("", "");
+    if ($data =~ /^tree /) {
+        $kind = "commit";
+        $detail = $1 if defined $message && $message =~ /^([^\n]*\S[^\n]*)/m;
+    } elsif ($data =~ /^object /) {
+        $kind = "tag";
+        $detail = $1 if $headers =~ /^tag ([^\n]*)/m;
+    } elsif ($data =~ /^certificate version/) {
+        $kind = "push";
+    }
+    my $out = ($kind ne "" ? "$kind\t" . substr($detail, 0, 4000) : "") . "\n" . $data;
+    my $at = 0;
+    while ($at < length $out) {
+        my $n = syswrite STDOUT, $out, length($out) - $at, $at;
+        if (!defined $n) { next if $! == 4; exit($! == 32 ? 0 : 1) }
+        $at += $n;
+    }
+'
 
-# See what signer $1, given arguments $2..., is about to sign. ssh-keygen
-# is handed the object as a file, its last argument, which is read in
-# place. gpg reads it on stdin, which can be read only once: it is copied
-# into a private file first, and the caller feeds the signer from there.
-# A copy that fails halfway has consumed input nobody can give back, so
-# that is the one failure that fails the signature (status 1) rather than
-# signing something other than what git sent. Anything else that goes
-# wrong only costs the window its subject line.
-_capture_signed() {
-    local program=$1 file
+# Record the summary $2 of what context $1 signs, beside its context, in a
+# process of its own. Best-effort, as the context is.
+_write_signed() (
+    [[ -n $1 && -n $2 ]] && _valid_id "$1" && _enter_state &&
+        _make_folder context && _in_folder context _put "$1.object" "$2"
+    exit 0
+)
+
+# Become the signer: the program and arguments in $2.... With an id in $1, say
+# first which process that is, for the watcher of that context. That may fail,
+# and the signer runs all the same.
+_become_signer() {
+    local id=$1 pid
     shift
-    case $program in
-        ssh-keygen)
-            file=${!#}
-            [[ $# -gt 0 && -f $file && -r $file ]] && SIGNED_SUMMARY="$(_object_summary "$file")"
-            ;;
-        gpg|gpg2)
-            [[ -t 0 ]] && return 0
-            mkdir -p "$RUNTIME_DIR" 2>/dev/null && _runtime_dirs_usable || return 0
-            file="$RUNTIME_DIR/.signed.$$"
-            # Created exclusively and private: it holds the whole commit
-            # message for as long as the signature takes.
-            (umask 077; set -C; : >"$file") 2>/dev/null || return 0
-            if ! cat >>"$file"; then
-                rm -f "$file" 2>/dev/null
-                printf '%s: could not read what git asked %s to sign\n' "${0##*/}" "$program" >&2
-                return 1
-            fi
-            SIGN_INPUT=$file
-            SIGNED_SUMMARY="$(_object_summary "$file")"
-            ;;
-    esac
-    return 0
+    if [[ -n $id ]]; then
+        # The parent of a child is the only thing that names this subshell in
+        # every bash.
+        pid="$(exec /bin/sh -c 'printf "%s\n" "$PPID"' </dev/null)"
+        (_enter_state && _in_folder context _new_file "$id.signer" "$pid"$'\n')
+    fi
+    _exec_real "$@"
 }
 
-# Record the summary $2 for owner $1, beside its context. Best-effort, as
-# the context is.
-_write_signed() {
-    local id=$1 summary=$2 tmp
-    mkdir -p "$CONTEXT_DIR" 2>/dev/null || return 0
-    _runtime_dirs_usable || return 0
-    tmp="$CONTEXT_DIR/.$id.object.$$"
-    (set -C; printf '%s\n' "$summary" >"$tmp") 2>/dev/null &&
-        mv -f "$tmp" "$CONTEXT_DIR/$id.object" 2>/dev/null
-    rm -f "$tmp" 2>/dev/null
-    return 0
+# Run signer $3, whose real program and arguments are in $4..., and return its
+# status. What it signs is recorded for context $1, and its pid published for
+# context $2; either may be empty.
+#
+# ssh-keygen is handed the object as a file of git's, its last argument, which is
+# read in place. gpg reads it on stdin, which can be read only once: it is read
+# into memory and passed on through a pipe, so it is never in a file that
+# another process could write to. An input that was not read or not passed on
+# whole fails the signature (status 1) rather than signing something other than
+# what git sent. Anything else that goes wrong only costs the window its
+# subject line.
+_run_signer() {
+    local subject=$1 publish=$2 program=$3 status=0
+    local -a ended
+    shift 3
+    case $program in
+        ssh-keygen)
+            [[ -f ${!#} && -r ${!#} ]] && _write_signed "$subject" "$(_object_summary "${!#}")"
+            ;;
+        gpg|gpg2)
+            if [[ ! -t 0 ]] && command -v perl >/dev/null; then
+                PERL5OPT="" PERL5LIB="" perl -e "$READ_OBJECT" | (
+                    IFS= read -r summary || exit 1
+                    if [[ $summary == *$'\t'* ]]; then
+                        _write_signed "$subject" "${summary%%$'\t'*}"$'\t'"$(_flatten "${summary#*$'\t'}")"
+                    fi
+                    _become_signer "$publish" "$@"
+                )
+                ended=("${PIPESTATUS[@]}")
+                if (( ended[0] != 0 )); then
+                    printf '%s: could not pass on what git asked %s to sign\n' "${0##*/}" "$program" >&2
+                    return 1
+                fi
+                return "${ended[1]}"
+            fi
+            ;;
+    esac
+    (_become_signer "$publish" "$@") || status=$?
+    return "$status"
 }
 
 # --------------------------------------------------------------- wrap ---
@@ -1517,6 +1902,9 @@ _write_signed() {
 # Code sets CLAUDECODE=1) the hook has armed a watcher already and the
 # wrapper only runs the program; outside one, a watcher somebody else
 # armed -- the pid file says so -- is left alone and not torn down here.
+#
+# The wrapper stays in the caller's directory, where the program runs, so what
+# it does in the state folder it does in subshells.
 wrap() {
     local program=$1; shift
     local real="" candidate
@@ -1529,7 +1917,7 @@ wrap() {
     while IFS= read -r candidate; do
         [[ "$(readlink -f "$candidate" 2>/dev/null)" == "$SELF" ]] && continue
         real=$candidate; break
-    done < <(type -aP "$program" 2>/dev/null || true)
+    done < <(PATH=$USER_PATH; type -aP "$program" 2>/dev/null || true)
     # No fallback to the bare name. A shim is on PATH *as* that name, so
     # exec'ing it re-enters this script forever: a hung terminal, no
     # window, no message, and a load average that climbs until someone
@@ -1546,8 +1934,14 @@ wrap() {
     # key: straight through, no watcher, no display probe.
     local signer=""
     case "${program##*/}" in
-        ssh-keygen) [[ ${1:-} == -Y && ${2:-} == sign ]] && signer=1 || exec "$real" "$@" ;;
-        gpg|gpg2)   [[ " $* " == *" -bsau "* ]] && signer=1 || exec "$real" "$@" ;;
+        ssh-keygen) [[ ${1:-} == -Y && ${2:-} == sign ]] && signer=1 || _exec_real "$real" "$@" ;;
+        gpg|gpg2)
+            if [[ " $* " == *" -bsau "* ]]; then
+                signer=1
+            else
+                _verify_with_trust_copy "$real" "$@"
+                _exec_real "$real" "$@"
+            fi ;;
     esac
 
     # The card slot this program waits on: gpg signs with `sig`, everything
@@ -1572,37 +1966,28 @@ wrap() {
     # is not in this process's environment, so with several commands armed
     # there is no telling which one signs, and none is told: a window
     # naming the command beats one with another command's commit on it.
-    if [[ -n ${CLAUDECODE:-} ]] && _hook_watcher_alive; then
+    if [[ -n ${CLAUDECODE:-} ]] && (_hook_watcher_alive); then
         local session=${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}
         if [[ -n $signer && -n $session ]]; then
             local armed
-            armed="$(_live_session_contexts "$(_owner_id "$session")")"
-            _capture_signed "${program##*/}" "$@" || exit 1
-            [[ -n $SIGNED_SUMMARY && -n $armed && $armed != *$'\n'* ]] &&
-                _write_signed "$armed" "$SIGNED_SUMMARY"
-            if [[ -n $SIGN_INPUT ]]; then
-                local status=0
-                "$real" "$@" <"$SIGN_INPUT" || status=$?
-                rm -f "$SIGN_INPUT" 2>/dev/null
-                exit "$status"
-            fi
+            armed="$(_enter_state && _live_session_contexts "$(_owner_id "$session")")"
+            [[ $armed == *$'\n'* ]] && armed=""
+            armed=${armed%% *}
+            _run_signer "$armed" "" "${program##*/}" "$real" "$@"
+            exit $?
         fi
-        exec "$real" "$@"
+        _exec_real "$real" "$@"
     fi
 
     # Nothing to watch for on a card whose slot for this program never
     # asks for a touch.
-    touch_may_be_needed "${slots[@]}" || exec "$real" "$@"
+    (touch_may_be_needed "${slots[@]}") || _exec_real "$real" "$@"
 
     # Test seam, as in arm: no display, but the watcher's trace is
     # still worth having.
     if [[ -z ${MAGPIE_GPG_TOUCH_DRY_RUN:-} ]]; then
-        _gui_available || exec "$real" "$@"
+        _gui_available || _exec_real "$real" "$@"
     fi
-    mkdir -p "$OWNERS_DIR" 2>/dev/null || exec "$real" "$@"
-    # Runtime directories that are not usable: sign without the overlay.
-    _runtime_dirs_usable || exec "$real" "$@"
-    _sweep_owners
 
     # This wrapper is its own signing context and gets its own watcher,
     # whatever else is running. Reusing a watcher somebody else started
@@ -1611,68 +1996,96 @@ wrap() {
     # command ended, the window this signature needed went with it.
     # Keyed by this wrapper's own pid: it is the owner, and it is alive
     # for exactly as long as the signature it is wrapping.
-    local own log=/dev/null id="p-$$"
-    if _debugging; then
-        log="$RUNTIME_DIR/watcher.log"
-        rm -f "$log" 2>/dev/null
-        (set -C; : >"$log") 2>/dev/null || log=/dev/null
-    fi
-    _set_session_launcher
-    # What the window will name. `$PWD` is the right directory here and
-    # not in `arm`: this wrapper *is* the command's process, sitting in
+    #
+    # What the window will name goes first. `$PWD` is the right directory here
+    # and not in `arm`: this wrapper *is* the command's process, sitting in
     # the shell's own directory, whereas the hook runs beside the
     # command rather than in it.
-    _write_context "$id" "$PWD" "$program${*:+ $*}"
+    #
+    # Without a usable state folder: sign without the overlay.
+    local id="p-$$"
+    (
+        _enter_state create && _make_folder owners || exit 1
+        _sweep_owners "$id"
+        _write_context "$id" "$START_DIR" "$program${*:+ $*}"
+    ) || _exec_real "$real" "$@"
+    _set_session_launcher
     # A signer is watched through its own lifetime and needs no count of
     # the agent's connections. An ssh transport has nothing else to go
     # by, so the count is taken here, before the program below can open
     # its own connection -- see `_watch`.
     local baseline=""
-    if [[ -n $signer ]]; then
-        _capture_signed "${program##*/}" "$@" || exit 1
-        [[ -n $SIGNED_SUMMARY ]] && _write_signed "$id" "$SIGNED_SUMMARY"
-    else
-        baseline="$(agent_socket_rows "$(agent_sockets)")"
-    fi
+    [[ -n $signer ]] || baseline="$(agent_socket_rows "$(agent_sockets)")"
     # The watcher is told whose it is, and leaves on its own once this
     # wrapper is gone -- however that happened. The kill in the trap
     # below is the fast path; the parent check is the one that cannot be
     # raced or skipped.
-    MAGPIE_GPG_TOUCH_WRAPPED_SIGNER=$signer MAGPIE_GPG_TOUCH_PARENT=$$ \
+    MAGPIE_GPG_TOUCH_WRAPPED_SIGNER=$signer \
+    MAGPIE_GPG_TOUCH_PARENT=$$ \
     MAGPIE_GPG_TOUCH_BASELINE=$baseline \
-    MAGPIE_GPG_TOUCH_CONTEXT="$CONTEXT_DIR/$id" \
-    MAGPIE_GPG_TOUCH_SIGNER_FILE="$CONTEXT_DIR/$id.signer" \
-        "${SESSION_LAUNCHER[@]}" "$SELF" _watch >>"$log" 2>&1 &
-    own=$!
-    _register "$id" "$$" "$own"
+    MAGPIE_GPG_TOUCH_CONTEXT=$id \
+        _start_watcher
+    WRAP_WATCHER=$!
+    WRAP_ID=$id
+    trap _wrap_done EXIT
+    (_enter_state && _register "$id" "$$" "$WRAP_WATCHER")
     # The wrapped program is handed its own registration, so a signing
     # program that wants to know what is watching it -- and the tests --
     # can read it without guessing at pids.
-    export MAGPIE_GPG_TOUCH_REGISTRATION="$OWNERS_DIR/$id"
-    # Whatever ends this wrapper -- the program returning, or a signal
-    # from git or the terminal -- takes down this wrapper's own watcher
-    # and its own registration, and nobody else's: the group for any
-    # window it spawned, the pid itself for a watcher too young to have
-    # called setsid (a signature that returns in milliseconds ends
-    # before it has).
-    trap 'kill -- -'"$own"' '"$own"' 2>/dev/null; rm -f "'"$OWNERS_DIR/$id"'" "'"$CONTEXT_DIR/$id"'" "'"$CONTEXT_DIR/$id.signer"'" "'"$CONTEXT_DIR/$id.object"'" ${SIGN_INPUT:+"$SIGN_INPUT"} 2>/dev/null; _cleanup_if_idle' EXIT
+    export MAGPIE_GPG_TOUCH_REGISTRATION="$RUNTIME_DIR/owners/$id"
 
     local status=0
     if [[ -n $signer ]]; then
-        # A new foreground shell publishes its own pid; exec preserves it.
-        # The wrapper remains the lifetime owner and keeps stdin attached.
-        # Publication failure must never prevent the signer from running.
-        # The input git sent the signer was read into a file to see what
-        # is being signed; it goes on to the real program from there.
-        local input=/dev/stdin
-        [[ -n $SIGN_INPUT ]] && input=$SIGN_INPUT
-        "$BASH" -c 'set -C; printf "%s\n" "$$" 2>/dev/null >"$1" || :; set +C; shift; exec "$@"' \
-            _ "$CONTEXT_DIR/$id.signer" "$real" "$@" <"$input" || status=$?
+        _run_signer "$id" "$id" "${program##*/}" "$real" "$@" || status=$?
     else
-        "$real" "$@" || status=$?
+        PATH=$USER_PATH "$real" "$@" || status=$?
     fi
-    rm -f "$CONTEXT_DIR/$id.signer" 2>/dev/null
     return "$status"
+}
+
+# gpg opens its trust database for writing even to check a signature, and
+# under a sandbox that only lets it be read it stops with "can't open
+# trustdb.gpg: Operation not permitted". So where the file can be read but
+# not opened for writing, `--verify` gets a private copy, removed when gpg
+# returns: the same trust, and no write access to the real file. Returns, and
+# the caller runs gpg as usual, in every other case.
+_verify_with_trust_copy() {
+    local word verify="" db=${GNUPGHOME:-$HOME/.gnupg}/trustdb.gpg copy status=0
+    for word in "${@:2}"; do
+        case $word in
+            --verify) verify=1 ;;
+            --homedir|--homedir=*|--trustdb-name|--trustdb-name=*) return 0 ;;
+        esac
+    done
+    [[ -n $verify && -f $db && -r $db ]] || return 0
+    ( : <>"$db" ) 2>/dev/null && return 0
+    copy=$(umask 077; mktemp "${TMPDIR:-/tmp}/magpie-trustdb.XXXXXX" 2>/dev/null) || return 0
+    # shellcheck disable=SC2064  # the name is fixed now, when the trap is set
+    trap "rm -f -- $(printf '%q' "$copy")" EXIT
+    cat -- "$db" > "$copy" 2>/dev/null || return 0
+    PATH=$USER_PATH "$1" --no-auto-check-trustdb --trustdb-name "$copy" "${@:2}" || status=$?
+    exit "$status"
+}
+
+# Become the real program, in $@, with the caller's own PATH.
+_exec_real() {
+    PATH=$USER_PATH
+    exec "$@"
+}
+
+# Whatever ends the wrapper -- the program returning, or a signal
+# from git or the terminal -- takes down this wrapper's own watcher
+# and its own registration, and nobody else's: the group for any
+# window it spawned, the pid itself for a watcher too young to have
+# called setsid (a signature that returns in milliseconds ends
+# before it has).
+WRAP_WATCHER=""
+WRAP_ID=""
+_wrap_done() {
+    kill -- -"$WRAP_WATCHER" "$WRAP_WATCHER" 2>/dev/null
+    _enter_state || return 0
+    _forget "$WRAP_ID"
+    _cleanup_if_idle
 }
 
 # ------------------------------------------------------------ watcher ---
@@ -1692,8 +2105,8 @@ overlay_signers=""
 signer_pids() {
     if [[ -n ${MAGPIE_GPG_TOUCH_WRAPPED_SIGNER:-} && -n ${MAGPIE_GPG_TOUCH_PARENT:-} ]]; then
         local pid=""
-        if [[ -n ${MAGPIE_GPG_TOUCH_SIGNER_FILE:-} && -r $MAGPIE_GPG_TOUCH_SIGNER_FILE ]]; then
-            read -r pid <"$MAGPIE_GPG_TOUCH_SIGNER_FILE" || true
+        if [[ -n $WATCH_ID ]] && _plain_file "./context/$WATCH_ID.signer"; then
+            read -r pid < <(_in_folder context _file_text "$WATCH_ID.signer") || true
             if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
                 printf '%s\n' "$pid"
                 return 0
@@ -1719,23 +2132,24 @@ signer_pids() {
 # The first signer after it is the next signature, and removes it, so it
 # cannot come back to cover a later authentication.
 dismissal_holds() {
-    [[ -e $DISMISSED_MARKER ]] || return 1
-    local pid any=0 named=" "
+    _plain_file ./dismissed || return 1
+    local pid text any=0 named=" "
+    text="$(_file_text dismissed)" || return 1
     while read -r pid; do
         [[ $pid =~ ^[0-9]+$ ]] || continue
         any=1
         kill -0 "$pid" 2>/dev/null || return 1
         named+="$pid "
-    done <"$DISMISSED_MARKER"
+    done < <(printf '%s\n' "$text")
     if (( any )); then
         while read -r pid; do
             [[ -z $pid || $named == *" $pid "* ]] || return 1
         done < <(signer_pids)
     elif [[ -n "$(signer_pids)" ]]; then
-        rm -f "$DISMISSED_MARKER" 2>/dev/null
+        rm -f ./dismissed 2>/dev/null
         return 1
     fi
-    [[ -n "$(find "$DISMISSED_MARKER" -mmin -"$DISMISS_TTL_MIN" 2>/dev/null)" ]]
+    [[ -n "$(find ./dismissed -prune -mmin -"$DISMISS_TTL_MIN" 2>/dev/null)" ]]
 }
 
 # Raise the window and keep it above the others. Backgrounded: it polls
@@ -1771,8 +2185,7 @@ show_overlay() {
         if (( status == 0 )); then
             # Published before the lease is let go, and in one rename, so a
             # watcher that takes the lease next already sees the dismissal.
-            (set -C; printf '%s\n' "$overlay_signers" >"$DISMISSED_MARKER.$$") 2>/dev/null &&
-                mv -f "$DISMISSED_MARKER.$$" "$DISMISSED_MARKER" 2>/dev/null
+            _put dismissed "$overlay_signers"
             _lease_release
         else
             # Kept through the delay: let go, it would hand the screen to
@@ -1800,18 +2213,19 @@ show_overlay() {
     # before the window is drawn. A missing or unreadable file leaves
     # both empty and the window drops the two lines.
     local cwd="" command="" signed=""
-    if [[ -n ${MAGPIE_GPG_TOUCH_CONTEXT:-} && -r ${MAGPIE_GPG_TOUCH_CONTEXT:-} ]]; then
-        { read -r cwd; read -r command; } <"$MAGPIE_GPG_TOUCH_CONTEXT" || true
+    if [[ -n $WATCH_ID ]] && _plain_file "./context/$WATCH_ID"; then
+        { read -r cwd; read -r command; } < <(_in_folder context _file_text "$WATCH_ID") || true
     fi
     # What the signing wrapper saw git hand the signer, when it did: the
     # window names that commit or tag rather than the command around it.
-    if [[ -n ${MAGPIE_GPG_TOUCH_CONTEXT:-} && -r ${MAGPIE_GPG_TOUCH_CONTEXT:-}.object ]]; then
-        IFS= read -r signed <"$MAGPIE_GPG_TOUCH_CONTEXT.object" || true
+    if [[ -n $WATCH_ID ]] && _plain_file "./context/$WATCH_ID.object"; then
+        IFS= read -r signed < <(_in_folder context _file_text "$WATCH_ID.object") || true
     fi
     # Test seam: a command to run instead of the real window, so how the
     # watcher treats each way a window can close is testable without one.
     local -a window=("$SELF" _overlay)
     [[ -n ${MAGPIE_GPG_TOUCH_OVERLAY:-} ]] && window=("$MAGPIE_GPG_TOUCH_OVERLAY")
+    PATH=$USER_PATH \
     MAGPIE_GPG_TOUCH_CWD="$cwd" MAGPIE_GPG_TOUCH_COMMAND="$command" \
     MAGPIE_GPG_TOUCH_SIGNED="$signed" \
         "${window[@]}" &
@@ -1830,6 +2244,10 @@ hide_overlay() {
 }
 
 _watch() {
+    # Everything below stands in the state folder.
+    _enter_state create || return 0
+    _debugging && [[ ${MAGPIE_GPG_TOUCH_LOG:-} == 1 ]] && _open_log _watch
+
     # A trapped signal alone does not end a bash loop — the handler runs
     # and the loop goes on — so disarm's kill has to be turned into an
     # exit here, or the watcher would live out MAX_WAIT after the command
@@ -1841,7 +2259,7 @@ _watch() {
     _debugging && set -x
 
     local i blocked=0 saw_operation=0 sockets baseline rows dismissed
-    local in_flight=0 background_until="" context=${MAGPIE_GPG_TOUCH_CONTEXT:-}
+    local in_flight=0 background_until=""
 
     # scdaemon's log, when it is configured and live, says exactly when the
     # card holds a request -- see `scd_log`. Read from here on: what came
@@ -1894,7 +2312,7 @@ _watch() {
         # The command went to the background: see `disarm`. No hook is
         # coming, so the watch ends here -- but never under an operation
         # still waiting on the key, or on its PIN.
-        if [[ -z $background_until && -n $context && -e $context.background ]]; then
+        if [[ -z $background_until && -n $WATCH_ID && -e ./context/$WATCH_ID.background ]]; then
             background_until=$(( SECONDS + BACKGROUND_WAIT ))
         fi
         if [[ -n $background_until ]] && (( ! in_flight && SECONDS >= background_until )); then
@@ -1943,11 +2361,11 @@ _watch() {
             # that authentication still holds. The flag stays set while the
             # lease is busy, so the check is retried on the next idle poll.
             if (( saw_operation )); then
-                if [[ ! -e $DISMISSED_MARKER ]]; then
+                if ! _plain_file ./dismissed; then
                     saw_operation=0
                 elif _lease_acquire; then
-                    if dismissed="$(cat "$DISMISSED_MARKER" 2>/dev/null)" && [[ -z $dismissed ]]; then
-                        rm -f "$DISMISSED_MARKER" 2>/dev/null
+                    if dismissed="$(_file_text dismissed)" && [[ -z $dismissed ]]; then
+                        rm -f ./dismissed 2>/dev/null
                     fi
                     _lease_release
                     saw_operation=0
@@ -2036,7 +2454,8 @@ t.destroy(); sys.exit(0 if ok else 1)') >/dev/null 2>&1; then
 _coarse_operation() {
     local command=$1 signed=$2 kind detail
     if [[ -n $signed ]]; then
-        IFS=$'\t' read -r kind detail <<<"$signed"
+        kind=${signed%%$'\t'*}
+        detail=${signed#*$'\t'}
         case $kind in
             commit) printf 'Sign commit "%s"\n' "$detail"; return 0 ;;
             tag)    printf 'Sign tag %s\n' "$detail"; return 0 ;;
@@ -2078,35 +2497,41 @@ _coarse_operation() {
 # does. zenity is the fallback for a machine without PyGObject — a small
 # dialog, but better than a silent block.
 _overlay() {
-    local py out=/dev/null
+    local py
     # The window's own complaints — a toolkit that cannot reach the
-    # display, say — are the one thing a log is for.
-    if _debugging; then
-        out="$RUNTIME_DIR/watcher.log"
-        # A log that is a symlink, or runtime directories that are not
-        # usable: the window logs nowhere.
-        { [[ -L $out ]] || ! _runtime_dirs_usable; } && out=/dev/null
+    # display, say — are the one thing a log is for. A watcher that logs hands
+    # its log down; a window started by hand opens its own.
+    if ! _debugging; then
+        exec >/dev/null 2>&1
+    else
+        if [[ -z ${MAGPIE_GPG_TOUCH_LOG:-} ]]; then
+            if _enter_state; then _open_log _overlay; else exec >/dev/null 2>&1; fi
+        fi
         # The environment the window is drawn from — a hook's, not the
         # terminal's — is usually the whole question. A fixed list of
         # names only, never a pattern: the display and session variables
         # the window depends on, and the three harness variables this
         # script reads to tell whose signature it is. Nothing else from
-        # the environment reaches the log.
-        {
-            printf 'overlay env: '
-            local name value
-            for name in CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID \
-                        DISPLAY HOME LANG MAGPIE_GPG_TOUCH_COMMAND \
-                        MAGPIE_GPG_TOUCH_CWD PATH SHELL SSH_AUTH_SOCK TERM \
-                        TMPDIR USER WAYLAND_DISPLAY XPC_SERVICE_NAME \
-                        __CFBundleIdentifier; do
-                [[ -n ${!name+set} ]] || continue
-                value=${!name}
-                printf '%s=%s ' "$name" "${value//$'\n'/ }"
-            done
-            printf '\n'
-        } >>"$out" 2>&1
+        # the environment reaches the log. PATH is the caller's, where the
+        # window's python is looked for.
+        printf 'overlay env: '
+        local name value
+        for name in CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID \
+                    DISPLAY HOME LANG MAGPIE_GPG_TOUCH_COMMAND \
+                    MAGPIE_GPG_TOUCH_CWD PATH SHELL SSH_AUTH_SOCK TERM \
+                    TMPDIR USER WAYLAND_DISPLAY XPC_SERVICE_NAME \
+                    __CFBundleIdentifier; do
+            [[ -n ${!name+set} ]] || continue
+            value=${!name}
+            [[ $name == PATH ]] && value=$USER_PATH
+            printf '%s=%s ' "$name" "${value//$'\n'/ }"
+        done
+        printf '\n'
     fi
+    # From /, as the probes are: a `python3` that a version manager put in its
+    # place picks the interpreter by files in the current folder, which may be
+    # the state folder.
+    builtin cd /
     # The two toolkit windows read MAGPIE_GPG_TOUCH_CWD / _COMMAND from
     # the environment they are exec'd with; only zenity, which takes one
     # string, has to have them spliced into its text here.
@@ -2114,10 +2539,10 @@ _overlay() {
     # must not read as a dismissal to the watcher.
     if [[ $PLATFORM == Darwin ]]; then
         py="$(_tk_python)" || return "$OVERLAY_UNANSWERED"
-        exec "$py" -I "$OVERLAY_WINDOW_MACOS" >>"$out" 2>&1
+        exec "$py" -I "$OVERLAY_WINDOW_MACOS"
     fi
     if py="$(_gi_python)"; then
-        exec "$py" -I "$OVERLAY_WINDOW" >>"$out" 2>&1
+        exec "$py" -I "$OVERLAY_WINDOW"
     fi
     local body="$BODY" operation
     operation="$(_coarse_operation "${MAGPIE_GPG_TOUCH_COMMAND:-}" "${MAGPIE_GPG_TOUCH_SIGNED:-}")"
@@ -2140,7 +2565,7 @@ _overlay() {
     # the fork finds nothing to kill.
     zenity_pid=""
     trap 'zenity_pid="${zenity_pid:-$!}"; [[ -n $zenity_pid ]] && kill "$zenity_pid" 2>/dev/null; wait 2>/dev/null; exit 0' TERM INT HUP
-    zenity --warning --title="$TITLE" --width=560 --text="$body" >>"$out" 2>&1 &
+    zenity --warning --title="$TITLE" --width=560 --text="$body" &
     zenity_pid=$!
     local status=0
     wait "$zenity_pid" || status=$?
@@ -2205,16 +2630,17 @@ case "${1:-}" in
         exit 0
         ;;
     _scd_log_live) scd_log_live "${2:-}" ;;
-    _dismissal_holds) dismissal_holds ;;
+    _dismissal_holds) _enter_state && dismissal_holds ;;
     _touch_may_be_needed) touch_may_be_needed ;;
     _agent_sockets) agent_sockets ;;
     _agent_socket_rows) agent_socket_rows "$(printf '%s\n' "${@:2}")" ;;
     _spawn_session) shift; _set_session_launcher; exec "${SESSION_LAUNCHER[@]}" "$@" ;;
-    # Test seam: race two of these and exactly one may print "held".
+    # Test seam: race two of these and exactly one may print "held". With `-`
+    # the winner keeps the lease until its input ends.
     _lease-probe)
-        if _lease_acquire; then
+        if _enter_state create && _lease_acquire; then
             printf 'held\n'
-            sleep "${2:-0}"
+            if [[ ${2:-} == - ]]; then cat >/dev/null; else sleep "${2:-0}"; fi
             _lease_release
         else
             printf 'taken\n'

@@ -208,12 +208,12 @@ select. The end state and verification commands are documented in the
 ```
 
 The skills are at
-[`.claude/skills/magpie-setup/verify.md`](../../plugins/magpie-setup/skills/setup/verify.md),
-[`.claude/skills/setup-isolated-setup-install/`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md),
-[`.claude/skills/setup-isolated-setup-verify/`](../../plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md),
-[`.claude/skills/magpie-setup/update.md`](../../plugins/magpie-setup/skills/setup/update.md),
-[`.claude/skills/setup-isolated-setup-update/`](../../plugins/magpie-setup/skills/isolated-setup-update/SKILL.md),
-[`.claude/skills/setup-shared-config-sync/`](../../plugins/magpie-setup/skills/shared-config-sync/SKILL.md).
+[`setup/verify.md`](../../plugins/magpie-setup/skills/setup/verify.md),
+[`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md),
+[`setup-isolated-setup-verify`](../../plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md),
+[`setup/update.md`](../../plugins/magpie-setup/skills/setup/update.md),
+[`setup-isolated-setup-update`](../../plugins/magpie-setup/skills/isolated-setup-update/SKILL.md),
+[`setup-shared-config-sync`](../../plugins/magpie-setup/skills/shared-config-sync/SKILL.md).
 Each skill references back into the canonical sections of this
 document rather than duplicating them, so anything the skill walks
 you through has a longer-form section here you can read for
@@ -474,7 +474,12 @@ for adopters still on an older runtime — they must upgrade to
 `@latest` (which they should be doing anyway) before the setup will
 verify.
 
-The floor is **2.1.281**, the first release that reads `AGENTS.md` natively in every session.
+The floor is **2.1.349**, the first release that does not load a plugin a project's committed `enabledPlugins` names until the contributor installs it.
+Older releases load it as soon as the folder is trusted.
+[Team adoption](team-adoption.md#what-a-contributor-gets-on-clone) tells each contributor to install the recommended plugins, so every supported release behaves the way that page describes.
+
+The floor also covers two older needs.
+2.1.281 is the first release that reads `AGENTS.md` natively in every session.
 Magpie keeps its agent instructions in `AGENTS.md` only, with no `CLAUDE.md` beside it.
 2.1.277 reads `AGENTS.md` too, except on a third-party provider such as Amazon Bedrock or with telemetry disabled, where it still reads `CLAUDE.md` files only
 ([Claude Code → AGENTS.md](https://code.claude.com/docs/en/memory#agents-md)).
@@ -566,6 +571,8 @@ The full block below is the two merged, annotated.
     // tools/ (never the writable ~/.cache/apache-magpie/framework copy). It
     // allocates, pushes and publishes CVE records, so every call keeps its
     // `ask` below, reads included (sandbox-lint enforces the pairing).
+    // Both start through a launcher of their own, like the vetted-ops one,
+    // each on its own cache under ~/.local/share/apache-magpie.
     "excludedCommands": [
       "gh *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
@@ -576,8 +583,8 @@ The full block below is the two merged, annotated.
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *",
-      "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
-      "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *"
+      "~/.claude/magpie/adversarial-review/launcher/adversarial-review *",
+      "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *"
     ],
     // The `lychee` link-check hook runs in OFFLINE mode (`offline =
     // true` in `.lychee.toml`): it validates only local cross-file and
@@ -595,6 +602,8 @@ The full block below is the two merged, annotated.
       "denyRead": [
         "~/",                         // default-deny the entire home dir for Bash subprocesses
         "~/.gnupg/private-keys-v1.d", // gpg's secret keys stay denied under the ~/.gnupg/ read below; signing goes through gpg-agent, which reads them itself
+        "~/.gnupg/openpgp-revocs.d",  // gpg's revocation certificates, which could revoke your signing key
+        "~/.gnupg/secring.gpg",       // the secret keyring of gpg before 2.1, which newer versions leave in place
         "~/.config/git/credentials",  // credential files inside the directories opened below
         "~/.cache/huggingface/token", "~/.cache/huggingface/stored_tokens",
         "~/.local/share/uv/credentials"
@@ -773,9 +782,13 @@ The full block below is the two merged, annotated.
       "Read(~/.git-credentials)",               // git's plain-text credential store (`credential.helper store`)
       "Read(~/.config/git/credentials)",        // the same store's second default file
       "Read(~/.cache/huggingface/token)", "Read(~/.cache/huggingface/stored_tokens)",  // the Hugging Face client's tokens
+      "Read(~/.npmrc)", "Read(~/.pypirc)",      // npm and PyPI upload tokens
+      "Read(~/.codex/auth.json)", "Read(~/.claude/.credentials.json)", "Read(~/.config/goose/secrets.yaml)",  // other harnesses' sign-ins and keys
+      "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified)", "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session)",  // Antigravity's sign-in on Linux without a keyring
       "Edit(~/.cache/huggingface/token)", "Edit(~/.cache/huggingface/stored_tokens)",  // under the ~/.cache/ write grant, so writes are denied too
       "Read(~/.local/share/uv/credentials/**)", // uv's credentials store (`uv auth login`)
       "Read(~/.ponymail-mcp/**)",               // the PonyMail MCP server's session
+      "Read(~/.subversion/auth/**)",            // Subversion's saved passwords
       "Read(~/.docker/**)", "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",                  // neither the agent nor sandboxed bash; only the excluded `gh` reads it
       "Read(~/.config/apache-magpie/**)",      // includes Gmail OAuth and the dedicated cloud profiles
@@ -792,6 +805,8 @@ The full block below is the two merged, annotated.
       // "Edit(~/.cache/p10k-instant-prompt-<user>.zsh)" and "Edit(~/.cache/p10k-<user>/**)" to your user settings.
       "Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.*.local)",
       "Read(~/.gnupg/private-keys-v1.d/**)",   // gpg's secret keys, for the agent's own file tools (denyRead above covers Bash)
+      "Read(~/.gnupg/openpgp-revocs.d/**)",    // gpg's revocation certificates
+      "Read(~/.gnupg/secring.gpg)",            // the secret keyring of gpg before 2.1
       "Bash(curl *)", "Bash(wget *)",           // network egress via Bash bypasses the sandbox proxy
       "Bash(aws *)", "Bash(gcloud *)", "Bash(az *)", "Bash(kubectl *)",
       "Bash(docker login *)", "Bash(npm publish *)",
@@ -836,7 +851,7 @@ The full block below is the two merged, annotated.
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *)",  // the tracker rollup / body-field procedures: excluded from the sandbox above, so never `allow`
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *)",  // checked batches of private-tracker writes: one prompt per batch, never `allow`
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *)",  // runs only a policy set to private_tracker_writes = "none"; the one batch rule an adopter on `none` may move to `allow`
-      "Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *)",  // cve-tool: excluded from the sandbox above, and it changes CVE records, so every call asks
+      "Bash(~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *)",  // cve-tool: excluded from the sandbox above, and it changes CVE records, so every call asks
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *)",  // push / worktree moves outside the sandbox: never `allow`
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *)",
       // gh WRITE subcommands, listed one by one. Claude Code evaluates deny,
@@ -984,7 +999,7 @@ which Claude Code starts outside the sandbox. That is why neither
 `oauth2.googleapis.com` nor `gmail.googleapis.com` is in
 `allowedDomains`. The `oauth-draft-*` CLIs still work, but only
 outside the sandbox: run them from the installed plugin
-(`uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft …`), which
+(`UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft …`), which
 sandboxed commands cannot write, and approve each run. Do not add a
 `sandbox.excludedCommands` entry for them. `sandbox-lint` refuses the
 token path in `allowRead`.
@@ -1197,7 +1212,7 @@ Two places used to break that rule:
   It also skips any interpreter, and refuses a `uv`, whose real path lies where a sandboxed agent can write (the launch directory and the directories above it, temporary directories, `~/.cache`), the same rule as `agent-iso.sh`'s trusted `python3`: a `python3.14` planted early on `PATH` is passed over, and when it is the only one, the launcher stops and asks for `uv python install 3.14`.
 - **`~/.cache/uv/`** is the cache `uvx` runs from: `uvx --from <path> <cmd>` executes the unpacked package straight out of `archive-v0/`.
   Sandboxed uv needs a writable cache, and Claude Code has no environment that applies only inside the sandbox, so the split goes through a file the sandbox cannot read.
-  The vetted-ops launcher does not depend on that split: it sets `UV_CACHE_DIR` to its own protected cache, `~/.local/share/apache-magpie/vetted-ops/uv-cache/current`, and refuses to run without it.
+  The launchers of vetted-ops, adversarial-review and `cve-tool` do not depend on that split: each sets `UV_CACHE_DIR` to its own protected cache, `~/.local/share/apache-magpie/<tool>/uv-cache/current`, and refuses to run without it.
 
 The user-level uv config gives the host its own cache, and `Read(~/.config/uv/uv.toml)` hides it from the sandbox:
 
@@ -1768,9 +1783,8 @@ Layer 0 — strip credential-shaped env vars from the parent shell
 before invoking `claude` — is implemented by
 [`tools/agent-isolation/agent-iso.sh`](../../tools/agent-isolation/agent-iso.sh).
 
-There are two ways to make `claude-iso` available on your shell; the
-wrapper behaviour is identical either way. **Under the secure setup, use
-the global install.** Your shell rc file sources the script outside every
+To make `claude-iso` available on your shell, install one global copy of
+the script and source that. Your shell rc file sources the script outside every
 sandbox, at each login, so the copy it reads must be one no agent can
 change: a framework checkout, a pinned snapshot inside your tracker repo
 and `~/.cache/apache-magpie/framework/` are all writable to the agents
@@ -2398,7 +2412,8 @@ The review findings mod introduces the framework's first use of `$.fs.write` in 
 - **Write boundaries and unsandboxed execution**: Because Claude Code mod hooks execute outside the container sandbox with user privileges, `$.fs.write` targets the host filesystem directly.
   The write destination is the directory of the `--findings` path intercepted from the preceding `code-review disposition` command (typically the session or scratch directory).
   Sidecar creation is strictly restricted to sibling files (`<file>.curated.json` and `<file>.curated.keep`) beside an existing findings file.
-  Invalidation markers update existing sidecar paths when curation is cleaned up or when findings become empty.
+  Only a choice the maintainer makes in the pane or with `/magpie-findings` starts a write; a `disposition` command only reads.
+  Invalidation markers update existing sidecar paths when such a write fails or finds no findings.
   To prevent symlink traversal outside the intended directory, writes refuse to follow paths that exist as symbolic links or non-regular files.
   The fixed `.curated.*` suffixes and existence precheck ensure executable scripts, dotfiles, or unrelated system files are never overwritten.
 - **Fail-open design and clean fallback**: Filesystem write operations are non-blocking and fail open.
@@ -2407,7 +2422,8 @@ The review findings mod introduces the framework's first use of `$.fs.write` in 
   Downstream skill steps fall back cleanly to original findings and the interactive sequential text picker prompt.
 - **Self-invalidation lifecycle**: Because the Claude Code mod filesystem API provides no `remove` or `unlink` methods, sidecars manage their lifecycle via deterministic self-invalidation rather than file deletion.
   The curated JSON payload embeds the active PR number and the source findings file's SHA-256 digest in a metadata envelope.
-  When a write fails, when findings become empty, or when a disposition re-run detects a mismatched PR number, the hook writes explicit invalidation markers to disk.
+  When a write fails or finds no findings, the hook writes explicit invalidation markers to disk.
+  When a disposition re-run finds sidecars that do not match the decisions in the pane, it leaves them as they are, and the pane and `/magpie-findings status` say the decisions are not saved until the maintainer makes a choice.
   Downstream CLI tools (`render`) validate the PR number and source hash directly before loading `<file>.curated.json`, ensuring stale, orphaned, or invalidated curation files are refused or bypassed.
 
 ## Duplicate candidate picker mod (Claude Code plugin / hook)
@@ -3485,8 +3501,13 @@ so to get a log out of it, set the variable where the harness's environment is c
 (for Claude Code, the `env` block of `settings.json`) and start a new session.
 The log records a fixed list of environment variables: the display and session ones the window depends on,
 and `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_SESSION_ID`.
-Export `SHELLOPTS=xtrace` alongside the variable (terminal
-runs only) for a full trace.
+For a full trace of one run, start the script with `bash -x` from a terminal.
+
+The script takes the commands it runs itself (`jq`, `git`, `gpg`, `perl` and the like) only from the system directories, Homebrew's and NixOS's, whatever `PATH` the session has, as the other hooks do.
+With `jq` installed anywhere else, the hook arms nothing.
+Without `perl`, the window does not name the commit that gpg signs, and there is no debug log.
+The hook also needs `perl` where `dd`, `ln` and `mv` are not the GNU ones, as on Alpine.
+Right after an upgrade, a watcher still running from the old version and a new one may each show a window for the same touch.
 
 ### From your own terminal — git's program config
 
@@ -3497,7 +3518,7 @@ No git *hook* sits at the right point for that.
 `commit-msg` and `post-commit` bracket the signature for `git commit` alone: `git tag -s` runs no hook, and a rebase re-signs every replayed commit with no hook between them.
 `pre-push` runs *after* ssh has connected and authenticated, so the transport touch is over before it fires.
 What does sit at the right point is git's own choice of program — the one it signs with (`gpg.ssh.program`, or `gpg.program` for OpenPGP) and the one it opens ssh remotes with (`core.sshCommand`).
-The script's `wrap` mode runs that program with a watcher alive for exactly as long as it runs:
+The script's `wrap` mode finds that program on your own `PATH` and runs it with a watcher alive for exactly as long as it runs:
 
 ```sh
 ln -s gpg-touch-overlay.sh ~/.claude/scripts/gpg-touch-wrap-ssh-keygen
@@ -3514,6 +3535,7 @@ What this covers, and what it costs:
 
 - Every signature — a commit, a tag, each commit a rebase replays — and every ssh transport, from any terminal, IDE or agent, with the same window after the same grace.
 - Verify-only calls pass straight through: `git log --show-signature` runs `ssh-keygen -Y verify` once per commit, and none of those gets a watcher or a display probe.
+- With OpenPGP, `git log --show-signature` and `git verify-commit` also work inside the sandbox. gpg opens `~/.gnupg/trustdb.gpg` for writing even to check a signature, which the sandbox refuses, so the wrapper gives that one call a temporary copy. The file itself stays read-only: an agent that could write it could mark any key as trusted.
 - The toolkit probe runs once per signature or ssh connection, about a third of a second.
 - One signature, one window. Inside an agent session (Claude Code marks its Bash with `CLAUDECODE=1`) the wrapper only runs the program: the hook armed a watcher outside the sandbox before the command started, and that one shows the window for the agent's commits. Outside a session the wrapper starts a watcher of its own. Every signing context — each command an agent session runs, each wrapped git — owns the watcher it started and can tear down no other, so two sessions signing at once, or a terminal commit beside one, cannot blind each other. What they share is the window, leased by whichever watcher reaches it first, so one touch still draws exactly one. So the hook stays necessary for the agent's own git commands, and the wrapper never doubles it.
 The shim directory below does not double it either: the lookup that finds the real program skips every `PATH` entry resolving back to this script, so a wrapped git reaches `/usr/bin/ssh` and not the shim.
@@ -4386,17 +4408,23 @@ Then walk through:
    in `<magpie>`. Ask whether I want it as the default `claude`
    (alias) or on-demand only. Do not edit my shell rc yourself.
 
-4. **User-scope hook scripts.** `mkdir -p ~/.claude/scripts`,
-   then copy
-   `<magpie>/tools/agent-isolation/sandbox-bypass-warn.sh`
-   and
-   `<magpie>/tools/agent-isolation/sandbox-status-line.sh`
-   into `~/.claude/scripts/` and `chmod +x` them.
+4. **User-scope hook scripts.** These run outside the sandbox, so
+   they never come from a working checkout: no `cp` from `<magpie>`
+   and no symlink into it, here or in steps 7 and 8. Print, for me to
+   run in my own terminal, `mkdir -p ~/.claude/scripts` and one
+   `install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/<script> ~/.claude/scripts/<script>`
+   each for `sandbox-bypass-warn.sh`, `sandbox-error-hint.sh` and
+   `sandbox-status-line.sh`.
+   If that plugin directory is missing, print the `git clone` and
+   `verified-copy.sh` commands of
+   [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout)
+   instead, with each script's name in both paths.
 
 5. **User-scope `~/.claude/settings.json` wiring.** Read the
    file if it exists. Add the `PreToolUse` `Bash` matcher wired
-   to `sandbox-bypass-warn.sh` and the `statusLine` command set
-   to `sandbox-status-line.sh`. If either key exists already
+   to `sandbox-bypass-warn.sh`, the `PostToolUse` `Bash` matcher
+   wired to `sandbox-error-hint.sh` and the `statusLine` command
+   set to `sandbox-status-line.sh`. If any of these keys exists already
    (e.g. I have other PreToolUse hooks for unrelated work),
    surface the merge diff and ask me to approve before writing.
    Do **not** add `permissions.additionalDirectories` here: its
@@ -4422,9 +4450,8 @@ Then walk through:
 7. **(Optional) Waiting-for-input terminal tint.** Ask me whether
    I want the terminal background to tint while Claude is waiting
    on me (a pure quality-of-life signal, no security effect).
-   **Default no.** Only if I say yes: copy
-   `<magpie>/tools/agent-isolation/claude-term-bg.sh`
-   into `~/.claude/scripts/` and `chmod +x` it, then add six
+   **Default no.** Only if I say yes: print the command that
+   installs `claude-term-bg.sh`, as in step 4, then add six
    hooks to `~/.claude/settings.json`, merging into any existing
    arrays on those events — `Stop` → `claude-term-bg.sh stop`
    (heuristic tint on a question/request, calm on a completion);
@@ -4448,10 +4475,10 @@ Then walk through:
    `ykman openpgp keys set-touch aut off` if `aut` carries a
    policy, so fetches, pulls and pushes stop asking for a touch
    (they ask for the admin PIN — never run them yourself, and
-   never propose `fixed`). Then copy
-   `<magpie>/tools/agent-isolation/gpg-touch-overlay.sh` and both
-   `gpg-touch-overlay-window*.py` into `~/.claude/scripts/`,
-   `chmod +x` them, add the `PreToolUse` / `PostToolUse` `Bash`
+   never propose `fixed`). Then print the commands that install
+   `gpg-touch-overlay.sh`, `gpg-touch-overlay-window.py`,
+   `gpg-touch-overlay-window-macos.py` and
+   `gpg-touch-overlay-describe.py`, as in step 4, add the `PreToolUse` / `PostToolUse` `Bash`
    hooks running `gpg-touch-overlay.sh arm` / `disarm` (merge
    diff and ask, as in step 5), symlink `gpg-touch-wrap-ssh-keygen`
    (or `gpg-touch-wrap-gpg`) to the script beside it and hand me
@@ -4773,14 +4800,13 @@ never delete it:
 14. **Adversarial-review exclusion**, if the
     `magpie-adversarial-review` plugin is installed (n/a otherwise).
     `sandbox.excludedCommands` contains
-    `"uvx --from ~/.claude/magpie/adversarial-review adversarial-review *"`,
+    `"~/.claude/magpie/adversarial-review/launcher/adversarial-review *"`,
     `permissions.deny` contains
     `Edit(~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/**)`,
     and **no** `permissions.allow` entry covers the tool. A missing
     exclusion is ⚠ (every reviewer reports `unavailable` from inside
-    the sandbox); the older `magpie-adversarial-review/*/tools/adversarial-review`
-    exclusion is ✗ (its `*` also matches options spliced in where the version
-    sits); a missing deny is ✗ (the exclusion runs that code
+    the sandbox); an exclusion that starts the tool with `uvx` is ✗ (it runs on
+    `~/.cache/uv`, which a sandboxed command can change); a missing deny is ✗ (the exclusion runs that code
     unsandboxed); a broken `~/.claude/magpie/adversarial-review` link is ⚠
     (reviews stay sandboxed), and a real file or directory there, or a link
     outside the plugin cache, is ✗ (the exclusion would run it unsandboxed); an `allow` is ✗ (each run sends the change to other
@@ -4839,13 +4865,14 @@ never delete it:
     the sandbox can read the config).
 19. **cve-tool exclusion**, if the `magpie-security-tools` plugin is
     installed (n/a otherwise). `sandbox.excludedCommands` contains
-    `"uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *"`,
+    `"~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *"`,
     `permissions.ask` contains the same command as a `Bash(…)` rule,
     `permissions.deny` contains
     `Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)`,
     and **no** `permissions.allow` entry covers `cve-tool`. A missing
     exclusion is ⚠ (session-backed calls stay sandboxed and fail); a
-    missing `ask` or deny, an `allow`, or an exclusion naming the writable
+    missing `ask` or deny, an `allow`, an exclusion that starts it with `uvx`
+    (it runs on `~/.cache/uv`, which a sandboxed command can change), or one naming the writable
     `~/.cache/apache-magpie/framework/` copy is ✗ (unprompted or editable
     code changing CVE records outside the sandbox).
 ```
@@ -5004,7 +5031,7 @@ anything — I will decide what to apply:
    `github.com/apache/comdev/compare/<sha>...main` link. If the
    sandbox keeps you from reading where they are registered, give
    me the `comdev-mcp-check` command to run in my own terminal
-   (`uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check`),
+   (`UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check`),
    never a command with a placeholder in it. These
    servers track `main` by design — no manifest bump, no cooldown.
 5. Diff my project `.claude/settings.json` `permissions.allow`

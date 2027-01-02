@@ -52,10 +52,11 @@ not prevented, by the re-read of each item just before its write.
   personal-layer resolver (a verbatim copy checked by
   `tools/setup-preflight/tests/test_layers.py`).
 - `plugins/magpie-vetted-ops/`: ships the tool on every install; its
-  session hook (`tools/vetted-ops/hooks/link-stable-path.sh`) links
-  `~/.claude/magpie/skill-lock`, and skills run it with
-  `uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock …` because the plugin
-  cache is read-only.
+  session hook (`tools/vetted-ops/hooks/link-stable-path.sh`) puts it in the
+  copy at `~/.cache/apache-magpie/vetted-ops/current`, and skills run it with
+  `uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock …`
+  because the sandbox cannot read `~/.claude/magpie/` or the plugin cache behind it.
+  A framework checkout or a pinned snapshot runs `<framework>/tools/skill-lock`.
 - `tools/dev/blocks/write-lock-detail.md` and `write-lock.md`: the shared
   prose blocks, propagated by `tools/dev/check-shared-blocks.py --fix`, with
   `{override_name}` rendered to the skill's own name. The first is the rule;
@@ -136,9 +137,10 @@ not prevented, by the re-read of each item just before its write.
 5. The lock path for an adopted project is under
    `.apache-magpie-local/run/locks/`; for an unadopted git repository it is
    under `.git/apache-magpie/run/locks/`.
-6. On every install, including a marketplace install without the security
-   family, `~/.claude/magpie/skill-lock` resolves to a copy of the tool shipped
-   in `magpie-vetted-ops`, and the block invokes it through that path.
+6. On a marketplace install, including one without the security family,
+   `~/.cache/apache-magpie/vetted-ops/current/skill-lock` is a copy of the tool
+   shipped in `magpie-vetted-ops`, and the block invokes it through that path,
+   which the sandbox can read.
 7. Every batch skill that writes carries the propagated `write-lock-detail`
    block at its write step, or the `write-lock` pointer there and the rule
    in its sibling `write-lock.md`, rendered with its own skill name, and

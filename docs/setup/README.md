@@ -139,8 +139,8 @@ for the complete rule.
 - [**Individual use**](individual-use.md) — using Magpie on any repo, adopted
   or not, with nothing committed and nothing asked of teammates. The default,
   and the half that asks no one's permission.
-- [**Team adoption**](team-adoption.md) — what a repo commits so every
-  contributor arrives with a recommended set: the floor lock, the default
+- [**Team adoption**](team-adoption.md) — what a repo commits to
+  recommend the same set to every contributor: the floor lock, the default
   plugin set, the shared overrides, and keeping them current. The maintainer
   half of the pair.
 - [**AWS account access through IAM Identity Center**](aws-identity-center-access.md) —

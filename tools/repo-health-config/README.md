@@ -64,6 +64,9 @@ uv run --project <framework>/tools/repo-health-config repo-health-config hardeni
 - `--today YYYY-MM-DD` sets the date opt-out expiry is judged on; the default is today in UTC.
   An opt-out holds through its `until` day and is listed in `expired_opt_outs` from the day after.
 - `--file <path>` checks one file as the committed copy, with no personal layer; use it on the template or a draft.
+- `--vetted-ops-policy <path>` names the vetted-ops policy the `cloud` block is compared with (default: `.apache-magpie-overrides/tools/vetted-ops/config.toml` under the project root), read only; each difference is a `warnings` line.
+  Accounts, projects, subscriptions, the SSO profile, the impersonated account and the tenant must match.
+  Storage targets and Key Vaults are a subset check: a configured one the policy lacks is a warning, while the policy may list more, such as the trail's log bucket, which belongs in the policy only.
 - The exit code is 0 for a valid config, 1 when `errors` is not empty, and 2 for a usage error.
 
 Each error names the file and the full key, for example `.apache-magpie-overrides/repo-health-config.md: repo_health.hardening.opt_out.H-BR-08.reason: a reason is required: …`.

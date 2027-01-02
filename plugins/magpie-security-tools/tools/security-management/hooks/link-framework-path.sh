@@ -43,9 +43,9 @@
 #
 # It also keeps ~/.claude/magpie/security-tools pointing at the plugin's own
 # tools/ in the plugin cache. That is the fixed path the secure setup excludes
-# `cve-tool` from the sandbox on (`uvx --from
-# ~/.claude/magpie/security-tools/cve-tool cve-tool …`), since cve-tool needs
-# the CVE tool's session under ~/.config/apache-magpie. It names the whole
+# `cve-tool` from the sandbox on
+# (`~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool …`), since cve-tool
+# needs the CVE tool's session under ~/.config/apache-magpie. It names the whole
 # tools/ directory because cve-tool's dependencies are sibling tools found by
 # relative path. Unlike the writable copy above, the plugin cache and
 # ~/.claude/magpie are denied to the agent's edits, so the code that runs
@@ -173,6 +173,8 @@ unsafe_parent() {
 source "$(dirname "${BASH_SOURCE[0]}")/../../plugin-links.sh"
 version="$(plugin_version "$root")"
 [ -n "$version" ] || version="unversioned"
+# cve-tool's launcher runs uv with UV_CACHE_DIR pointed here.
+[ ! -d "$root/tools/cve-tool/launcher" ] || publish_uv_cache cve-tool "$version"
 stable_dir="$HOME/.claude/magpie"
 stable="$stable_dir/security-tools"
 if unsafe_parent "$stable_dir"; then
@@ -271,11 +273,22 @@ if [ ! -f "$version/.complete" ]; then
   # replace the tree, or the second deletes one the first is already using.
   lock=".lock.$version"
   tries=0
-  until mkdir "$lock" 2>/dev/null; do
+  # The pid file decides who holds the lock: two concurrent `mkdir` calls can
+  # both succeed on Ubuntu 26.04. It is created new, inside the directory just
+  # made: `set -C` refuses a file or link that is already there.
+  until mkdir "$lock" 2>/dev/null &&
+    (cd "$lock" && [ "$(pwd -P)" = "$real_path/$lock" ] && set -C && echo $$ >pid) 2>/dev/null; do
+    if [ -L "$lock" ] || [ -L "$lock/pid" ]; then
+      rm -rf "$lock" # removes a link, never follows it
+      report "$base/$lock changed while it was taken, so the framework tools were not copied to $target. Start a new session to try again."
+      exit 0
+    fi
     # An installer killed mid-copy leaves its lock behind: reclaim it once its
-    # owner is gone, so no later session is locked out of this version.
+    # owner is gone, or after a minute without a pid, so no later session is
+    # locked out of this version.
     owner="$(cat "$lock/pid" 2>/dev/null || true)"
-    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
+    if { [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; } ||
+      { [ -z "$owner" ] && [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
       rm -rf "$lock"
       continue
     fi
@@ -284,12 +297,6 @@ if [ ! -f "$version/.complete" ]; then
     sleep 0.2
   done
   trap 'rm -rf "$lock" 2>/dev/null || true; emit_notes' EXIT
-  # The pid file is created new, inside the directory just made: `set -C`
-  # refuses a file or link that is already there.
-  if ! (cd "$lock" && [ "$(pwd -P)" = "$real_path/$lock" ] && set -C && echo $$ >pid) 2>/dev/null; then
-    report "$base/$lock changed while it was taken, so the framework tools were not copied to $target. Start a new session to try again."
-    exit 0
-  fi
   if [ ! -f "$version/.complete" ]; then
     if ! problem="$(run_launcher -I -c "$copy_framework" "$root" "$version" 2>&1)"; then
       report "the framework tools were not copied to $target: $problem"

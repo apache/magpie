@@ -164,7 +164,7 @@ with pluggable backends already include:
 | [`tools/forwarder-relay`](../tools/forwarder-relay/) | ASF Security relay, huntr.com, HackerOne triagers |
 | [`tools/scan-format`](../tools/scan-format/) | security-scanner report formats (ASVS reference) |
 | [`tools/security-model`](../tools/security-model/) | threat-model implementations: built-in (rubric by URL), Alpha-Omega `threat-model`; Threagile as a candidate |
-| [`tools/vcs`](../tools/vcs/) | Git, Mercurial, Fossil, Subversion (complete); Jujutsu, Perforce (extension points) |
+| [`tools/vcs`](../tools/vcs/) | Git, Mercurial, Fossil, Subversion, Jujutsu (complete); Perforce (extension points) |
 | [`tools/typed-decision`](../tools/typed-decision/) | TypeSafe Jev API (cloud), in-tree local provider (Ollama / llama.cpp / vLLM) |
 | [`tools/people`](../tools/people/) | Forge / tracker accounts — GitHub (profile, collaborators, teams), Jira (profile lookup); GitLab, Forgejo, Bitbucket (extension points) |
 | [`tools/tracker`](../tools/tracker/) | Tracker activity queries — GitHub and Jira, both through [`tools/contributor-metrics`](../tools/contributor-metrics/) backends; GitLab, Forgejo, Bitbucket (extension points) |
@@ -174,9 +174,8 @@ behind [`tools/cve-tool`](../tools/cve-tool/) (the ASF Vulnogram adapter
 [`tools/cve-tool-vulnogram`](../tools/cve-tool-vulnogram/) is the landed
 reference), inbound report relays behind
 [`tools/forwarder-relay`](../tools/forwarder-relay/), scanner formats
-behind [`tools/scan-format`](../tools/scan-format/), and an OSV.dev
-vulnerability cross-reference client [`tools/osv`](../tools/osv/)
-implements the `contract:security-cross-ref` capability.
+behind [`tools/scan-format`](../tools/scan-format/).
+OSV.dev ([`tools/osv`](../tools/osv/)) and the GitHub Advisory Database ([`tools/ghsa`](../tools/ghsa/)) implement `contract:security-cross-ref`.
 Similarly, structured low-latency decisions sit behind the
 `contract:typed-decision` contract ([`tools/typed-decision`](../tools/typed-decision/)),
 with TypeSafe's Jev API as the initial reference backend; a local
@@ -348,10 +347,12 @@ multi-model routing, and local LLM support; see the
 GitHub Copilot operates across a standalone terminal agent (`copilot`) and server-side Coding Agents with
 Draft PR review gating; see the
 [GitHub Copilot harness guide](adapters/harnesses/copilot.md).
-The remaining extension points are
+OpenHands has a guide only: its skills load through the family plugins, and Magpie ships no
+action guard, isolation profile or runner for it yet ([#322](https://github.com/apache/magpie/issues/322)); see the
+[OpenHands harness guide](adapters/harnesses/openhands.md).
+The remaining extension point is
 already open, labelled `good first issue`:
-[Amazon Q](https://github.com/apache/magpie/issues/320),
-[OpenHands](https://github.com/apache/magpie/issues/322).
+[Amazon Q](https://github.com/apache/magpie/issues/320).
 The step-by-step wiring recipe for any new runtime is
 [`docs/adapters/add-a-harness.md`](adapters/add-a-harness.md).
 Harness-specific optimizations (such as Claude Code mods) are permitted only as strictly additive enhancements that leave every skill 100% portable on all other runtimes ([`docs/when-to-use-mods.md`](when-to-use-mods.md)).
@@ -438,10 +439,13 @@ fixed that:
   (`magpie-vcs`) runs the *abstract* operation and detects the active
   backend from the working copy.
 
-Today: **Git, Mercurial, Fossil, and Subversion are complete**. The
-Subversion binding ([#602](https://github.com/apache/magpie/issues/602))
+Today: **Git, Mercurial, Fossil, Subversion, and Jujutsu are complete**.
+The Subversion binding ([#602](https://github.com/apache/magpie/issues/602))
 maps the operations onto SVN's centralized model: `commit` writes to the
-server, `fetch` has nothing to sync, and `push` is refused. Adding a
+server, `fetch` has nothing to sync, and `push` is refused; the Jujutsu
+binding ([#603](https://github.com/apache/magpie/issues/603)) maps branches
+onto bookmarks and, as Jujutsu has no staging area, remembers the staged
+paths for the next `commit`. Adding a
 backend means writing one concrete `VCSBackend` subclass and registering
 it — detection, dispatch, the CLI, and every skill that calls
 `magpie-vcs` pick it up automatically. Nothing else changes.
@@ -454,9 +458,8 @@ and ASF committer/PMC authorization resolution. This means even a
 GitHub-hosted ASF project that uses Git for source control needs
 `tools/asf-svn` to steward its release flow through `dist.apache.org`.
 
-Tracking issues exist, labelled `good first issue`, for the remaining
-systems:
-[Jujutsu](https://github.com/apache/magpie/issues/603) and
+A tracking issue exists, labelled `good first issue`, for the remaining
+system:
 [Perforce](https://github.com/apache/magpie/issues/605) — so the
 extension points are public and labelled, not hypothetical. (The
 Bitbucket and SourceHut forges, which carry their own VCS surfaces, are tracked
@@ -525,7 +528,7 @@ coverage without pretending one team can implement an open-ended set.
 | Agentic harness | ✅ by construction (`AGENTS.md` standard) | Claude Code; OpenCode; [Codex adapter](adapters/harnesses/codex.md) (experimental); [Antigravity adapter](adapters/harnesses/antigravity.md) (experimental); [Pi adapter](adapters/harnesses/pi.md) (experimental); [Goose adapter](adapters/harnesses/goose.md) (experimental); community use under Cursor, Copilot, Kiro | Remaining runtime adapters [#314–#322](https://github.com/apache/magpie/issues?q=is%3Aissue+state%3Aopen+adapter+in%3Atitle) |
 | Forge / tracker | ✅ by construction | GitHub, Jira, SourceHut; Bitbucket and GitLab `partial-read-only` foundations excluded from complete-backend counts; CVE/scan/relay via adapter contracts | Forgejo/Gitea [#310](https://github.com/apache/magpie/issues/310), Pagure [#312](https://github.com/apache/magpie/issues/312), full Bitbucket tracker/change-request/Jira coverage [#606](https://github.com/apache/magpie/issues/606), GitLab [#305](https://github.com/apache/magpie/issues/305), Bugzilla [#302](https://github.com/apache/magpie/issues/302) |
 | Communication channels | ✅ by construction | PonyMail / mail-archive reads; public GitHub Discussions archive ([`tools/mail-archive-github-discussions`](../tools/mail-archive-github-discussions/), all five verbs); Mailman 3 / Hyperkitty public-archive reads ([`tools/mail-source/mailman3`](../tools/mail-source/mailman3/)); Discourse topic reads, category activity lists and full-text search ([`tools/discourse`](../tools/discourse/), `partial`) | mbox [#304](https://github.com/apache/magpie/issues/304), IMAP [#303](https://github.com/apache/magpie/issues/303); Discourse [#307](https://github.com/apache/magpie/issues/307), Zulip [#308](https://github.com/apache/magpie/issues/309), Matrix [#309](https://github.com/apache/magpie/issues/309) |
-| Source control (VCS) | ✅ by construction | **Git**, **Mercurial**, **Fossil**, **Subversion** (complete, [`tools/vcs`](../tools/vcs/)); ASF SVN surface ([`tools/asf-svn`](../tools/asf-svn/): source control + dist.apache.org + authorization) | Jujutsu [\#603](https://github.com/apache/magpie/issues/603), Perforce [\#605](https://github.com/apache/magpie/issues/605) (tracked) |
+| Source control (VCS) | ✅ by construction | **Git**, **Mercurial**, **Fossil**, **Subversion**, **Jujutsu** (complete, [`tools/vcs`](../tools/vcs/)); ASF SVN surface ([`tools/asf-svn`](../tools/asf-svn/): source control + dist.apache.org + authorization) | Perforce [\#605](https://github.com/apache/magpie/issues/605) (tracked) |
 | Project governance | ✅ by construction | ASF + non-ASF adopter profiles | Adopter config (modes, thresholds) |
 
 ✅ "by construction" means the workflows carry no vendor assumption;
@@ -585,12 +588,12 @@ generated block below.
 
 <!-- BEGIN vendor-neutrality-score — generated by `uv run --project tools/vendor-neutrality-score vendor-neutrality-score --markdown`; do not edit by hand -->
 
-**Overall vendor-neutrality score: 18/21 capability contracts (86%).** Generated by [`tools/vendor-neutrality-score`](../tools/vendor-neutrality-score/); re-run it to refresh this section.
+**Overall vendor-neutrality score: 20/21 capability contracts (95%).** Generated by [`tools/vendor-neutrality-score`](../tools/vendor-neutrality-score/); re-run it to refresh this section.
 
 | Capability contract | Neutral? | Class | Backends today | Basis |
 |---|---|---|---|---|
 | `contract:tracker` | ✅ | vendor-backed | Atlassian, Fossil, GitHub, SourceHut | 4 backend vendors: Atlassian, Fossil, GitHub, SourceHut; partial foundation, not counted: bitbucket, forgejo, gitlab |
-| `contract:source-control` | ✅ | vendor-backed | Fossil, Git, GitHub, SourceHut, Subversion | 5 backend vendors: Fossil, Git, GitHub, SourceHut, Subversion; partial foundation, not counted: forgejo, gitlab |
+| `contract:source-control` | ✅ | vendor-backed | Fossil, Git, GitHub, Jujutsu, Mercurial, SourceHut, Subversion | 7 backend vendors: Fossil, Git, GitHub, Jujutsu, Mercurial, SourceHut, Subversion; partial foundation, not counted: forgejo, gitlab |
 | `contract:change-request` | ✅ | vendor-backed | Atlassian, GitHub, email | 3 backend vendors: Atlassian, GitHub, email; partial foundation, not counted: bitbucket, forgejo, gitlab |
 | `contract:mail-archive` | ✅ | vendor-backed | ASF, GitHub, Google, SourceHut | 4 backend vendors: ASF, GitHub, Google, SourceHut; partial foundation, not counted: discourse |
 | `contract:chat` | ✅ | vendor-backed | Discord, Slack | 2 backend vendors: Discord, Slack |
@@ -602,34 +605,35 @@ generated block below.
 | `contract:report-store` | ✅ | agnostic | — | vendor-neutral by construction — one spec serves every backend |
 | `contract:project-metadata` | ✅ | single-org | ASF | single-organisation capability (ASF); no vendor choice to make |
 | `contract:release-staging` | ✅ | single-org | Nexus Repository Manager (ASF-hosted) | single-organisation capability (Nexus Repository Manager (ASF-hosted)); no vendor choice to make |
-| `contract:security-cross-ref` | ❌ | vendor-backed | OSV.dev | only 1 backend vendor (OSV.dev); needs 1 more |
+| `contract:security-cross-ref` | ✅ | vendor-backed | GitHub, OSV.dev | 2 backend vendors: GitHub, OSV.dev |
 | `contract:typed-decision` | ✅ | vendor-backed | TypeSafe, self-hosted OpenAI-compatible | 2 backend vendors: TypeSafe, self-hosted OpenAI-compatible |
 | `contract:people` | ✅ | vendor-backed | Atlassian, GitHub | 2 backend vendors: Atlassian, GitHub |
 | `contract:security-model` | ✅ | vendor-backed | Alpha-Omega, agnostic | 2 backend vendors: Alpha-Omega, agnostic |
 | `contract:security-tracker` | ✅ | vendor-backed | Atlassian, agnostic | 2 backend vendors: Atlassian, agnostic; partial foundation, not counted: asf-security-dash |
 | `contract:body-field` | ✅ | agnostic | Atlassian, GitHub, agnostic | vendor-neutral by construction — one spec serves every backend |
-| `contract:hook-manager` | ❌ | vendor-backed | — | no backend implemented yet |
-| `contract:sbom-pipeline` | ❌ | vendor-backed | — | no backend implemented yet |
+| `contract:hook-manager` | ✅ | vendor-backed | captainhook, cargo-husky, git-build-hook, git-code-format-maven-plugin, husky, lefthook, overcommit, pre-commit, prek, simple-git-hooks | 10 backend vendors: captainhook, cargo-husky, git-build-hook, git-code-format-maven-plugin, husky, lefthook, overcommit, pre-commit, prek, simple-git-hooks |
+| `contract:sbom-pipeline` | ❌ | vendor-backed | Python | only 1 backend vendor (Python); needs 1 more |
 
-**Per-skill assessment: 92/92 skills carry no vendor lock-in.** A skill is *capability-pure* when it names no backend at all, *portable* when every backend it names has an alternative (its contract is green), and *vendor-coupled* only when it reaches for a backend that is the sole implementation of a capability.
+**Per-skill assessment: 94/94 skills carry no vendor lock-in.** A skill is *capability-pure* when it names no backend at all, *portable* when every backend it names has an alternative (its contract is green), and *vendor-coupled* only when it reaches for a backend that is the sole implementation of a capability.
 
 | Skill neutrality | Count |
 |---|---|
 | capability-pure (names no backend) | 21 |
-| portable (named backends are swappable) | 71 |
+| portable (named backends are swappable) | 73 |
 | vendor-coupled (sole-backend dependency) | 0 |
 
-Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 76.
+Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 78.
 
 **LLM / agent-integration neutrality**
 
-**Agent harness: 39/39 substrate tools run under any harness unchanged (100%).** Substrate tools are Magpie's own machinery; each declares the agent harness it integrates with (`**Harness:**`), or `agnostic`. A tool is neutral when it is harness-agnostic or supports two or more harnesses; *coupled* when it targets a single harness.
+**Agent harness: 40/40 substrate tools run under any harness unchanged (100%).** Substrate tools are Magpie's own machinery; each declares the agent harness it integrates with (`**Harness:**`), or `agnostic`. A tool is neutral when it is harness-agnostic or supports two or more harnesses; *coupled* when it targets a single harness.
 
 | Substrate tool | Substrate | Harness support | Verdict |
 |---|---|---|---|
 | `adversarial-review` | review | any | ✅ agnostic |
 | `agent-guard` | action-guard | Antigravity, Claude Code, Codex, Copilot, Freehand, Goose, Grok, Junie, Kiro, OpenCode, Pi | ✅ portable |
 | `agent-isolation` | sandbox | any | ✅ agnostic |
+| `board-sync` | analytics | any | ✅ agnostic |
 | `comdev-mcp-check` | setup | any | ✅ agnostic |
 | `container-gateway` | sandbox | any | ✅ agnostic |
 | `contributor-metrics` | analytics | any | ✅ agnostic |
@@ -660,7 +664,7 @@ Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 76.
 | `skill-reconciler-diff` | framework-dev | any | ✅ agnostic |
 | `skill-token-count` | framework-dev, analytics | any | ✅ agnostic |
 | `spec-inventory` | framework-dev, analytics | any | ✅ agnostic |
-| `spec-loop` | framework-dev | Antigravity, Claude Code, Codex, Cursor, Goose, Grok, Kiro, OpenCode, Pi | ✅ portable |
+| `spec-loop` | framework-dev | Antigravity, Claude Code, Codex, Cursor, Freehand, Goose, Grok, Kiro, OpenCode, Pi | ✅ portable |
 | `spec-status-index` | framework-dev, analytics | any | ✅ agnostic |
 | `spec-validator` | framework-dev | any | ✅ agnostic |
 | `symlink-lint` | framework-dev | any | ✅ agnostic |
@@ -674,14 +678,14 @@ Harness → substrate tools it supports:
 - **Codex** (3): `agent-guard`, `sandbox-lint`, `spec-loop`
 - **Copilot** (1): `agent-guard`
 - **Cursor** (2): `sandbox-lint`, `spec-loop`
-- **Freehand** (1): `agent-guard`
+- **Freehand** (2): `agent-guard`, `spec-loop`
 - **Goose** (2): `agent-guard`, `spec-loop`
 - **Grok** (3): `agent-guard`, `sandbox-lint`, `spec-loop`
 - **Junie** (1): `agent-guard`
 - **Kiro** (3): `agent-guard`, `sandbox-lint`, `spec-loop`
 - **OpenCode** (3): `agent-guard`, `sandbox-lint`, `spec-loop`
 - **Pi** (2): `agent-guard`, `spec-loop`
-- **any harness** (36): `adversarial-review`, `agent-isolation`, `comdev-mcp-check`, `container-gateway`, `contributor-metrics`, `dashboard-generator`, `dev`, `egress-gateway`, `maven-artifact-verify`, `permission-audit`, `pilot-report-validator`, `pr-management`, `preflight-audit`, `privacy-llm`, `probe-templates`, `release-config`, `release-management`, `release-verify`, `repo-hardening`, `repo-health-config`, `reproducible-archive`, `secret-prompt`, `security-management`, `security-tracker-stats-dashboard`, `setup-preflight`, `skill-and-tool-validator`, `skill-evals`, `skill-lock`, `skill-reconciler-diff`, `skill-token-count`, `spec-inventory`, `spec-status-index`, `spec-validator`, `symlink-lint`, `vendor-neutrality-score`, `vetted-ops`
+- **any harness** (37): `adversarial-review`, `agent-isolation`, `board-sync`, `comdev-mcp-check`, `container-gateway`, `contributor-metrics`, `dashboard-generator`, `dev`, `egress-gateway`, `maven-artifact-verify`, `permission-audit`, `pilot-report-validator`, `pr-management`, `preflight-audit`, `privacy-llm`, `probe-templates`, `release-config`, `release-management`, `release-verify`, `repo-hardening`, `repo-health-config`, `reproducible-archive`, `secret-prompt`, `security-management`, `security-tracker-stats-dashboard`, `setup-preflight`, `skill-and-tool-validator`, `skill-evals`, `skill-lock`, `skill-reconciler-diff`, `skill-token-count`, `spec-inventory`, `spec-status-index`, `spec-validator`, `symlink-lint`, `vendor-neutrality-score`, `vetted-ops`
 
 **Model endpoint: neutral by construction — 4 default-approved endpoint classes across independent trust domains, plus adopter opt-in.** From the [`privacy-llm` registry](../tools/privacy-llm/models.md): the framework keys approval on *endpoint identity*, not on who hosts the model, so no single LLM vendor is privileged.
 
@@ -698,32 +702,16 @@ Every other endpoint is **opt-in** — the adopting project's security team decl
 
 ### What the number means
 
-100% reads as: **every one of the ten capabilities already works across
-more than one vendor** — no axis of the architecture privileges a single
-vendor, and none is a design that assumes one. The last red cell, outbound
-mail composition (`mail-create`), closed when the local **Maildir** backend
-([`tools/maildir/`](../tools/maildir/)) landed as the second, non-Google
-implementation: an offline, credential-free writer that files editable
-drafts into a local Maildir for any mail client to send. A project that
-cannot or will not depend on Gmail can now drive every draft-producing
-skill. The number is not a finish line — new vendors keep arriving, and each
-must clear the same two-backend bar — but it does mean there is no
-vendor-locked capability left in the framework today.
+The overall score is the share of capability contracts marked green in the
+generated table above. Agnostic contracts are green by construction and
+single-organisation contracts by exemption.
 
-The `change-request` gate — the pull-request review/merge contract that
-every skill driving `gh pr` resolves through — went green in
-[#669](https://github.com/apache/magpie/issues/669). `contract:tracker`
-is green because Jira also handles issues, but Jira has no pull-request
-model; so `change-request` is a *separate* contract, and it now ships
-three backends across three vendors: GitHub pull requests
-([`tools/github/`](../tools/github/)), patches on JIRA issues landed via
-SVN ([`tools/jira-patch/`](../tools/jira-patch/)), and `[PATCH]` threads
-on `dev@` landed via SVN ([`tools/mail-patch/`](../tools/mail-patch/)).
-The two SVN-first backends delegate their terminal `land` to
-`contract:source-control` and own only the proposal lifecycle. Every
-skill that drives `gh pr` is now *portable* without a line of skill code
-changing — the seam is the contract
-([`tools/change-request/`](../tools/change-request/)), not the workflow.
+A vendor-backed contract needs implementations from at least two distinct
+vendors to turn green. For example, `mail-create` qualifies because projects
+can save drafts through [Gmail](../tools/gmail/) or a local
+[Maildir](../tools/maildir/). The scorer excludes interface specs and
+[implementations it classifies as partial](../tools/vendor-neutrality-score/README.md#what-it-reads).
+The **Basis** column lists those partial backends even when the contract is green.
 
 ## What "vendor neutral" does and does not claim
 
@@ -737,11 +725,8 @@ To keep the marketing honest and the engineering claim precise:
   implemented and hardened. That is impossible for anyone and is not
   what neutrality means.
 
-Where a single axis has exactly one reference backend working today
-(e.g. VCS = Git), the precise status is documented above rather than
-papered over — the neutrality is in the architecture and the open
-extension point, and the roadmap to more backends is public and
-labelled.
+For a contract with only one backend vendor, the **Basis** column
+shows how many more vendors it needs to turn green.
 
 ## See also
 

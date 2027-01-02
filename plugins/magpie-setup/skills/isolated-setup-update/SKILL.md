@@ -82,7 +82,7 @@ Before running its default behaviour, this skill consults
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/setup-isolated-setup-update.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
+See [Project rules](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -232,7 +232,7 @@ Walk each:
 
 If the adopter uses the `vetted-ops` dispatcher (a `.apache-magpie-overrides/tools/vetted-ops/config.toml` or a personal-layer `tools/vetted-ops/config.toml` exists, or `.claude/settings.json` carries a `vetted-op` rule), check the five things in [`vetted-ops-drift.md`](vetted-ops-drift.md).
 
-**When the `magpie-adversarial-review` plugin is installed**, its sandbox exclusion can carry the same must-fix: [`adversarial-review-drift.md`](adversarial-review-drift.md); the `gmail-plaintext` MCP: [`gmail-mcp-drift.md`](gmail-mcp-drift.md).
+**When the `magpie-adversarial-review` or `magpie-security-tools` plugin is installed**, its sandbox exclusion can carry the same must-fix: [`adversarial-review-drift.md`](adversarial-review-drift.md); the `gmail-plaintext` MCP: [`gmail-mcp-drift.md`](gmail-mcp-drift.md).
 
 ## When the pre-flight proposes this skill
 

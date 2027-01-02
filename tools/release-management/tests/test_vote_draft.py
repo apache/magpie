@@ -708,6 +708,22 @@ def test_step2_atr_full_flow_derives_links_and_uses_custom_body_file() -> None:
     assert out["atr_manifest_url"] == "https://releases.apache.org/manifest/airflow/2.11.0/00003"
 
 
+def test_step2_atr_full_flow_links_every_file_in_atr_and_nothing_in_svn() -> None:
+    data = loaded(
+        vote_backend="atr", backend="atr", staging_url="https://releases.apache.org/vote/airflow/2.11.0"
+    )
+    data["build"] = {
+        "expected_artefacts": [{"name": "apache-airflow-<version>-source.zip", "kind": "source"}],
+        "digest_set": ["sha512"],
+    }
+    d = render.VoteDraft.from_load(data, product_name="Apache Airflow")
+    out = render.step2(d, **ATR_KW, **urls("2.11.0-rc1"))
+    base = "https://releases.apache.org/download/path/airflow/2.11.0/apache-airflow-2.11.0-source.zip"
+    assert f"available at:\n  {base}\n  {base}.asc\n  {base}.sha512\n\n" in out["body"]
+    assert "dist/dev" not in out["text"] and "SVN" not in out["text"]
+    assert "separate Finish step in ATR" in out["atr_vote_command"]
+
+
 def test_step2_atr_canned_body_fills_atr_links_and_instructions() -> None:
     d = draft(vote_backend="atr", backend="svnpubsub")
     canned = (

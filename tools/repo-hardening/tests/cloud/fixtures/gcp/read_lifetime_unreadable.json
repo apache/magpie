@@ -1,0 +1,27 @@
+{
+  "description": "The constraint read is denied, so the session limit is unknown.",
+  "scenario": "pinned_trust",
+  "inputs": {
+    "lifetime_extension": null
+  },
+  "responses": [
+    {
+      "operation": "gcp-org-policy-describe-lifetime-extension",
+      "params": {},
+      "error": {
+        "kind": "permission",
+        "message": "ERROR: PERMISSION_DENIED"
+      }
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.session_limit": {
+        "unknown": "whether constraints/iam.allowServiceAccountCredentialLifetimeExtension lists publish@acme-widget.iam.gserviceaccount.com: permission denied"
+      }
+    },
+    "unknown": {
+      "H-CL-05": "whether constraints/iam.allowServiceAccountCredentialLifetimeExtension lists publish@acme-widget.iam.gserviceaccount.com: permission denied"
+    }
+  }
+}

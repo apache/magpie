@@ -58,7 +58,7 @@ $RV notice-license --tree <tree> [--podling] [--previous <dir with the previous 
 $RV binaries   --tree <tree> [--prohibit '<glob>']... [--accept '<glob>']...
 $RV symlinks   --tree <tree> [--validator '<command>']...
 $RV version    --tree <tree> --rc-tag <version>-rcN --manifest <path>[=<regex>]...
-$RV verdict    <step.json>... [--status <step>=PASS|WARN|FAIL|SKIP]...
+$RV verdict    [<step.json>...] [--status <step>=PASS|WARN|FAIL|SKIP]...
 $RV list-keys  --file <KEYS or fetched-key.asc>
 $RV all        --dir <staging> --tree <tree> <the options above> [--status <step>=<status>]...
 ```
@@ -79,9 +79,9 @@ Every step object carries `step`, `status` and the step's fields as the skill's 
 | `notice-license` | `notice-license` | `FAIL` either file absent from the RC artefact · `PASS` no previous release, or both diffs empty · else `REVIEW` | `notice_present`, `license_present`, `notice_diff_lines`, `license_diff_lines`, `notice_diff`†, `license_diff`†, `previous`†, `detail`† (on `FAIL`: which file the current RC artefact lacks) |
 | `binaries` | `binary-exclusion` | `FAIL` when `prohibited_found` is non-empty | `prohibited_found`, `expected_binaries`, `paste_recipe` |
 | `symlinks` | `source-tree-integrity` | `FAIL` a symlink that dangles or resolves outside the archive · `REVIEW` validators declared (run them) · `PASS` symlinks, all resolve inside · `SKIP` no symlinks, no validators | `dangling_symlinks`, `outside_symlinks`†, `symlinks_present`†, `validator_failures` (always `[]`), `validators_to_run`†, `paste_recipe` |
-| `version` | `version-consistency` | `FAIL` any `extracted` is `null` or differs from the expected version | `expected_version`, `results[]` (`file`, `extracted`, `match`, `detail`†) |
+| `version` | `version-consistency` | `FAIL` any `extracted` is `null` or differs from the expected version | `expected_version`, `results[]` (`file`, `extracted`, `match`, `detail`†), `pattern_files`† (how many files each `<word>` path stands for) |
 | `list-keys` | `list-keys` | — | `file` (base name only), `keys[]` (`fingerprint`, `validity`, `algo_id`, `algorithm`, `bits`, `curve`, `created`, `expiry`, `caps`, `uids`, `subkey_fingerprints`, `subkeys[]` with each subkey's own `fingerprint`, `validity`, `algo_id`, `algorithm`, `bits`, `curve`, `created`, `expiry`, `caps`), `detail`† (why no key was listed). A file that is not a regular file, a failed gpg run and a public-key block that does not import are an `error`; only an import that found no key data is an empty `keys` |
-| `verdict` | `verdict` | — | `overall` (`FAIL` > `PASS-WITH-WARNINGS` > `PASS`; `null` while a step is unresolved), `step_summary`, `fail_steps`, `warn_steps`, `skip_steps`, `unresolved`, `ignored_overrides`† |
+| `verdict` | `verdict` | — | `overall` (`FAIL` > `PASS-WITH-WARNINGS` > `PASS`; `null` while a step is unresolved, i.e. it has no result, or its status is not `PASS`, `WARN`, `FAIL` or `SKIP`: `REVIEW`, or `null` for one still pending), `step_summary`, `fail_steps`, `warn_steps`, `skip_steps`, `unresolved`, `ignored_overrides`† |
 
 Rules the subcommands apply:
 
@@ -91,10 +91,19 @@ Rules the subcommands apply:
 - **Binaries.** Fixed baseline `*.class`, `*.jar`, `*.so`, `*.dylib`, `*.dll`, `*.exe`, `*.pyc` (files) and `__pycache__` (directories), plus every `--prohibit` glob. A hit matching an `--accept` glob is `expected_binaries`, any other is `prohibited_found`; `.pyc` and `__pycache__` are always prohibited. A glob without `/` matches the file name (`find -name`), one with `/` the path inside the tree (`find -path`, `**` = `*`).
 - **Notice / licence.** On `FAIL`, `detail` names the file the current RC artefact lacks; the diff counts are `null` because there is nothing to diff, not because a previous release is missing.
 - **Symlinks.** Every symlink must resolve to an existing path inside the unpacked archive. One whose target does not exist is dangling; one that resolves outside the archive (`..` past the root, an absolute path, or a chain through either) is listed in `outside_symlinks` and also `FAIL`s, even when the target exists. `paste_recipe` repeats both checks with `realpath`. Validators are printed in `paste_recipe`, never run.
-- **Version.** `--rc-tag` drops the `-rcN` suffix. Built-in extraction for `setup.cfg` (`[metadata] version`), `pyproject.toml` (`[project]` or `[tool.poetry]`), `*.py` (`__version__ = "…"`; `version="…"` in `setup.py`), `pom.xml` (`<project><version>`), `package.json`, `Cargo.toml`, `*.properties`, `build.gradle(.kts)`, `Chart.yaml`, `VERSION` / `version.txt`. Anything else needs `PATH=REGEX` (first group). Dynamic versions (`attr:`, `dynamic = ["version"]`) are `null`.
+- **Version.** `--rc-tag` drops the `-rcN` suffix. Built-in extraction for `setup.cfg` (`[metadata] version`), `pyproject.toml` (`[project]` or `[tool.poetry]`), `*.py` (`__version__ = "…"`; `version="…"` in `setup.py`), `pom.xml` (`<project><version>`), `package.json`, `plugin.json`, `marketplace.json`, `uv.lock`, `Cargo.toml`, `*.properties`, `build.gradle(.kts)`, `Chart.yaml`, `VERSION` / `version.txt`. Anything else needs `PATH=REGEX` (first group). Dynamic versions (`attr:`, `dynamic = ["version"]`) are `null`.
+  In `marketplace.json` the top-level `version`, `metadata.version` and the `version` of each plugin entry must agree, each where present, and either every plugin entry has one or none does;
+  `detail` names the ones that differ or have none.
+  A JSON file with a duplicate key `FAIL`s.
+  In `uv.lock` it is the version of the package whose source is `.`, else of the one named in the `pyproject.toml` beside it.
+  A `<word>` part of a manifest path, as in `plugins/foo-<name>/plugin.json`, stands for any name within that one path segment:
+  every match in the tree is checked, one `results[]` row each, and a pattern that matches no file `FAIL`s with `detail`.
+  Such a path is relative, without `..`, empty parts or backticks.
+  A pattern does not prove that every file is there, so compare `pattern_files` with what the release should hold.
+  The one exception: with `<dir>/marketplace.json` among the manifests, a plugin it lists from a local folder `FAIL`s when it has no `<dir>/plugin.json` but another listed plugin the pattern stands for has one.
   A manifest path is read relative to `--tree`; one that resolves outside the tree (an absolute path elsewhere, `..`, or a symlink) is not read and `FAIL`s with `detail`.
 - **List keys.** The file is refused when it holds private-key material, and otherwise imported into a fresh throwaway `GNUPGHOME` (no agent, keyboxd or key retrieval) and listed with `--with-colons --fixed-list-mode`. Each primary key comes with its fingerprint, gpg's validity field, algorithm, size, curve, creation and expiry dates (`YYYY-MM-DD`), its user IDs (revoked and expired ones left out, primary first) and its subkey fingerprints. An empty file, or one gpg finds no key in, lists `keys: []` with `detail` — not an error — so a keyserver 404 saved as an empty file reads as "no key". It judges nothing: [`release-management keys-sync`](../release-management/README.md#keys-sync) applies the strength floor and the KEYS lookup.
-- **Verdict.** A status the tool computed is final; `--status` only fills a step it did not run (`rat-license-headers`, `reproducibility`) or resolves a `REVIEW`. `SKIP` neither passes nor warns, and `skip_steps` lists every skipped step so the report names it.
+- **Verdict.** A status the tool computed is final; `--status` only fills a step it did not run (`rat-license-headers`, `reproducibility`, `jvm-artefacts`, `nexus-staging`) or resolves a `REVIEW`; an unknown step name is an error. Every step needs a status: one with neither a result nor a `--status` is listed in `unresolved`, so record one of those that does not apply as `SKIP`. For a step this tool computes, a `--status` without the step's result is ignored (`ignored_overrides`) and the step stays unresolved, except `FAIL`, for a step that could not run. `SKIP` neither passes nor warns, and `skip_steps` lists every skipped step so the report names it.
 
 ## Wiring
 

@@ -114,7 +114,91 @@ def test_step2_case_1_svnpubsub_sha512() -> None:
     assert (
         'export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct "2.12.0-rc1")"' in out["section_2_build_command"]
     )
-    assert out["section_1_tag_commands"].splitlines()[1] == '  -m "Release 2.12.0 RC1" \\'
+    assert '  -m "Release 2.12.0 RC1" \\' in out["section_1_tag_commands"].splitlines()
+
+
+@pytest.mark.parametrize("branch", [None, "", "release/../main", "v{X}-{Y}-stable", "<branch>"])
+def test_step2_requires_a_concrete_release_branch(branch: str | None) -> None:
+    c = cut()
+    c.meta["release_branch"] = branch
+    with pytest.raises(render.RenderError, match="--release-branch"):
+        render.step2(c)
+
+
+@pytest.mark.parametrize("remote", ["--all", "<upstream>", "origin\n"])
+def test_step2_rejects_invalid_upstream_remote(remote: str) -> None:
+    with pytest.raises(render.RenderError, match="git_upstream_remote"):
+        render.step2(cut(remote=remote))
+
+
+@pytest.mark.parametrize(
+    "scenario", ["match", "missing", "suffix", "different", "atr-failure", "sign-failure"]
+)
+def test_step2_checks_the_live_release_tip_before_signing(tmp_path: Path, scenario: str) -> None:
+    def git(*args: str) -> str:
+        return subprocess.run(
+            [
+                "git",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                *args,
+            ],
+            cwd=tmp_path,
+            text=True,
+            capture_output=True,
+            check=True,
+        ).stdout.strip()
+
+    git("init", "-b", "main")
+    git("commit", "--allow-empty", "-m", "first")
+    git("remote", "add", "apache", ".")
+    branch = "release/2.12"
+    if scenario == "suffix":
+        git("branch", f"other/refs/heads/{branch}")
+    elif scenario != "missing":
+        git("branch", branch)
+    if scenario == "different":
+        git("commit", "--allow-empty", "-m", "local change")
+    c = cut(remote="apache", signing_mode="ci-automated" if scenario == "atr-failure" else "rm-key")
+    c.meta["release_branch"] = branch
+    commands = render.step2(c)["section_1_tag_commands"]
+    # Read real refs. Record signing and pushing without touching keys or publishing tags.
+    shell = r"""
+atr() { return 1; }
+git() {
+    case "$1" in
+        tag) echo "$*"; [ "$scenario" != sign-failure ] ;;
+        push) echo "$*" ;;
+        *) command git "$@" ;;
+    esac
+}
+"""
+    result = subprocess.run(
+        ["sh", "-c", f"scenario={scenario}\n" + shell + commands],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+    )
+    if scenario == "match":
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == [
+            f"tag -s 2.12.0-rc1 -m Release 2.12.0 RC1 {git('rev-parse', 'HEAD')}",
+            "push apache 2.12.0-rc1",
+        ]
+    else:
+        assert result.returncode != 0
+        if scenario == "sign-failure":
+            assert result.stdout.startswith("tag ") and "push " not in result.stdout
+        else:
+            assert not result.stdout
+        if scenario in {"missing", "different", "suffix"}:
+            assert f"refs/heads/{branch}" in result.stderr
 
 
 def test_step2_case_2_sha512_and_sha256() -> None:
@@ -192,7 +276,7 @@ def test_step2_convenience_artefact_gets_its_own_block() -> None:
     }
     out = render.step2(cut(convenience=[entry]))
     assert (
-        "# Convenience artefact: apache_foo-2.12.0-py3-none-any.whl (wheel)" in out["section_2_build_command"]
+        "# Convenience artefact: apache_foo-2.12.0-py3-none-any.whl, wheel" in out["section_2_build_command"]
     )
     assert "python -m build --wheel" in out["section_2_build_command"]
 
@@ -331,6 +415,7 @@ def test_step3_case_2_github_releases() -> None:
     assert (
         "gh release create 3.0.0-rc1" in out["staging_commands"][0]
         and "--prerelease" in out["staging_commands"][0]
+        and "--verify-tag" in out["staging_commands"][0]
     )
     assert "apache-myproject-3.0.0-source-release.zip.asc" in out["staging_commands"][1]
     assert "dist/release/" not in out["staging_url"]
@@ -430,6 +515,7 @@ def test_date_named_wave_tags_each_component_and_builds_source_from_wave_tag() -
     assert "git tag -s providers/2026-12-21" in out["section_1_tag_commands"]
     assert "git tag -s providers-amazon/9.0.0rc2" in out["section_1_tag_commands"]
     assert "git tag -s providers-google/10.1.0rc1" in out["section_1_tag_commands"]
+    assert out["section_1_tag_commands"].count('  "$rc_commit" || exit 1') == len(wave.release_tags)
     assert out["section_1_tag_commands"].count("git push ") == 1
     assert '--ref "providers/2026-12-21"' in out["section_2_build_command"]
 
@@ -451,7 +537,10 @@ def test_wave_uses_identifier_for_atr_and_records_component_rc_tags() -> None:
     staging = render.step3(wave)
     assert staging["staging_commands"][:2] == [
         "atr release start airflow 2026-12-21",
-        "atr release commit airflow 2026-12-21",
+        (
+            "rc_commit=$(git rev-parse --verify 'providers/2026-12-21^{commit}') && "
+            'atr release commit airflow 2026-12-21 "$rc_commit"'
+        ),
     ]
     comment = render.step4(wave)["comment"]
     assert "Release candidate `providers/2026-12-21`" in comment
@@ -656,7 +745,7 @@ def test_step2b_off_artefact_skip_lines_stay_in_text_only() -> None:
     out = render.step2b(c, epoch="1")
     assert not any("SKIP" in cmd for cmd in out["binary_check_commands"])
     assert any("bar.whl" in cmd for cmd in out["binary_check_commands"])
-    assert "# SKIP: foo.whl (reproducibility off)" in out["text"]
+    assert "# SKIP: foo.whl, reproducibility off" in out["text"]
     only_off = cut(
         repro_source="on",
         convenience=[{"name": "foo.whl", "build_command": "b", "reproducibility": "off"}],
@@ -787,7 +876,43 @@ def test_step3_svnpubsub_command_has_no_bare_placeholder() -> None:
     assert staging[0].startswith('svn import "<local-artefact-dir>/"')
 
 
-def test_repro_commands_carry_a_quoted_framework_path_never_a_placeholder() -> None:
+INSTALLED_REPRO = (
+    'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/reproducible-archive/uv-cache" '
+    "uvx --from ~/.claude/magpie/security-tools/reproducible-archive repro-archive"
+)
+
+
+@pytest.mark.parametrize("method", ["git-archive", "custom"])
+def test_repro_commands_start_the_installed_plugin(method: str) -> None:
+    c = cut(method=method, repro_source="on")
+    build = render.step2(c)["section_2_build_command"]
+    check = render.step2b(c, epoch="1")["source_check_commands"]
+    commands = [ln for ln in [*build.splitlines(), *check] if "repro-archive" in ln]
+    assert commands and all(INSTALLED_REPRO in ln for ln in commands)
+
+
+@pytest.mark.parametrize(
+    "framework",
+    [
+        "~/.cache/apache-magpie/framework/current",
+        "/home/rm/project/.apache-magpie",
+        ".apache-magpie/",
+        "<framework>",
+    ],
+)
+def test_a_working_copy_is_refused_as_the_framework(framework: str) -> None:
+    with pytest.raises(render.RenderError, match="own checkout"):
+        render.RcCut.from_load(loaded(), framework=framework)
+
+
+def test_a_link_to_a_working_copy_is_refused_as_the_framework(tmp_path: Path) -> None:
+    (tmp_path / ".apache-magpie").mkdir()
+    (tmp_path / "magpie").symlink_to(tmp_path / ".apache-magpie")
+    with pytest.raises(render.RenderError, match="own checkout"):
+        render.RcCut.from_load(loaded(), framework=str(tmp_path / "magpie"))
+
+
+def test_repro_commands_quote_the_path_of_an_own_checkout() -> None:
     c = render.RcCut.from_load(
         loaded(method="git-archive", repro_source="on", build_command="make bin"),
         upstream="apache/airflow",
@@ -796,31 +921,12 @@ def test_repro_commands_carry_a_quoted_framework_path_never_a_placeholder() -> N
     )
     build = render.step2(c)["section_2_build_command"]
     tool = '"/opt/magpie fw/tools/reproducible-archive"'
-    assert f"uv run --project {tool} repro-archive build" in build
-    assert f'export SOURCE_DATE_EPOCH="$(uv run --project {tool} repro-archive epoch' in build
+    cache = 'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/reproducible-archive/uv-cache"'
+    assert f"{cache} uv run --project {tool} repro-archive build" in build
+    assert f'export SOURCE_DATE_EPOCH="$({cache} uv run --project {tool} repro-archive epoch' in build
     check = render.step2b(c, epoch="1")
     assert all(tool in cmd for cmd in check["source_check_commands"] if "repro-archive" in cmd)
     assert "<framework>" not in build + check["text"]
-
-
-def test_framework_defaults_to_the_checkout_the_tool_runs_from() -> None:
-    root = render.default_framework()
-    assert root is not None
-    assert (render.Path(root) / "tools" / "reproducible-archive" / "pyproject.toml").is_file()
-    assert cut().framework == root
-
-
-def test_repro_commands_refuse_when_the_framework_is_unknown(monkeypatch) -> None:
-    monkeypatch.setattr(render, "default_framework", lambda: None)
-    c = cut(method="git-archive", repro_source="on")
-    assert c.framework is None
-    with pytest.raises(render.RenderError, match="--framework"):
-        render.step2(c)
-    with pytest.raises(render.RenderError, match="--framework"):
-        render.step2b(c)
-    # Custom archives also use repro-archive to record the shipped content's SWHID.
-    with pytest.raises(render.RenderError, match="--framework"):
-        render.step2(cut())
 
 
 def test_cli_framework_flag_reaches_the_commands(tmp_path, capsys) -> None:
@@ -862,7 +968,7 @@ def test_convenience_commands_render_each_entry_with_its_own_version() -> None:
     literal = cut(convenience=[POST1 | {"version": "2.12.0.post1"}])
     assert "echo 2.12.0.post1" in render.step2(literal)["section_2_build_command"]
     # The source build keeps the source version.
-    assert '%ct "2.12.0-rc1"' in build and "(apache_airflow-2.12.0.tar.gz*)" in build
+    assert '%ct "2.12.0-rc1"' in build and "first: apache_airflow-2.12.0.tar.gz," in build
 
 
 @pytest.mark.parametrize("mode", ["byte-identical", "documented-divergence"])
@@ -917,13 +1023,16 @@ def test_step3_atr_dist_backend_composes_in_atr_only() -> None:
     staging = out["staging_commands"]
     assert out["atr_project_check"] == "atr release list airflow"
     assert staging[0] == "atr release start airflow 2.12.0"
-    assert staging[1] == "atr release commit airflow 2.12.0"
+    assert staging[1] == (
+        "rc_commit=$(git rev-parse --verify '2.12.0-rc1^{commit}') && "
+        'atr release commit airflow 2.12.0 "$rc_commit"'
+    )
     for suffix in ("", ".asc", ".sha512", ".sha256"):
         name = f"apache_airflow-2.12.0.tar.gz{suffix}"
         assert f"atr upload airflow 2.12.0 {name} {name}" in staging
-    assert any(cmd.startswith("atr check status") and "check blockers" in cmd for cmd in staging)
-    waits = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check wait")]
-    status = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check status")]
+    assert any("\natr check status" in cmd and "check blockers" in cmd for cmd in staging)
+    waits = [i for i, cmd in enumerate(staging) if "\natr check wait" in cmd]
+    status = [i for i, cmd in enumerate(staging) if "\natr check status" in cmd]
     assert len(waits) == 1 and waits[0] < status[0]  # wait for the uploaded revision's checks first
     assert out["atr_upload_commands"] == []  # the staging is the ATR upload: no second copy
     assert not any("finish" in cmd.lower() or cmd.startswith("svn ") for cmd in staging)
@@ -950,7 +1059,7 @@ def test_atr_project_changes_every_atr_command_and_nothing_else() -> None:
     assert out["atr_project_check"] == "atr release list airflow-providers"
     assert all("airflow-providers 2.12.0" in command for command in commands)
     assert "airflow 2.12.0" not in "\n".join(commands)
-    assert render.step2(c)["section_1_tag_commands"].splitlines()[1] == '  -m "Release 2.12.0 RC1" \\'
+    assert '  -m "Release 2.12.0 RC1" \\' in render.step2(c)["section_1_tag_commands"].splitlines()
     ci_cut = cut(signing_mode="ci-automated", vote_backend="atr", config=config)
     assert render.step2(ci_cut)["atr_project_check"] == "atr release list airflow-providers"
     ci = render.step2c(ci_cut)["trigger_commands"]

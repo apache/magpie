@@ -32,9 +32,12 @@ import shlex
 from collections.abc import Mapping
 from typing import Any
 
+from security_management.shared.selectors import CVE
 from security_management.shell import w
 
 STABLE = "~/.claude/magpie/security-tools/cve-tool"
+#: The launcher that runs it on a uv cache sandboxed commands cannot write.
+LAUNCHER = f"{STABLE}/launcher/cve-tool"
 #: Where a framework checkout or snapshot install keeps the tool, run sandboxed.
 PROJECT = "<framework>/tools/cve-tool"
 #: The vetted-ops link, spelled as the sandbox exclusion matches it.
@@ -49,7 +52,7 @@ def stable_installed() -> bool:
 
 
 def command(data: Mapping[str, Any], operation: str, *args: object) -> str:
-    """`uvx --from <STABLE> cve-tool <operation> <args>`.
+    """`<LAUNCHER> <operation> <args>`.
 
     `data["cve_tool_project"]` names another checkout instead, run as
     `uv run --project <path> cve-tool …`; without the plugin's link (a
@@ -65,7 +68,7 @@ def command(data: Mapping[str, Any], operation: str, *args: object) -> str:
     if project:
         return " ".join(("uv run --project", w(str(project)), "cve-tool", operation, *quoted))
     # The literal `~`, unquoted: the sandbox exclusion and the `ask` rule match this spelling.
-    return " ".join(("uvx --from", STABLE, "cve-tool", operation, *quoted))
+    return " ".join((LAUNCHER, operation, *quoted))
 
 
 def vetted_command(caller: str, operation: str, *args: object) -> str:
@@ -79,3 +82,12 @@ def vetted_command(caller: str, operation: str, *args: object) -> str:
     """
     quoted = (shlex.quote(str(arg)) for arg in args)
     return " ".join((VETTED_OPS_LAUNCHER, "vetted-op --caller", shlex.quote(caller), operation, *quoted))
+
+
+def record_url(template: str, cve_id: str) -> str:
+    if not CVE.match(cve_id):
+        raise ValueError(f"{cve_id!r} is not a CVE ID")
+    for token in ("<CVE-ID>", "{cve_id}", "<CVE-YYYY-NNNNN>", "{CVE-ID}"):
+        if token in template:
+            return template.replace(token, cve_id)
+    raise ValueError(f"record_url_template {template!r} has no <CVE-ID> placeholder")

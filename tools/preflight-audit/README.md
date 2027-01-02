@@ -118,7 +118,7 @@ tracker with number, decision, reason, label set).
 The classifier in
 [`src/preflight_audit/classifier.py`](src/preflight_audit/classifier.py)
 is the executable spec of the rule table in
-[`.claude/skills/security-issue-sync/bulk-mode.md`](../../plugins/magpie-security/skills/issue-sync/bulk-mode.md).
+[`security-issue-sync/bulk-mode.md`](../../plugins/magpie-security/skills/issue-sync/bulk-mode.md).
 The skill instructs the orchestrator how to apply the rules
 prose-by-prose; this tool implements them in code. Both forms
 describe the same rules and **must be edited in lock-step** —

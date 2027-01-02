@@ -45,6 +45,11 @@ from repo_hardening.cloud.contract import (
     _subject_claims,
 )
 
+#: The vetted-ops caller whose grant the repo-hardening audit's cloud reads use.
+CALLER = "repo-hardening-audit"
+#: The vetted-ops launcher, which runs the dispatchers on the protected uv cache.
+VETTED_OPS_LAUNCHER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
+
 CATALOGUE_OPERATIONS = frozenset(
     {
         "az-identity-federated-credential-list",
@@ -57,12 +62,16 @@ CATALOGUE_OPERATIONS = frozenset(
         "az-monitor-diagnostic-settings-list",
         "az-storage-account-show",
         "az-storage-container-immutability-policy-show",
+        "az-ad-app-show",
+        "az-identity-show",
     }
 )
 
 _SUBSCRIPTION_SETTINGS = "az-monitor-diagnostic-settings-subscription-list"
 _RESOURCE_SETTINGS = "az-monitor-diagnostic-settings-list"
 _ACCOUNT_SHOW = "az-storage-account-show"
+_APP_SHOW = "az-ad-app-show"
+_IDENTITY_SHOW = "az-identity-show"
 _CONTAINER_POLICY = "az-storage-container-immutability-policy-show"
 
 # Every activity-log category; H-CL-13 needs each one sent to a storage account.
@@ -114,11 +123,26 @@ _LOG_DISABLING_ROLES: dict[str, tuple[str, ...]] = {
     "user access administrator": (_ROLE_ASSIGNMENT_WRITE,),
     "role based access control administrator": (_ROLE_ASSIGNMENT_WRITE,),
 }
-# Built-in data-plane roles that grant none of those actions.
-_NO_LOGGING_ROLES = frozenset(
+# Built-in read-only roles, by exact lowercased name: a custom role may be called "Release Reader".
+_READ_ONLY_ROLES = frozenset(
+    {
+        "reader",
+        "acrpull",
+        "billing reader",
+        "cost management reader",
+        "key vault reader",
+        "log analytics reader",
+        "monitoring reader",
+        "security reader",
+        "storage blob data reader",
+        "storage queue data reader",
+        "storage table data reader",
+    }
+)
+# Built-in roles, by exact lowercased name, that grant none of those actions.
+_NO_LOGGING_ROLES = _READ_ONLY_ROLES | frozenset(
     {
         "storage blob data contributor",
-        "storage blob data reader",
         "storage blob delegator",
         "key vault secrets user",
         "key vault secrets officer",
@@ -129,6 +153,17 @@ _NO_LOGGING_ROLES = frozenset(
         "acrpush",
     }
 )
+# Built-in roles, by exact lowercased name, that let their holder act as a managed identity:
+# add a federated credential to it, or attach it to a resource the holder runs code on.
+_ACT_AS_ROLES = frozenset(
+    {
+        "managed identity contributor",
+        "managed identity operator",
+        "azure red hat openshift federated credential",
+        "azure red hat openshift machine api operator",
+    }
+)
+_MANAGED_IDENTITY = "/providers/microsoft.managedidentity/userassignedidentities/"
 _STORAGE_ACCOUNT_ID = re.compile(
     r"/subscriptions/(?P<subscription>[^/]+)/resourceGroups/[^/]+"
     r"/providers/Microsoft\.Storage/storageAccounts/(?P<account>[^/]+)",
@@ -150,8 +185,6 @@ _PERMISSION_TOKENS = (
 )
 _NOT_FOUND_TOKENS = ("resourcenotfound", "notfound", "not found")
 _WRITE_ROLE_KEYWORDS = ("contributor", "owner", "administrator", "admin", "write", "editor")
-_READ_ONLY_ROLES = frozenset({"acrpull"})
-_READ_ONLY_SUFFIXES = ("reader", "viewer", "auditor")
 
 
 class AzureRunner(Protocol):
@@ -170,17 +203,38 @@ class AzureCommandError(RuntimeError):
         self.kind = "permission" if permission_denied and kind == "failed" else kind
 
 
+def classify_failure(exit: int, code: str | None, stderr: str) -> AzureCommandError:
+    """The error a failed ``vetted-op-cloud`` read raises, live or replayed from a saved round.
+
+    ``code`` is the ``Code`` of ``ERROR: (Code)`` the batch saved before
+    redacting the stderr; it is read with the stderr, so a cut stderr still
+    classifies. Exit 0 is a saved read whose output was not JSON.
+    """
+    message = stderr.strip() or f"vetted-op-cloud exited {exit}"
+    if exit == 0:
+        detail = stderr.strip()
+        return AzureCommandError(
+            f"output could not be parsed: {detail}" if detail else "output could not be parsed",
+            kind="unparsable",
+        )
+    if exit in (_EXIT_USAGE, _EXIT_POLICY):
+        return AzureCommandError(message, kind="refused")
+    # Without a saved code, classify the message alone, exactly as the live runner always has.
+    lowered = (f"{code} {message}" if code else message).lower()
+    if any(token in lowered for token in _PERMISSION_TOKENS) or " 403" in lowered:
+        return AzureCommandError(message, permission_denied=True, kind="permission")
+    if any(token in lowered for token in _NOT_FOUND_TOKENS):
+        return AzureCommandError(message, kind="not_found")
+    return AzureCommandError(message, kind="failed")
+
+
 def default_azure_runner(op: str, params: Mapping[str, str], *, scope: str | None = None) -> Any:
-    """Invoke ``vetted-op-cloud`` for one Azure read operation."""
-    project_dir = os.path.expanduser("~/.claude/magpie/vetted-ops")
+    """Invoke ``vetted-op-cloud`` through the protected-cache launcher for one Azure read operation."""
     cmd = [
-        "uv",
-        "run",
-        "--project",
-        project_dir,
+        os.path.expanduser(VETTED_OPS_LAUNCHER),
         "vetted-op-cloud",
         "--caller",
-        "repo-hardening-audit",
+        CALLER,
         *(("--scope", scope) if scope else ()),
         op,
         *(f"{key}={value}" for key, value in params.items()),
@@ -200,14 +254,7 @@ def default_azure_runner(op: str, params: Mapping[str, str], *, scope: str | Non
         stderr = (
             proc.stderr.strip() or proc.stdout.strip() or f"vetted-op-cloud {op} exited {proc.returncode}"
         )
-        if proc.returncode in (_EXIT_USAGE, _EXIT_POLICY):
-            raise AzureCommandError(stderr, kind="refused")
-        lowered = stderr.lower()
-        if any(token in lowered for token in _PERMISSION_TOKENS) or " 403" in lowered:
-            raise AzureCommandError(stderr, permission_denied=True, kind="permission")
-        if any(token in lowered for token in _NOT_FOUND_TOKENS):
-            raise AzureCommandError(stderr, kind="not_found")
-        raise AzureCommandError(stderr, kind="failed")
+        raise classify_failure(proc.returncode, None, stderr)
     if not proc.stdout.strip():
         raise AzureCommandError(f"{op} output could not be parsed", kind="unparsable")
     try:
@@ -278,10 +325,26 @@ def _is_broad_scope(scope: str) -> bool:
 
 
 def _is_known_read_only_role(role_name: str) -> bool:
-    lowered = role_name.strip().lower()
-    if lowered in _READ_ONLY_ROLES:
-        return True
-    return any(lowered == suffix or lowered.endswith(f" {suffix}") for suffix in _READ_ONLY_SUFFIXES)
+    return role_name.strip().lower() in _READ_ONLY_ROLES
+
+
+_BLOB_URL = re.compile(r"https://([a-z0-9]{3,24})\.blob\.core\.windows\.net(?:/\S*)?", re.ASCII)
+
+
+def storage_account_of(target: str) -> str | Unknown:
+    """The storage account a target names: a bare name, or the account of a `https://<account>.blob.core.windows.net` URL.
+
+    The URL's scheme and host are matched ignoring case; any other URL is Unknown.
+    """
+    target = target.strip()
+    if "://" not in target:
+        return target
+    scheme, rest = target.split("://", 1)
+    host, slash, path = rest.partition("/")
+    match = _BLOB_URL.fullmatch(f"{scheme.lower()}://{host.lower()}{slash}{path}")
+    if match is None:
+        return Unknown(f"{target} is not a <account>.blob.core.windows.net URL")
+    return match.group(1)
 
 
 @dataclass(frozen=True)
@@ -302,7 +365,7 @@ class AzureAdapter:
     def __init__(
         self,
         *,
-        identities: Sequence[AzureIdentitySpec] = (),
+        identities: Sequence[AzureIdentitySpec | Mapping[str, str]] = (),
         storage_resource_groups: Mapping[str, str] | None = None,
         scope: str | None = None,
         runner: AzureRunner | None = None,
@@ -310,8 +373,11 @@ class AzureAdapter:
         repository_owner_id: str | None = None,
         key_vaults: Sequence[str] = (),
     ) -> None:
-        self._identities = {spec.id: spec for spec in identities}
-        self._storage_rgs = dict(storage_resource_groups or {})
+        # A spec is used as passed; a mapping entry (`client_id` / `name`) is resolved by a read on first use.
+        self._entries = tuple(identities)
+        self._resolved: tuple[dict[str, AzureIdentitySpec], list[Unknown]] | None = None
+        # `None` means the groups are not passed: each is read from the storage account.
+        self._storage_rgs = None if storage_resource_groups is None else dict(storage_resource_groups)
         self._scope = scope
         self._runner = runner or default_azure_runner
         self._repository_id = repository_id
@@ -320,6 +386,84 @@ class AzureAdapter:
         self._key_vaults = tuple(vault.strip() for vault in key_vaults if vault.strip())
         self._discovered: tuple[CiIdentity, ...] | Unknown | None = None
         self._audit_reads: dict[tuple[str, tuple[tuple[str, str], ...]], Any] = {}
+
+    @property
+    def _identities(self) -> dict[str, AzureIdentitySpec]:
+        return self._resolve()[0]
+
+    def _resolve(self) -> tuple[dict[str, AzureIdentitySpec], list[Unknown]]:
+        if self._resolved is None:
+            specs: dict[str, AzureIdentitySpec] = {}
+            failures: list[Unknown] = []
+            for entry in self._entries:
+                spec = entry if isinstance(entry, AzureIdentitySpec) else self._spec_from_entry(entry)
+                if isinstance(spec, Unknown):
+                    failures.append(spec)
+                else:
+                    specs[spec.id] = spec
+            self._resolved = (specs, failures)
+        return self._resolved
+
+    def _spec_from_entry(self, entry: Mapping[str, str]) -> AzureIdentitySpec | Unknown:
+        """The identity a configured `client_id` or `name` entry names, from a catalogue read; never a guessed ID."""
+        if not self._scope or not self._scope.strip():
+            return Unknown("no subscription is selected to resolve the configured Azure identities")
+        subscription = f"/subscriptions/{self._scope.strip().strip('/').removeprefix('subscriptions/')}"
+        kind = entry.get("kind")
+        if kind == "app" and entry.get("client_id"):
+            client_id = str(entry["client_id"])
+            raw = self._call(_APP_SHOW, {"client_id": client_id})
+            if isinstance(raw, Unknown):
+                return Unknown(f"{_APP_SHOW} {client_id}: {raw.reason}")
+            app_id = raw.get("appId") if isinstance(raw, Mapping) else None
+            if not isinstance(app_id, str) or app_id.lower() != client_id.lower():
+                return Unknown(
+                    f"{_APP_SHOW} {client_id}: output could not be parsed or names another application"
+                )
+            name = raw.get("displayName")
+            # `az role assignment list --assignee` takes the application ID, so the app object ID is not needed.
+            return AzureIdentitySpec(
+                id=app_id,
+                display_name=name if isinstance(name, str) and name else app_id,
+                scope=subscription,
+                kind="app",
+                assignee=app_id,
+            )
+        if kind == "managed-identity" and entry.get("name") and entry.get("resource_group"):
+            name, group = str(entry["name"]), str(entry["resource_group"])
+            raw = self._call(_IDENTITY_SHOW, {"identity": name, "resource_group": group})
+            if isinstance(raw, Unknown):
+                return Unknown(f"{_IDENTITY_SHOW} {name}: {raw.reason}")
+            if not isinstance(raw, Mapping):
+                return Unknown(f"{_IDENTITY_SHOW} {name}: output could not be parsed")
+            resource_id, principal = raw.get("id"), raw.get("principalId")
+            if not (
+                isinstance(resource_id, str) and resource_id and isinstance(principal, str) and principal
+            ):
+                return Unknown(f"{_IDENTITY_SHOW} {name}: output has no resource ID or principal ID")
+            return AzureIdentitySpec(
+                id=resource_id,
+                display_name=name,
+                scope=f"{subscription}/resourceGroups/{group}",
+                kind="managed-identity",
+                resource_group=group,
+                assignee=principal,
+            )
+        return Unknown(
+            f"the configured Azure identity {dict(entry)!r} is neither an app (client_id) nor a managed identity (name, resource_group)"
+        )
+
+    def _storage_group(self, target: str) -> str | Unknown:
+        """The resource group of storage account *target*: the passed one, else the account's own `resourceGroup`."""
+        if self._storage_rgs is not None:
+            return self._storage_rgs.get(target, "")
+        raw = self._audit_read(_ACCOUNT_SHOW, storage_account=target)
+        if isinstance(raw, AzureCommandError):
+            return Unknown(f"{_ACCOUNT_SHOW} {target}: {raw}")
+        group = raw.get("resourceGroup") if isinstance(raw, Mapping) else None
+        if not isinstance(group, str) or not group:
+            return Unknown(f"{_ACCOUNT_SHOW} {target}: output has no resourceGroup")
+        return group
 
     def _call(self, op: str, params: Mapping[str, str]) -> Any | Unknown:
         if op not in CATALOGUE_OPERATIONS:
@@ -362,8 +506,11 @@ class AzureAdapter:
         return result
 
     def _discover(self, repo: str) -> tuple[CiIdentity, ...] | Unknown:
+        specs, failures = self._resolve()
+        if failures:
+            return failures[0] if len(failures) == 1 else Unknown("; ".join(f.reason for f in failures))
         discovered: list[CiIdentity] = []
-        for spec in self._identities.values():
+        for spec in specs.values():
             creds = self._federated_credentials(spec)
             if isinstance(creds, Unknown):
                 return creds
@@ -381,6 +528,13 @@ class AzureAdapter:
                     )
                 )
         return tuple(discovered)
+
+    def undiscovered_identities(self) -> Sequence[str]:
+        """Configured identities with no federated credential for the repository, by display name."""
+        if not isinstance(self._discovered, tuple):
+            return ()
+        discovered = {identity.id for identity in self._discovered}
+        return tuple(spec.display_name for spec in self._identities.values() if spec.id not in discovered)
 
     def get_trust(self, identity: CiIdentity) -> MaybeUnknown[Trust]:
         if isinstance(identity.id, Unknown):
@@ -513,7 +667,13 @@ class AzureAdapter:
         )
 
     def get_storage_protection(self, target: str) -> MaybeUnknown[StorageProtection]:
-        resource_group = self._storage_rgs.get(target, "")
+        account = storage_account_of(target)
+        if isinstance(account, Unknown):
+            return account
+        target = account
+        resource_group = self._storage_group(target)
+        if isinstance(resource_group, Unknown):
+            return resource_group
         if not resource_group:
             return NOT_CONFIGURED
         raw = self._call(
@@ -699,7 +859,13 @@ class AzureAdapter:
         return self._settings(_RESOURCE_SETTINGS, resource=resource)
 
     def _blob_service(self, target: str, subscription: str | Unknown) -> str | Unknown:
-        resource_group = self._storage_rgs.get(target, "")
+        account = storage_account_of(target)
+        if isinstance(account, Unknown):
+            return account
+        target = account
+        resource_group = self._storage_group(target)
+        if isinstance(resource_group, Unknown):
+            return resource_group
         if not resource_group:
             return Unknown(f"publishing target {target!r} has no storage resource group configured")
         if isinstance(subscription, Unknown):
@@ -876,9 +1042,13 @@ class AzureAdapter:
                 if not role or not scope:
                     unknown = unknown or Unknown("az-role-assignment-list output could not be parsed")
                     continue
+                if self._reaches_another_identity(role, scope):
+                    unknown = unknown or Unknown(
+                        f"{role} on {scope} may let CI act as another managed identity, whose roles are not read"
+                    )
                 actions = _LOG_DISABLING_ROLES.get(role.strip().lower())
                 if actions is None:
-                    if role.strip().lower() in _NO_LOGGING_ROLES or _is_known_read_only_role(role):
+                    if role.strip().lower() in _NO_LOGGING_ROLES:
                         continue
                     if any(_scope_covers(scope, target) for target in everything):
                         unknown = unknown or Unknown(f"role permissions are not readable: {role}")
@@ -891,6 +1061,20 @@ class AzureAdapter:
         if found:
             return tuple(permission for permission in _LOG_DISABLING_PERMISSIONS if permission in found)
         return unknown or ()
+
+    def _reaches_another_identity(self, role: str, scope: str) -> bool:
+        """Whether an assignment may let CI act as a managed identity that is no discovered CI identity.
+
+        A write role on a resource group is not reported, although the group may
+        hold an identity: no catalogue read lists the identities of a group.
+        """
+        name, lowered = role.strip().lower(), scope.strip().rstrip("/").lower()
+        if _MANAGED_IDENTITY not in f"{lowered}/":
+            return name in _ACT_AS_ROLES
+        discovered = self._discovered if isinstance(self._discovered, tuple) else ()
+        if any(isinstance(ci.id, str) and lowered == ci.id.lower() for ci in discovered):
+            return False
+        return name not in _NO_LOGGING_ROLES
 
 
 class _BadResponse(Exception):

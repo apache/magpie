@@ -126,6 +126,7 @@ publication, with a human gate and an audit-log entry at every step.
   `security-issue-import-from-scan` reads `email-scan.md`,
   `vetted-reads.md` and `batched-apply.md` only when a scanner email, a
   vetted read or a batched apply is in play.
+  Its open-work check (`open-work.md`) runs for every finding: open trackers with their fix PRs, open upstream issues, and open upstream PRs, whose diff decides whether they count.
   The same pattern gives `cve-allocate` `handoff.md`, `relay.md` and
   `no-secure-setup.md`; `issue-fix` `prerequisites.md` and
   `pr-open-fallback.md` (its Step 9 publication backstop now sits in
@@ -262,7 +263,8 @@ publication, with a human gate and an audit-log entry at every step.
   are open with the same single scope label and neither `duplicate`,
   applies the CVE rules (a CVE only on the dropped side means swap, a
   `public` record refuses, the kept CVE must be at least as far along and
-  the dropped one is retracted, unless both trackers carry the same CVE),
+  the dropped one's ID is kept for the next issue or retracted, unless both
+  trackers carry the same CVE),
   reads both bodies' fields (the CVE JSON
   attachment cut off), and rewrites the kept body field by field through
   github-body-field's `replace_field`, so the attachment and extra fields
@@ -317,7 +319,9 @@ publication, with a human gate and an audit-log entry at every step.
   taking the four judged gates as the model's verdicts; the title-length
   gate reads the record generator's `--report-json` and the JSON's own
   title, blocks over 256 characters (bare or posted with the product
-  prefix), and returns a title over 100 in `warnings` on every answer. A state fetch that fails after
+  prefix), and returns a title over 100 in `warnings` on every answer; the
+  upgrade-target gate accepts the `NEXT VERSION` placeholder, with a warning,
+  only on an `allocated` record whose fix is unreleased. A state fetch that fails after
   the push is a recap blocker that posts nothing about the hand-off that run.
   The stage-specific Step 2b bullets live in `release-manager-comments.md`
   and `post-advisory-records.md`, read when `signals-to-actions.md` says so.
@@ -415,7 +419,7 @@ publication, with a human gate and an audit-log entry at every step.
   `security-issue-triage` Step 6 posts two or more confirmed proposals as one manifest from `<sm> post-plan` (`batch-post.md`), and `security-issue-import` posts its rejections-ledger records and cross-thread comments as one manifest from `<sm> comment-plan`; with one item, or under `each`, both return the single calls (#2825, #2826).
   `security-issue-invalidate` bulk mode runs two manifests from `<sm> batch-plan` when two or more trackers are confirmed: every rollup entry first, then each tracker's closing comment, labels, close and board archive; the reporter drafts are created before them, one by one (#3073).
   `post-plan` takes only positive issue numbers; `comment-plan` also takes Jira and local-files tracker IDs and refuses a body file outside the workspace, a `..` path or a file listed twice; a batch is capped at 200 entries, and a stopped batch is read back before resuming with its resume command, so nothing posts twice.
-  `security-issue-deduplicate` Step 5 applies one or several confirmed merges as one manifest from `<sm> batch-plan` (`batch-apply.md`): each kept tracker's body first, each duplicate's close last, and the CVE JSON and any retraction after the batch.
+  `security-issue-deduplicate` Step 5 applies one or several confirmed merges as one manifest from `<sm> batch-plan` (`batch-apply.md`): each kept tracker's body first, each duplicate's close last, a kept CVE ID's writes before that close, and the CVE JSON and any retraction after the batch.
   GitHub advisory receipts and fold-ins stay single calls.
   A batch that stops mid-way keeps its manifest as
   `<name>.stopped-at-<N>.json` and resumes with `--start-at` under the same
@@ -432,6 +436,7 @@ publication, with a human gate and an audit-log entry at every step.
   `setup` Step 9d registers it from the installed plugin
   (`uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp`),
   never from the materialised copy under `~/.cache/apache-magpie/framework/`,
+  with `UV_CACHE_DIR=$HOME/.local/share/apache-magpie/oauth-draft/uv-cache` in the registration (`--env`) so the server's packages sit in a directory sandboxed commands cannot write (#3709),
   and `isolated-setup-update` reports a registration that still names that copy.
 - `tools/asf-security-dash` (`magpie-asf-security-dash`, `**Organization:**
   ASF`) — the read-only bridge to `dash.security.apache.org` behind
@@ -571,7 +576,8 @@ publication, with a human gate and an audit-log entry at every step.
   `gh pr create` / `gh pr edit`, not a replacement: it covers a subset of
   the list and never sees the commit message, branch name, or
   newsfragment (#1444).
-  It refuses a title or body it cannot read: standard input, or `--fill`.
+  It reads a `gh api` call that creates or edits a pull request the same way.
+  It refuses a title or body it cannot read: standard input, a file it cannot open or that the same line may write first, `--fill`, or text the shell puts together (a variable, a command's output).
 - **Subversion projects fix through a private patch, then a gated
   commit.** `security-issue-fix` picks its flow with
   `magpie-vcs fix-flow --declared <Tools enabled → Source control>`:
@@ -658,6 +664,10 @@ publication, with a human gate and an audit-log entry at every step.
   exact operation (#2057): a POST to an advisory's comments endpoint maps to
   `advisory-comment`, a PATCH to `issues/comments/<id>` to `comment-update`
   and a POST to `issues/<N>/comments` to `issue-comment`.
+  A `gh api` edit of an issue is looked up on GitHub, to tell an issue from a
+  pull request, only when its endpoint is a plain
+  `repos/<owner>/<repo>/issues/<N>` path; any other spelling is checked as a
+  pull request edit (#3503).
   The reason adds that the calling skill needs the operation in its
   `[callers]` list in the adopter's vetted-ops config, which is a
   maintainer's change.
@@ -837,6 +847,18 @@ publication, with a human gate and an audit-log entry at every step.
   `defense-in-depth` close ends on *file the public hardening PR*. The close
   state stays `not planned`. Triage's recap routes DEFENSE-IN-DEPTH and
   INFO-ONLY to `security-issue-invalidate <N> as <reason>`.
+- **An unused CVE ID waits for the next issue.** `cve_authority.unused_ids`
+  is `reuse` (the default) or `retract`. When a merge, an invalid close or a
+  tracker joining another's CVE leaves a reserved ID without an issue,
+  `security-management unused-cve` keeps it only while its record is
+  `allocated` and nobody outside the team was given it, asks when that is
+  unknown, and has it retracted otherwise. The tracker's field and label are
+  cleared before a `<!-- unused-cve-v1 -->` comment on the `rejections-ledger`
+  issue offers the ID, so a closed tracker never claims it.
+  `security-cve-allocate` Step 3 offers a kept ID before it reserves a new
+  one, posts a `used` record first, and goes on only when that record is the
+  first after the `kept` one, so no ID reaches two trackers. The old title and
+  text go with the normal record push.
 - **A defense-in-depth tracker stays open until its hardening lands.**
   `defense-in-depth` takes a mode, `as defense-in-depth fix` or `… close`;
   a plain one, and `invalidate proposed`, take

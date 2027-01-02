@@ -69,9 +69,13 @@ def _hook_env(home: Path, plugin: Path) -> dict[str, str]:
     ).stdout.strip()
     bin_dir = home / ".local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    for name, source in (("uv", uv), ("magpie-python", REPO_ROOT / mod.LAUNCHER)):
-        if not (bin_dir / name).exists():
-            (bin_dir / name).symlink_to(source)
+    # The launcher refuses a uv linked into a temporary directory, so it gets the real one's.
+    launcher = bin_dir / "magpie-python"
+    launcher.write_text(
+        f'#!/bin/sh\nPATH="$PATH:{Path(uv).resolve().parent}" exec /bin/sh "{REPO_ROOT / mod.LAUNCHER}" "$@"\n',
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
     return {
         **os.environ,
         "UV_PYTHON_INSTALL_DIR": python_dir,
@@ -215,6 +219,7 @@ def test_unowned_entries_refuses_to_delete_a_hand_added_file(tree):
     assert "README.md" in errors[0]
 
 
+@pytest.mark.repo_docs
 def test_the_real_repository_is_in_sync(monkeypatch):
     """The checked-in tree matches what ``--fix`` would generate — the same
     assertion CI makes, so a hand-edit to either manifest fails here first."""
@@ -476,6 +481,7 @@ def test_alias_overrides_win():
     assert mod.plugin_alias("pr-stale-sweep", "pr-management") == "pr-stale-sweep"
 
 
+@pytest.mark.repo_docs
 def test_aliases_are_unique_within_every_real_family(monkeypatch):
     """The guarantee the scheme rests on: no family loses a skill to a collision."""
     monkeypatch.chdir(REPO_ROOT)
@@ -484,6 +490,7 @@ def test_aliases_are_unique_within_every_real_family(monkeypatch):
         assert len(aliases) == len(skills), f"magpie-{family} lost a skill to a collision"
 
 
+@pytest.mark.repo_docs
 def test_aliases_are_unique_across_all_families(monkeypatch):
     """The alias is also the skill's frontmatter `name:`, and Antigravity keeps
     skills in one flat slash-command namespace, so a repeat across families is a collision."""
@@ -495,6 +502,7 @@ def test_aliases_are_unique_across_all_families(monkeypatch):
             seen[alias] = family
 
 
+@pytest.mark.repo_docs
 def test_every_skill_name_is_its_plugin_directory(monkeypatch):
     """Claude Code and Codex invoke a plugin skill by frontmatter `name:`; a
     `magpie-<flat>` name surfaced as `/magpie-setup:magpie-setup-…`."""
@@ -775,6 +783,7 @@ def _packaging_hook_files_pattern() -> str:
     return match.group(1)
 
 
+@pytest.mark.repo_docs
 def test_shipped_comment_templates_keep_their_url_placeholders():
     # The skill replaces `RECORD_URL` and friends in the posted comment; a shipped
     # template that had them rewritten to framework URLs would post wrong links.
@@ -925,6 +934,7 @@ def _framework_tools_named_by(family_dir):
 CHECKOUT_ONLY_TOOLS = {"skill-and-tool-validator", "sandbox-lint", "vetted-ops"}
 
 
+@pytest.mark.repo_docs
 def test_the_tools_plugin_ships_every_framework_tool_any_skill_names():
     # On a marketplace install `<framework>` is materialised from this one plugin,
     # so every `<framework>/tools/<tool>` any family's skill runs must be in it.
@@ -943,6 +953,7 @@ def test_the_tools_plugin_ships_every_framework_tool_any_skill_names():
     )
 
 
+@pytest.mark.repo_docs
 def test_every_family_that_runs_a_framework_tool_brings_the_tools_plugin():
     # The preflight's COMPANIONS is what installs and upgrades add the plugin from;
     # a family missing there would run tools that are not on the machine.
@@ -975,6 +986,7 @@ CHECKOUT_RELATIVE_SCRIPT = re.compile(
 )
 
 
+@pytest.mark.repo_docs
 def test_no_skill_runs_a_script_from_its_own_directory():
     # On a marketplace install a skill's own directory sits in the plugin cache,
     # which the sandbox cannot read; its scripts run from the `<framework>` copy.
@@ -990,6 +1002,7 @@ def test_no_skill_runs_a_script_from_its_own_directory():
     assert not offenders, f"run these from <framework>/plugins/…: {offenders}"
 
 
+@pytest.mark.repo_docs
 def test_every_framework_plugin_path_a_skill_names_is_shipped():
     # `<framework>/plugins/<path>` resolves on a marketplace install only when the
     # tools plugin copies it there.
@@ -1041,6 +1054,7 @@ def _load_preflight_core():
         sys.path.remove(str(path))
 
 
+@pytest.mark.repo_docs
 def test_every_stable_magpie_path_a_skill_runs_is_linked_by_vetted_ops(tmp_path):
     # Skills of every family run `uvx --from ~/.claude/magpie/<tool>` for tools
     # that must exist on every install, so the always-installed vetted-ops plugin
@@ -1222,6 +1236,7 @@ def test_the_inventory_parser_reads_directory_and_file_rows():
     ]
 
 
+@pytest.mark.repo_docs
 def test_every_inventoried_user_scope_script_ships_in_the_tools_plugin():
     # A user-scope copy is refreshed from the installed plugin through
     # ~/.claude/magpie/security-tools/, so every source the inventory diffs a
@@ -1578,3 +1593,31 @@ def test_materialize_family_plugins_cli(tmp_path, monkeypatch, capsys):
 
     with pytest.raises(SystemExit):
         mod.main(["--fix", "--materialize-dir", str(out)])
+
+
+def test_the_launchers_share_one_section_and_drift_is_repaired(tmp_path, monkeypatch):
+    for path in (mod.VETTED_OPS_LAUNCHER, *mod.SHARED_LAUNCHERS):
+        (tmp_path / path).parent.mkdir(parents=True)
+        shutil.copy(REPO_ROOT / path, tmp_path / path)
+    monkeypatch.chdir(tmp_path)
+    assert mod.sync_launchers(write=False) == []
+    changed = tmp_path / mod.SHARED_LAUNCHERS[0]
+    good = changed.read_text(encoding="utf-8")
+    changed.write_text(good.replace('export UV_CACHE_DIR="$cache_real"\n', ""), encoding="utf-8")
+    [error] = mod.sync_launchers(write=False)
+    assert mod.SHARED_LAUNCHERS[0] in error and "--fix" in error
+    assert mod.sync_launchers(write=True) == []
+    assert changed.read_text(encoding="utf-8") == good
+    assert os.access(changed, os.X_OK)
+    changed.write_text("#!/bin/sh\n", encoding="utf-8")
+    [error] = mod.sync_launchers(write=True)
+    assert "markers" in error
+
+
+def test_the_packaged_launchers_are_executable():
+    for plugin, path in (
+        ("magpie-vetted-ops", mod.VETTED_OPS_LAUNCHER),
+        ("magpie-adversarial-review", mod.SHARED_LAUNCHERS[0]),
+        ("magpie-security-tools", mod.SHARED_LAUNCHERS[1]),
+    ):
+        assert os.access(REPO_ROOT / "plugins" / plugin / path, os.X_OK), path

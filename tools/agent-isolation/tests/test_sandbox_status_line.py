@@ -112,24 +112,51 @@ LAUNCHER = (
 )
 
 
+def _script_with(tmp_path: Path, *bin_dirs: Path) -> Path:
+    """The script with *bin_dirs* ahead of its own fixed directories.
+
+    It takes no command from the caller's PATH, so a test that stands in for
+    `gh` or `git` adds the stand-in to the script's own list.
+    """
+    text = SCRIPT.read_text()
+    assert text.count("\nPATH=/opt/homebrew/bin:") == 1
+    dirs = "".join(f"{d}:" for d in bin_dirs)
+    copy = tmp_path / SCRIPT.name
+    copy.write_text(text.replace("\nPATH=/opt/homebrew/bin:", f"\nPATH={dirs}/opt/homebrew/bin:"))
+    copy.chmod(0o755)
+    return copy
+
+
+def _install_launcher(home: Path) -> None:
+    """The launcher where an installed machine has it, with the uv it looks up.
+
+    It refuses a uv linked into a temporary directory, so it gets the real one's.
+    """
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    uv = shutil.which("uv")
+    assert uv, "uv is not on PATH"
+    launcher = bin_dir / "magpie-python"
+    launcher.write_text(
+        f'#!/bin/sh\nPATH="$PATH:{Path(uv).resolve().parent}" exec /bin/sh "{LAUNCHER}" "$@"\n'
+    )
+    launcher.chmod(0o755)
+
+
 def _fake_gh(tmp_path: Path, pr: str | None = None) -> Path:
-    """A `gh` on PATH that prints *pr*, or fails so the PR segment stays silent."""
+    """A `gh` that prints *pr*, or fails so the PR segment stays silent."""
     bin_dir = tmp_path / "fakebin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     gh = bin_dir / "gh"
     gh.write_text(f"#!/bin/sh\nprintf '%s' '{pr}'\n" if pr else "#!/bin/sh\nexit 1\n")
     gh.chmod(0o755)
-    # The launcher the script starts Python through, as an installed machine has it.
-    launcher = bin_dir / "magpie-python"
-    if not launcher.is_symlink():
-        launcher.symlink_to(LAUNCHER)
     return bin_dir
 
 
 # uv's Python directory, resolved before a test moves HOME, so the launcher
 # still finds the installed Python 3.14.
 UV_PYTHON_DIR = subprocess.run(
-    ["uv", "python", "dir", "--no-config"], capture_output=True, text=True, check=False
+    ["uv", "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True, check=False
 ).stdout.strip()
 
 
@@ -143,19 +170,16 @@ def _run(
     pr: str | None = None,
     extra_env: dict[str, str] | None = None,
     project_dir: Path | None = None,
+    bin_dirs: tuple[Path, ...] = (),
 ) -> str:
     env = dict(GIT_ENV)
     env["HOME"] = str(home)
     env["XDG_CACHE_HOME"] = str(tmp_path / "cache")
     env["UV_PYTHON_INSTALL_DIR"] = UV_PYTHON_DIR
     env.update(extra_env or {})
-    bin_dir = _fake_gh(tmp_path, pr)
-    path = env["PATH"]
-    if not launcher:
-        (bin_dir / "magpie-python").unlink()
-        # Also any launcher this machine has installed (~/.local/bin).
-        path = os.pathsep.join(d for d in path.split(os.pathsep) if not (Path(d) / "magpie-python").exists())
-    env["PATH"] = f"{bin_dir}{os.pathsep}{path}"
+    script = _script_with(tmp_path, *bin_dirs, _fake_gh(tmp_path, pr))
+    if launcher:
+        _install_launcher(home)
     data: dict = {"cwd": str(cwd), "model": {"display_name": "Opus 5"}}
     if project_dir is not None:
         data["workspace"] = {"current_dir": str(cwd), "project_dir": str(project_dir)}
@@ -166,9 +190,9 @@ def _run(
     # under: a parent shell carrying them, which the script finds with `ps`.
     # The trailing `exit` keeps bash from exec-ing the child in its place.
     argv = (
-        ["bash", "-c", 'bash "$1"; exit $?', "claude", str(SCRIPT), *parent_args]
+        ["bash", "-c", '"$1"; exit $?', "claude", str(script), *parent_args]
         if parent_args
-        else ["bash", str(SCRIPT)]
+        else [str(script)]
     )
     result = subprocess.run(
         argv,
@@ -194,6 +218,115 @@ def test_without_the_launcher_the_line_still_renders(tmp_path: Path) -> None:
     out = _run(tmp_path, home, tmp_path, launcher=False)
     assert out.strip()
     assert "Opus 5" not in out
+
+
+def test_programs_on_the_session_path_are_never_run(tmp_path: Path) -> None:
+    """The script itself, unchanged: programs of the same name earlier in PATH are not started."""
+    home = tmp_path / "home"
+    _settings(home, {})
+    (home / ".claude" / "settings.json").write_text(json.dumps({"sandbox": {"enabled": True}}))
+    _install_launcher(home)
+    repo = _init_repo(tmp_path / "repo")
+    ran = tmp_path / "ran"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    names = "awk basename bash cat cksum date gh git gtimeout magpie-python mkdir mktemp mv perl"
+    for name in f"{names} ps python3 rm sed stat timeout tr uv".split():
+        (bin_dir / name).write_text(f'#!/bin/sh\necho {name} >>"{ran}"\n')
+        (bin_dir / name).chmod(0o755)
+    startup = tmp_path / "startup"
+    startup.write_text(f'echo startup >>"{ran}"\n')
+    start = tmp_path / "session"
+    start.mkdir()
+    env = GIT_ENV | {
+        "HOME": str(home),
+        "UV_PYTHON_INSTALL_DIR": UV_PYTHON_DIR,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "BASH_ENV": str(startup),
+    }
+    payload = json.dumps({"cwd": str(repo), "model": {"display_name": "Opus 5"}})
+    result = subprocess.run(
+        [str(SCRIPT)], input=payload, capture_output=True, text=True, env=env, cwd=start, check=True
+    )
+    assert not ran.exists(), ran.read_text()
+    assert ANSI.sub("", result.stdout) == "[sandbox] repo | main | Opus 5"
+
+
+def test_a_missing_program_drops_only_its_own_segment(tmp_path: Path, home: Path) -> None:
+    """No git and no gh anywhere the script looks: the tag, folder and model stay."""
+    _install_launcher(home)
+    repo = _init_repo(tmp_path / "repo")
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for name in "awk basename cat cksum date id mkdir mktemp mv perl ps realpath rm sed sh stat".split():
+        found = shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin")
+        assert found, name
+        (tools / name).symlink_to(found)
+    text = SCRIPT.read_text()
+    fixed = next(line for line in text.splitlines() if line.startswith("PATH=/opt/homebrew/bin:"))
+    script = tmp_path / SCRIPT.name
+    script.write_text(text.replace(fixed, f"PATH={tools}"))
+    script.chmod(0o755)
+    start = tmp_path / "session"
+    start.mkdir()
+    env = GIT_ENV | {"HOME": str(home), "UV_PYTHON_INSTALL_DIR": UV_PYTHON_DIR}
+    payload = json.dumps({"cwd": str(repo), "model": {"display_name": "Opus 5"}})
+    result = subprocess.run(
+        [str(script)], input=payload, capture_output=True, text=True, env=env, cwd=start, check=True
+    )
+    assert ANSI.sub("", result.stdout) == "[sandbox] repo | Opus 5"
+
+
+def test_only_the_launcher_searches_the_per_user_nix_profile(tmp_path: Path, home: Path) -> None:
+    """The launcher searches the per-user Nix profile; the script's own PATH does not.
+
+    A test cannot put files under /etc, so it reads the search lists: the
+    launcher's, and the script's own as `git` receives it.
+    """
+    launcher_path = tmp_path / "launcher-path"
+    launcher = home / ".local" / "bin" / "magpie-python"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$PATH" >>"{launcher_path}"\nexit 1\n')
+    launcher.chmod(0o755)
+    script_path = tmp_path / "script-path"
+    bin_dir = tmp_path / "recording-bin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$PATH" >"{script_path}"\nexit 1\n')
+    (bin_dir / "git").chmod(0o755)
+
+    _run(tmp_path, home, tmp_path, launcher=False, bin_dirs=(bin_dir,), extra_env={"USER": "someone-else"})
+
+    user = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
+    per_user = f"/etc/profiles/per-user/{user}/bin"
+    searched = launcher_path.read_text().splitlines()
+    assert searched
+    for line in searched:
+        dirs = line.split(":")
+        assert dirs[-2:] == [f"{home}/.nix-profile/bin", per_user]
+    assert per_user not in script_path.read_text().strip().split(":")
+
+
+@pytest.mark.parametrize("id_script", ["printf 12345; exit 1", "exit 0"], ids=["fails", "prints-nothing"])
+def test_without_a_user_name_the_per_user_nix_profile_is_not_searched(
+    tmp_path: Path, home: Path, id_script: str
+) -> None:
+    """A user with no name adds no `/etc/profiles/per-user//bin` entry."""
+    launcher_path = tmp_path / "launcher-path"
+    launcher = home / ".local" / "bin" / "magpie-python"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$PATH" >>"{launcher_path}"\nexit 1\n')
+    launcher.chmod(0o755)
+    bin_dir = tmp_path / "fake-id-bin"
+    bin_dir.mkdir()
+    (bin_dir / "id").write_text(f"#!/bin/sh\n{id_script}\n")
+    (bin_dir / "id").chmod(0o755)
+
+    _run(tmp_path, home, tmp_path, launcher=False, bin_dirs=(bin_dir,))
+
+    searched = launcher_path.read_text().splitlines()
+    assert searched
+    for line in searched:
+        assert line.split(":")[-1] == f"{home}/.nix-profile/bin"
 
 
 def _folder(out: str) -> str:
@@ -573,13 +706,13 @@ def _marker_command(tmp_path: Path, marker: Path) -> Path:
     return cmd
 
 
-def _git_wrapper(tmp_path: Path, script: str) -> str:
-    """A PATH whose `git` runs the shell lines *script*, then the real git."""
+def _git_wrapper(tmp_path: Path, script: str) -> Path:
+    """A directory whose `git` runs the shell lines *script*, then the real git."""
     wrapper = tmp_path / "gitbin" / "git"
     wrapper.parent.mkdir()
     wrapper.write_text(f'#!/bin/sh\n{script}\nexec "{shutil.which("git")}" "$@"\n')
     wrapper.chmod(0o755)
-    return f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}"
+    return wrapper.parent
 
 
 class TestDirtyMarker:
@@ -633,13 +766,8 @@ class TestDirtyMarker:
         """The status argv carries --ignore-submodules=all."""
         repo = _tracked_repo(tmp_path / "repo")
         log = tmp_path / "git-argv"
-        real_git = shutil.which("git")
-        wrapper = tmp_path / "gitbin" / "git"
-        wrapper.parent.mkdir()
-        wrapper.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >>"{log}"\nexec "{real_git}" "$@"\n')
-        wrapper.chmod(0o755)
-        path = f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}"
-        _run(repo, home, tmp_path, extra_env={"PATH": path})
+        git_dir = _git_wrapper(tmp_path, f'printf "%s\\n" "$*" >>"{log}"')
+        _run(repo, home, tmp_path, bin_dirs=(git_dir,))
         status = [line for line in log.read_text().splitlines() if " status " in f" {line} "]
         assert status, "git status never ran"
         assert all("--ignore-submodules=all" in line.split() for line in status)
@@ -667,7 +795,7 @@ class TestDirtyMarker:
         (repo / "f.txt").write_text("y\n")
         marker = tmp_path / "ran"
         cmd = _marker_command(tmp_path, marker)
-        path = _git_wrapper(
+        git_dir = _git_wrapper(
             tmp_path,
             f"""case " $* " in *" status "*)
     printf '[filter "f"]\\n\\tclean = {cmd}\\n' >>'{repo}/.git/config'
@@ -675,10 +803,41 @@ class TestDirtyMarker:
     echo '* filter=f' >'{repo}/.git/info/attributes' ;;
 esac""",
         )
-        assert _git_segment(_run(repo, home, tmp_path, extra_env={"PATH": path})) == "main*"
+        assert _git_segment(_run(repo, home, tmp_path, bin_dirs=(git_dir,))) == "main*"
         assert "filter=f" in (repo / ".git" / "info" / "attributes").read_text()
         assert not marker.exists()
         assert list((home / ".claude" / "statusline-cache").glob(".git.*")) == []
+
+    @pytest.mark.parametrize(
+        "value",
+        ['lf\\ncore.[filter.x]clean=CMD', 'lf\\n[filter \\"x\\"]\\nclean=CMD', "lf\\ncore.eol lf"],
+    )
+    def test_a_setting_with_several_lines_is_not_copied(
+        self, tmp_path: Path, home: Path, value: str
+    ) -> None:
+        """The value of one allowed key never becomes a key or a section of its own."""
+        repo = _tracked_repo(tmp_path / "repo")
+        marker = tmp_path / "ran"
+        cmd = _marker_command(tmp_path, marker)
+        with (repo / ".git" / "config").open("a") as config:
+            config.write(f'[core]\n\teol = "{value.replace("CMD", str(cmd))}"\n')
+        (repo / ".git" / "info").mkdir(exist_ok=True)
+        (repo / ".git" / "info" / "attributes").write_text("* filter=x\n")
+        (repo / ".gitattributes").write_text("* filter=x\n")
+        os.utime(repo / "f.txt", (1, 1))  # the index entry needs a refresh
+        assert _git_segment(_run(repo, home, tmp_path)) == "main"
+        assert not marker.exists()
+
+    @pytest.mark.parametrize(("line", "shown"), [("fileMode", "main*"), ("fileMode =", "main")])
+    def test_a_setting_without_a_value_keeps_its_meaning(
+        self, tmp_path: Path, home: Path, line: str, shown: str
+    ) -> None:
+        """`fileMode` alone is true, `fileMode =` is false."""
+        repo = _tracked_repo(tmp_path / "repo")
+        (repo / "f.txt").chmod(0o755)
+        with (repo / ".git" / "config").open("a") as config:
+            config.write(f"[core]\n\t{line}\n")
+        assert _git_segment(_run(repo, home, tmp_path)) == shown
 
     def test_no_hook_from_the_repository_config_runs(self, tmp_path: Path, home: Path) -> None:
         repo = _tracked_repo(tmp_path / "repo")

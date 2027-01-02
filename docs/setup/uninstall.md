@@ -153,7 +153,7 @@ different operation with a different blast radius.
 If anything is missing or unexpected — or if removal failed
 partway through — the canonical per-step plan, including
 failure modes, lives in
-[`.claude/skills/magpie-setup/uninstall.md`](../../plugins/magpie-setup/skills/setup/uninstall.md).
+[`setup/uninstall.md`](../../plugins/magpie-setup/skills/setup/uninstall.md).
 That's the procedure the agent steps through when you
 invoke `/magpie-setup:setup uninstall`.
 

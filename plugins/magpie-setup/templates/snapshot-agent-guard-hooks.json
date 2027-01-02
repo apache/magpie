@@ -1,6 +1,6 @@
 {
   "claude": {
-    "matcher": "Bash",
+    "matcher": "Bash|Monitor|PowerShell",
     "hooks": [
       {
         "type": "command",
@@ -26,7 +26,7 @@
     "timeoutSec": 10
   },
   "grok": {
-    "matcher": "Bash",
+    "matcher": "Bash|monitor",
     "hooks": [
       {
         "type": "command",

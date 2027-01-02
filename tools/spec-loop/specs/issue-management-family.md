@@ -12,8 +12,8 @@ source: >
   backlog-dashboard coverage the security side already has").
   docs/issue-management/README.md. Implemented by issue-triage,
   issue-reassess, issue-reassess-stats, issue-reproducer,
-  issue-fix-workflow, issue-stale-sweep, issue-backlog-stats, and
-  issue-deduplicate, shipped in plugins/magpie-issue/skills/<alias>/ and
+  issue-fix-workflow, issue-stale-sweep, issue-backlog-stats,
+  issue-deduplicate, and issue-board-sync, shipped in plugins/magpie-issue/skills/<alias>/ and
   linked from skills/issue-<alias>.
 acceptance:
   - Every issue-management skill is read-only or proposes-then-confirms;
@@ -25,6 +25,8 @@ acceptance:
     adversarial review first.
   - issue-backlog-stats and issue-reassess-stats are strictly read-only;
     no tracker state is mutated.
+  - issue-board-sync changes project boards only, after the maintainer
+    confirms that board's plan; it never edits an issue or pull request.
   - All family skills validate under skill-and-tool-validate with no errors.
   - docs/modes.md Agentic Triage and Agentic Drafting tables carry each shipped
     issue-management skill.
@@ -52,7 +54,9 @@ The canonical lifecycle a maintainer walks:
    confirmation; close on second confirmation.
 6. **Deduplicate** two open issues with the same root cause → propose merge;
    execute on confirmation.
-7. **Dashboard** (backlog stats / reassess stats) → read-only aggregate view
+7. **Sync the boards** → propose column, lane, add and archive changes per
+   project board; apply on confirmation.
+8. **Dashboard** (backlog stats / reassess stats) → read-only aggregate view
    of tracker health.
 
 Each skill is independent; a maintainer may use any subset depending on
@@ -65,7 +69,7 @@ and a consistent propose-before-act discipline.
 Every skill ships in the `magpie-issue` plugin under
 `plugins/magpie-issue/skills/<alias>/` (`triage`, `reassess`,
 `reassess-stats`, `reproducer`, `fix-workflow`, `stale-sweep`,
-`backlog-stats`, `deduplicate`), and `skills/issue-<alias>` links to it.
+`backlog-stats`, `deduplicate`, `board-sync`), and `skills/issue-<alias>` links to it.
 Since #1400 each `SKILL.md` keeps its gates, hard rules and safety rules
 inline and moves golden-rule elaboration, backend tables and reference
 material into siblings such as `golden-rule-details.md`, `link-form.md`,
@@ -118,12 +122,16 @@ unchanged.
   on maintainer confirmation; closures require a separate explicit
   confirmation step. Ships `mode: Triage` + `capability: capability:triage`
   + `experimental`.
+  On GitHub the sweep asks for the oldest issues first, dated `warn_days` back in UTC, so a large repository does not lose its oldest issues to the limit; a pool of exactly 1000 is called partial (#3517).
 
 - Skill: `issue-backlog-stats` — read-only maintainer dashboard over the
   open issue backlog. Surfaces age distribution, triage-rate trends,
   component pressure, and stale-fraction without modifying any tracker
   state. Ships `mode: Triage` + `capability: capability:stats`
   + `experimental`.
+  Its closed-this-window count is queried by `closed:>=<since>` (UTC), and a list that returns exactly its `--limit` is reported as partial (#3517).
+  On Jira, it and `issue-stale-sweep` tell open from closed by status
+  category, so an issue closed as Resolved or Closed is not open (#3428).
   Each open issue gets exactly one triage class (`UNTRIAGED`, `TRIAGED`,
   `IN-PROGRESS`, `SKIP-SECURITY`); staleness is not a class but the
   separate `is_stale_candidate` boolean (`days_since_updated >= warn_days`),
@@ -154,6 +162,24 @@ unchanged.
   issues stale for 30 days or more,
   and a `healthy` / `watch` / `needs-attention` verdict from the stale ratio and the >90d count.
 
+- Skill: `issue-board-sync` — brings the GitHub Projects boards named in
+  `board-sync.toml` in line with their issues and pull requests.
+  The rules run as code in `tools/board-sync` (stdlib only, never calls
+  GitHub): it lists the vetted reads a run needs, then plans from the saved
+  answers and writes one request file per batch, archiving last.
+  Closed items go to the done column and are archived; open pull requests go
+  to review; an open issue moves to in progress only when an open pull request
+  closes it or some of its sub-issues are done; an empty swimlane is filled
+  from the labels by the configured order; open items in scope are added.
+  A lane that is set, a `keep` column and an item somebody archived are never
+  overridden, and hints (looks finished, only mentioned by a pull request) are
+  reported for a person to decide.
+  A board that holds an item from a repository the configuration does not list
+  is refused as a whole without naming the item, so a private tracker's board
+  is never planned; `security-issue-sync` keeps that one.
+  Magpie's own boards are in `.apache-magpie-overrides/board-sync.toml`.
+  Ships `mode: Triage` + `capability: capability:triage`.
+
 - Family README: `docs/issue-management/README.md` — family overview,
   mode boundary with `pr-management-*` and `security-issue-*`, and a link
   to the adopter scaffold index. Its install page,
@@ -167,7 +193,7 @@ unchanged.
   `issue-tracker-config.md`, `scope-labels.md`, `release-trains.md`,
   `canned-responses.md`, `runtime-invocation.md`,
   `reassess-pool-defaults.md`, `reproducer-conventions.md`,
-  `stale-sweep-config.md`.
+  `stale-sweep-config.md`, `board-sync.toml`.
 
 ## Behaviour & contract
 
@@ -277,9 +303,12 @@ unchanged.
    opened only with `--draft-pr` and a confirmation, only as a draft through
    `gh pr create --web --draft`, and only after the pre-PR adversarial
    review block.
-4. `issue-backlog-stats` and `issue-reassess-stats` produce a rendered
+4. `issue-board-sync` sends no request before the maintainer confirms the
+   plan of that board, and a second plan after applying it finds nothing more
+   than the columns and lanes of what was just added.
+5. `issue-backlog-stats` and `issue-reassess-stats` produce a rendered
    report without mutating any tracker state.
-5. All family skills pass `skill-and-tool-validate` with no errors.
+6. All family skills pass `skill-and-tool-validate` with no errors.
 
 ## Validation
 

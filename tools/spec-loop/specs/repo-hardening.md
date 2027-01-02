@@ -9,10 +9,11 @@ mode: Triage
 source: >
   Design docs/designs/2026-12-12-repo-hardening.md; the task list is apache/magpie#2885.
   Audit logging and owners' confirmations: docs/designs/2026-12-22-audit-log-hardening.md.
+  The cloud step: docs/designs/2026-12-23-cloud-audit-wiring.md.
   Extends repo-health-family.md with a catalogue of repository-setup measures,
   a read-only audit, a drafting skill, a scheduled suggestion and per-measure opt-outs.
 acceptance:
-  - repo-hardening-audit writes nothing but its state file.
+  - repo-hardening-audit writes nothing but its state file and, after confirmation and never committed, the `cloud` and `cloud_answered` keys of `repo-health-config.md`.
   - Entries with applies_to asf are evaluated only when project.md declares organization ASF.
   - Every measure can be opted out with a reason, and opted-out measures stay visible in the summary.
   - Every cloud adapter passes the shared conformance suite.
@@ -32,7 +33,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 ## Where it lives
 
 - Design: [`docs/designs/2026-12-12-repo-hardening.md`](../../../docs/designs/2026-12-12-repo-hardening.md); the task list is the umbrella issue [apache/magpie#2885](https://github.com/apache/magpie/issues/2885).
-- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks and the combined report have shipped; no step runs the cloud adapters yet) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes, settings step, cloud configuration templates under `templates/cloud/` and cloud draft recipes under `recipes/cloud/` have shipped).
+- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks, the cloud step for AWS, Google Cloud and Azure and the combined report have shipped) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes, settings step, cloud configuration templates under `templates/cloud/` and cloud draft recipes under `recipes/cloud/` have shipped).
 - Catalogue, selection and checks: `tools/repo-hardening/` (`catalogue.toml`, its validator, `repo-hardening-select`, `repo-hardening-check-files` (#2934), `repo-hardening-check-api` (#2933), `repo-hardening-report` (#2935) and `repo-hardening-apply-settings` (#2943), with `templates/infra-ticket.tmpl` and `templates/admin-request.tmpl`).
   `yaml_subset.py` is the single standard-library reader for workflow, Dependabot, hook and `.asf.yaml` files (#2938).
 - File recipes: `tools/repo-hardening/src/repo_hardening/apply_files.py` (`repo-hardening-apply-files`), tested against the fixture repositories under `tools/repo-hardening/tests/fixtures/repos/`.
@@ -130,11 +131,15 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   The provider-neutral contract for identity discovery, trust, static credentials, permissions, session limit, storage protection and last use, and its shared conformance suite, have shipped, and so have the AWS, Google Cloud and Azure adapters, each passing the shared scenarios with recorded fixtures.
   Adapters take an injected runner that calls only the provider's reads in the closed `vetted-op-cloud` catalogue under the maintainer's read-only login, and report UNKNOWN for anything they could not read.
   A refused, denied or unparsable read, or a `vetted-op-cloud` launcher that cannot start, is a field-specific UNKNOWN, never a crash or an empty pass (#3013).
-  Facts the catalogue has no read for stay UNKNOWN: for AWS, bucket and IAM user policies, so a version-delete capability is proven only by a role grant, and a response marked truncated; for Azure, deny assignments, token lifetime policies, last use and storage lifecycle or immutability rules.
+  Facts the catalogue has no read for stay UNKNOWN: for AWS, IAM user policies, and a response marked truncated; for Azure, deny assignments, token lifetime policies, last use and storage lifecycle or immutability rules.
   The contract evaluates H-CL-01 through H-CL-08 from normalized records; H-CL-09 through H-CL-12 are checked from the infrastructure code by `repo-hardening-check-files`, H-CL-11 finding a GAP for a root module with no remote state backend and leaving the backend's locking, versioning, encryption and identity access to confirm (#3036).
   It also evaluates the audit-logging measures H-CL-13 to H-CL-15 from an audit-logging record each adapter builds from the trail, sink, diagnostic-setting and log-storage reads (CloudTrail on AWS, log sinks, buckets, exclusions and the inherited audit configuration on Google Cloud, diagnostic settings and storage immutability on Azure).
+  H-CL-01 to H-CL-08 and H-CL-15 never PASS when discovery finds no CI identity, or leaves out one that `cloud.<p>.identities` or `iam_users` names, an identity of an account or project the configuration does not list included;
+  H-CL-15 also counts what CI can take by acting as another identity or by changing its own policies, and is UNKNOWN where that depends on what the audit does not read; H-CL-15 is also UNKNOWN when a CI identity holds a role the adapter does not know or signs in with an IAM user's access key.
   Logging run from another account, project or subscription is UNKNOWN naming that owner, confirmable; a permission of an in-scope CI identity that can disable, narrow or redirect the logging is still a GAP; each log class needs one intact, locked copy.
-  The audit reads only the log storage the vetted-ops policy lists (`[cloud.aws] buckets`, `[cloud.azure] storage_accounts`); Azure Key Vaults come from an adapter `key_vaults` argument that no project configuration sets yet.
+  The audit reads only the log storage the vetted-ops policy lists (`[cloud.aws] buckets`, `[cloud.azure] storage_accounts`); Azure Key Vaults come from `cloud.azure.key_vaults` in the project configuration (full resource IDs, also listed in the policy's `[cloud.azure] key_vaults`).
+  The Google Cloud adapter reads the organization and folder IAM policies, each storage target's bucket IAM and the credential-lifetime list constraint itself when they are not passed; an unexpected ancestor type, an unrecognised constraint shape and a failed read are UNKNOWN, and a failed bucket read leaves UNKNOWN only the checks that use that bucket.
+  The Azure adapter reads app registrations and managed identities named in `cloud.azure.identities` (a client ID string, `{client_id, kind: app}` or `{name, kind: managed-identity, resource_group}`) and each storage account's resource group itself; a non-blob storage endpoint is UNKNOWN.
   When normalized records cannot establish a gap, a measure is UNKNOWN with the fact to confirm; a definite gap in readable data takes precedence over that uncertainty.
   H-CL-02 resolves and compares expected numeric IDs only for subjects carrying those claims; a numeric-only customized subject without an expected repository ID is UNKNOWN, while absent, unreadable or invalid expected IDs do not affect default `repo:` subjects.
   H-CL-03 and H-CL-04 compare normalized action text case-insensitively.
@@ -148,6 +153,16 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   Static credentials retain the time rule: last use before the cutoff is a GAP, while explicit `NeverUsed` is a GAP when created before the cutoff and passes when created on or after it; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
   H-CL-08 validates every actual and expected subject as a wildcard-free default or customized repository/environment subject before set equality can PASS; equal empty, malformed, wildcarded or wrong-repository sets are GAPs.
   Cloud checks are opt-in per provider; without a configured provider the cloud measures are asked as questions and the answers are kept with their date.
+- **Cloud audit step.**
+  The audit asks whether CI uses a cloud when the configuration is silent, and records the answer: `cloud: none` with `cloud_answered`, or the providers; a `none` that a workflow's cloud login contradicts makes the cloud rows UNKNOWN, and an unanswered question runs no cloud check.
+  For a named provider the guided setup drafts the `cloud.<p>` block and the vetted-ops `[cloud.<p>]` table with its grants; it never writes the vetted-ops policy, runs `vetted-op-approve` or logs in, and hands the operator those as numbered steps in one message.
+  Its only configuration write is the `cloud` and `cloud_answered` keys of `repo-health-config.md`, after confirmation, never committed.
+  `repo-hardening-cloud plan` lists the reads an AWS account, Google Cloud project or Azure subscription still needs from the saved ones (exit 0 complete, 10 reads needed, 11 not converged) and counts them per operation, the maintainer confirms one `vetted-op-cloud batch` call per round, and `evaluate` writes the rows (exit 12 while the question is unanswered); anything not established is UNKNOWN, and a read still missing when the loop stopped reads `not read: the read plan did not converge`.
+  With `--vetted-ops-policy`, `plan` and `evaluate` plan no read the vetted-ops policy would refuse (an ungranted operation, an unlisted scope, storage target or Key Vault) and report it UNKNOWN naming the policy line, and warn about each catalogue read the audit's caller is not granted; with `--not-before`, the audit run's start, they ignore rounds saved before it.
+  The skill passes both, and a batch refused for the same reason twice in one run ends that scope's loop, so `evaluate` reports its reads UNKNOWN.
+  A batch whose reads failed because the session expired prints the login command.
+  `repo-health-config hardening` warns when a configured provider differs from the vetted-ops policy; storage targets and Key Vaults are a subset check, warning only about one the configuration lists and the policy lacks.
+  The AWS adapter reads the policy of the trail's log bucket for H-CL-14 and H-CL-15: a statement that lets a CI identity delete objects, change the bucket policy or change the lifecycle rules is a GAP, no policy adds no grant, an unreadable one is UNKNOWN; `iam_users` comes from the configuration.
 - **Cloud CLI access.**
   `aws`, `gcloud` and `az` run only through the `vetted-op-cloud` dispatcher: a closed catalogue of read operations, excluded from the sandbox, behind an `ask` rule, with a hook that refuses direct calls.
   Credentials live in dedicated folders under `~/.config/apache-magpie/cloud/` that the agent cannot read, and come from single sign-on (IAM Identity Center, `gcloud auth login` with service-account impersonation, `az login` through Entra ID) that the maintainer runs in their own terminal; key-based profiles are refused.
@@ -228,13 +243,9 @@ MAGPIE_CLOUD_TEMPLATES_VALIDATE=1 uv run --directory tools/repo-hardening --proj
 
 ## Known gaps
 
-- **The audit does not run the cloud adapters yet.**
-  The AWS, Google Cloud and Azure adapters have shipped, but no command-line entry point or skill step calls `evaluate_cloud` with one (`tools/repo-hardening/pyproject.toml` has no cloud script, and `hardening-audit/SKILL.md` names none), so the audit has no cloud-read path for H-CL-01 through H-CL-08 or H-CL-13 through H-CL-15; the AWS adapter's `iam_users_by_identity` input is not yet wired from adopter configuration.
-  <!-- gap-closes-when: none (narrative) -->
 - **Limits of the cloud audit-logging reads.**
-  Azure Key Vaults cannot be named in the project configuration yet, so the secret-and-key part of H-CL-14 on Azure is UNKNOWN.
   An AWS trail that delivers to a bucket in another account is UNKNOWN with no owner named.
-  Bucket policies on the log bucket are not read.
+  On AWS only the trail's log bucket policy is read, not the policies of the buckets a project publishes to.
   <!-- gap-closes-when: none (narrative) -->
 - **No pilot has run.**
   The catalogue, configuration block, state file, audit, apply skill's file, settings and cloud draft steps (#3068), the cloud templates, the adopt flow, the documentation (#3069) and both eval suites have shipped; the pilots on an ASF, a `self-admin` and a `delegated` repository are tracked in [apache/magpie#2914](https://github.com/apache/magpie/issues/2914), and the status stays `proposed` until they run ([apache/magpie#2885](https://github.com/apache/magpie/issues/2885)).

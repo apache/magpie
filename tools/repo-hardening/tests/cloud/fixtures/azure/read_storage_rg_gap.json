@@ -1,0 +1,42 @@
+{
+  "description": "The resource group is read from the account and the blob service shows versioning off.",
+  "scenario": "versioning_off",
+  "inputs": {
+    "storage_resource_groups": null
+  },
+  "responses": [
+    {
+      "operation": "az-storage-account-show",
+      "params": {
+        "storage_account": "acmewidgetlive"
+      },
+      "result": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive",
+        "name": "acmewidgetlive",
+        "kind": "StorageV2",
+        "location": "westeurope",
+        "resourceGroup": "rg-state",
+        "type": "Microsoft.Storage/storageAccounts"
+      }
+    },
+    {
+      "operation": "az-storage-blob-service-properties-show",
+      "params": {
+        "storage_account": "acmewidgetlive",
+        "resource_group": "rg-state"
+      },
+      "result": {
+        "isVersioningEnabled": false,
+        "deleteRetentionPolicy": {
+          "enabled": true,
+          "days": 7
+        }
+      }
+    }
+  ],
+  "records": {
+    "set": {
+      "records.storage.0.protection.retention_days": 7
+    }
+  }
+}

@@ -168,6 +168,125 @@ def test_load_tools_rejects_bad_vendor_list(tmp_path, vendor: str) -> None:
         vns.load_tools(tmp_path)
 
 
+def test_load_tools_reads_registry_adapters(tmp_path) -> None:
+    d = tmp_path / "tools" / "hook-manager"
+    d.mkdir(parents=True)
+    (d / "README.md").write_text(
+        "# hook-manager\n\n**Capability:** contract:hook-manager\n"
+        "**Kind:** interface\n**Vendor:** agnostic\n**Registry:** registry.json\n",
+        encoding="utf-8",
+    )
+    (d / "registry.json").write_text(
+        json.dumps({"adapters": {"prek": {}, "lefthook": {}, "husky": {}}}),
+        encoding="utf-8",
+    )
+    tools = vns.load_tools(tmp_path)
+    assert len(tools) == 2
+    r = _result(vns.score_contracts(tools), "contract:hook-manager")
+    assert r.green is True
+    assert r.interfaces == ["hook-manager"]
+    assert r.vendors == ["husky", "lefthook", "prek"]
+
+
+@pytest.mark.parametrize(
+    ("registry_decl", "registry_body", "expected_message"),
+    [
+        (
+            "missing.json",
+            None,
+            "must name an existing file inside tools/hook-manager/",
+        ),
+        (
+            "../outside.json",
+            None,
+            "must name an existing file inside tools/hook-manager/",
+        ),
+        ("registry.json", "not json", "is not valid JSON"),
+        ("registry.json", json.dumps([]), "must be a JSON object"),
+        (
+            "registry.json",
+            json.dumps({"adapters": {}}),
+            "must contain a non-empty 'adapters' object",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"agnostic": {}}}),
+            "adapter key 'agnostic' cannot be 'agnostic' or contain '+'",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"a+b": {}}}),
+            "adapter key 'a+b' cannot be 'agnostic' or contain '+'",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {" ": {}}}),
+            "has an empty adapter key ' '",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": "prek"}}),
+            "adapter 'prek' must be a JSON object, got string",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": None}}),
+            "adapter 'prek' must be a JSON object, got null",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": ["prek"]}}),
+            "adapter 'prek' must be a JSON object, got array",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": 42}}),
+            "adapter 'prek' must be a JSON object, got number",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": True}}),
+            "adapter 'prek' must be a JSON object, got boolean",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": {}, "Prek": {}}}),
+            "has duplicate adapter names 'prek' and 'Prek'",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": {}, " prek ": {}}}),
+            "has duplicate adapter names 'prek' and ' prek '",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"pre\nk": {}}}),
+            "adapter key 'pre\\nk' contains a control character",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"pre|k": {}}}),
+            "adapter key 'pre|k' contains a control character or '|'",
+        ),
+    ],
+)
+def test_load_tools_rejects_bad_registry(
+    tmp_path, registry_decl: str, registry_body: str | None, expected_message: str
+) -> None:
+    d = tmp_path / "tools" / "hook-manager"
+    d.mkdir(parents=True)
+    (d / "README.md").write_text(
+        "# hook-manager\n\n**Capability:** contract:hook-manager\n"
+        f"**Kind:** interface\n**Vendor:** agnostic\n**Registry:** {registry_decl}\n",
+        encoding="utf-8",
+    )
+    if registry_body is not None:
+        (d / "registry.json").write_text(registry_body, encoding="utf-8")
+    with pytest.raises(ValueError) as excinfo:
+        vns.load_tools(tmp_path)
+    assert expected_message in str(excinfo.value)
+
+
 def test_agnostic_contract_is_green_with_only_an_interface() -> None:
     tools = [_tool("scan-format", "contract:scan-format", vns.INTERFACE, "agnostic")]
     r = _result(vns.score_contracts(tools), "contract:scan-format")
@@ -310,6 +429,18 @@ def test_compute_runs_against_the_live_repo() -> None:
     assert len(skill_results) > 0
     # Every live contract carries a basis string.
     assert all(r.basis for r in contract_results)
+
+
+def test_live_hook_manager_counts_registry_adapters() -> None:
+    root = vns.find_repo_root()
+    contract_results, _ = vns.compute(root)
+    r = _result(contract_results, "contract:hook-manager")
+    registry = json.loads((root / "tools" / "hook-manager" / "registry.json").read_text(encoding="utf-8"))
+    expected = sorted(registry["adapters"])
+    assert r.green is True
+    assert r.interfaces == ["hook-manager"]
+    assert r.vendors == expected
+    assert {"prek", "pre-commit", "lefthook", "husky"}.issubset(r.vendors)
 
 
 def test_doc_block_is_in_sync() -> None:
@@ -486,6 +617,27 @@ def test_in_place_cli_exit_codes(tmp_path) -> None:
     # First run rewrites the file → exit 1; second run is already in sync → exit 0.
     assert vns.main(["--in-place", "--repo-root", str(tmp_path)]) == 1
     assert vns.main(["--in-place", "--repo-root", str(tmp_path)]) == 0
+
+
+def test_in_place_cli_rejects_malformed_registry_without_writing(tmp_path, capsys) -> None:
+    d = tmp_path / "tools" / "hook-manager"
+    d.mkdir(parents=True)
+    (d / "README.md").write_text(
+        "# hook-manager\n\n**Capability:** contract:hook-manager\n"
+        "**Kind:** interface\n**Vendor:** agnostic\n**Registry:** registry.json\n",
+        encoding="utf-8",
+    )
+    (d / "registry.json").write_text(json.dumps({"adapters": {"pre|k": {}}}), encoding="utf-8")
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "labels-and-capabilities.md").write_text("# labels\n", encoding="utf-8")
+    doc = tmp_path / vns.DOC_RELPATH
+    stale = f"# Vendor neutrality\n\n{vns.DOC_BEGIN} -->\n\nSTALE\n\n{vns.DOC_END}\n"
+    doc.write_text(stale, encoding="utf-8")
+
+    assert vns.main(["--in-place", "--repo-root", str(tmp_path)]) == 2
+    assert "adapter key 'pre|k'" in capsys.readouterr().err
+    assert doc.read_bytes() == stale.encode("utf-8")
 
 
 def test_render_doc_raises_without_markers(tmp_path) -> None:

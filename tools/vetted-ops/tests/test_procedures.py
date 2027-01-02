@@ -576,16 +576,17 @@ def test_amend_allows_nested_details_in_earlier_entry() -> None:
     assert stdin.decode().endswith("NEW\n\n</details>")
 
 
-def test_amend_replaces_only_the_latest_entry_keeping_date_and_user() -> None:
-    old = existing_rollup("Import", "Sync")
+@pytest.mark.parametrize("action", ["Sync", "Sync · v2"])
+def test_amend_replaces_only_the_latest_entry_keeping_date_and_user(action: str) -> None:
+    old = existing_rollup("Import", action)
     fake = FakeGh(comments=[rollup_comment(old)])
-    procedures.rollup_amend_latest(runner(fake), number="7", action="Sync", text="rewritten")
+    procedures.rollup_amend_latest(runner(fake), number="7", action=action, text="rewritten")
     [(_, stdin)] = fake.writes
     assert stdin is not None
     entries = rollup_format.iter_entries(stdin.decode())
     assert [(e.date, e.user, e.action, e.body) for e in entries] == [
         ("2026-01-01", "@bob", "Import", "entry 0"),
-        ("2026-01-02", "@bob", "Sync", "rewritten"),
+        ("2026-01-02", "@bob", action, "rewritten"),
     ]
 
 

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -136,6 +136,23 @@
 # keep correct.
 
 set -u
+# Commands come from the system and package-manager directories only,
+# whatever PATH the session has. One that is not there drops its segment.
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin
+export PATH
+
+# The launcher is started from the path it is installed at. It looks uv up on
+# PATH, so it also gets the places uv is installed to, after the system's own.
+# The last is one user's NixOS profile, where home-manager installs when run as a
+# NixOS module with `useUserPackages`. `id` names the user; $USER can be overridden.
+nix_profile=""
+if nix_user=$(id -un 2>/dev/null) && [ -n "$nix_user" ]; then
+    nix_profile=":/etc/profiles/per-user/$nix_user/bin"
+fi
+run_launcher() {
+    PATH="$PATH:$HOME/.local/bin:/opt/local/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.cargo/bin:$HOME/.nix-profile/bin$nix_profile" \
+        "$HOME/.local/bin/magpie-python" "$@"
+}
 
 # For every git below: a partial clone fetches no missing object (the empty
 # protocol list says the same to a git that does not know the first variable),
@@ -155,7 +172,7 @@ input=$(cat)
 # write, and starts `-c` with -P, so a json.py planted in the session's
 # directory is never imported. Without it, this degrades to silence like any
 # other missing input.
-parsed=$(printf '%s' "$input" | magpie-python -c 'import json,sys
+parsed=$(printf '%s' "$input" | run_launcher -c 'import json,sys
 try:
     d = json.load(sys.stdin)
 except Exception:
@@ -341,11 +358,22 @@ git_status() {
     # are its own; a `local` would be gone by the time the trap runs.
     trap 'rm -rf "$common"' EXIT
     keys='^(core\.(repositoryformatversion|filemode|ignorecase|precomposeunicode|symlinks|autocrlf|eol|safecrlf|checkstat|trustctime|sparsecheckout|sparsecheckoutcone)|extensions\.(objectformat|refstorage)|index\.sparse)$'
-    git -C "$cwd" config --get-regexp "$keys" 2>/dev/null |
-        awk 'NF <= 2 && $2 ~ /^[A-Za-z0-9]*$/ {
-            dot = index($1, ".")
-            printf "[%s]\n\t%s%s\n", substr($1, 1, dot - 1), substr($1, dot + 1), (NF > 1 ? " = " $2 : "")
-        }' >"$common/config" || return 1
+    # With -z an entry is `key<newline>value` up to a NUL (`key` alone when it
+    # has no value), so a value that holds a newline stays one value. Only a
+    # value of letters and digits is copied.
+    nl=$'\n'
+    git -C "$cwd" config -z --get-regexp "$keys" 2>/dev/null |
+        while IFS= read -r -d '' entry; do
+            key="${entry%%"$nl"*}"
+            [[ "$key" =~ $keys ]] || continue
+            setting=""
+            if [ "$entry" != "$key" ]; then
+                value="${entry#*"$nl"}"
+                [[ "$value" != *[!A-Za-z0-9]* ]] || continue
+                setting=" = $value"
+            fi
+            printf '[%s]\n\t%s%s\n' "${key%%.*}" "${key#*.}" "$setting"
+        done >"$common/config" || return 1
     ln -s "$cwd_common/refs" "$cwd_common/packed-refs" "$cwd_common/reftable" "$common/" || return 1
     GIT_DIR="$git_dir" GIT_COMMON_DIR="$common" GIT_OBJECT_DIRECTORY="$cwd_common/objects" GIT_WORK_TREE="$wt_root" \
         git -C "$wt_root" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain --no-renames -uno --ignore-submodules=all 2>/dev/null
@@ -479,7 +507,7 @@ default_mode=""
 # One Python start walks every candidate, in order: the launcher costs more
 # per start than python3 did, and the walk can read seven files. The same
 # walk reports the first `permissions.defaultMode` it meets (section 5b).
-v=$(magpie-python -c 'import json,sys
+v=$(run_launcher -c 'import json,sys
 en = au = dm = ""
 for f in sys.argv[1:]:
     try:

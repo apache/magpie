@@ -19,6 +19,7 @@
 
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -393,7 +394,14 @@ def test_git_reads_in_a_clean_repository_are_allowed(command: str, repo: Path) -
 
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("core.fsmonitor", "true"), ("diff.external", "x"), ("diff.x.textconv", "cat")],
+    [
+        ("core.fsmonitor", "true"),
+        ("diff.external", "x"),
+        ("diff.x.textconv", "cat"),
+        ("diff..textconv", "cat"),
+        ("diff..command", "x"),
+        ("filter..clean", "cat"),
+    ],
 )
 @pytest.mark.parametrize("command", ["git status", "git diff"])
 def test_a_repository_config_naming_a_program_prompts(command: str, key: str, value: str, repo: Path) -> None:
@@ -403,7 +411,14 @@ def test_a_repository_config_naming_a_program_prompts(command: str, key: str, va
 
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("core.fsmonitor", "true"), ("diff.external", "x"), ("diff.x.textconv", "cat")],
+    [
+        ("core.fsmonitor", "true"),
+        ("diff.external", "x"),
+        ("diff.x.textconv", "cat"),
+        ("diff..textconv", "cat"),
+        ("diff..command", "x"),
+        ("filter..clean", "cat"),
+    ],
 )
 @pytest.mark.parametrize("command", ["git status", "git diff"])
 def test_a_key_from_an_included_file_prompts(
@@ -413,6 +428,63 @@ def test_a_key_from_an_included_file_prompts(
     subprocess.run(["git", "config", "--file", str(included), key, value], check=True)
     _git_config(repo, "include.path", str(included))
     assert not copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("core.hooksPath", "hooks"),
+        ("hook.x.command", "x"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.partialCloneFilter", "blob:none"),
+        ("diff.submodule", "log"),
+        ("status.submoduleSummary", "true"),
+    ],
+)
+@pytest.mark.parametrize("command", ["git status", "git show HEAD"])
+def test_a_repository_config_that_leads_to_a_program_prompts(
+    command: str, key: str, value: str, repo: Path
+) -> None:
+    """A hook, a fetch of a missing object, or a git started in a submodule."""
+    _git_config(repo, key, value)
+    assert not copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize("command", ["git status", "git diff", "git describe --dirty"])
+def test_a_repository_with_an_index_hook_prompts(
+    command: str, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git runs `post-index-change` when it writes the refreshed index."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)  # a personal core.hooksPath would replace the folder
+    (repo / "sub").mkdir()
+    hooks = repo / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "pre-commit").write_text("#!/bin/sh\n")
+    assert copilot.copilot_read_only(command, str(repo))
+    (hooks / "post-index-change").symlink_to("missing")
+    assert not copilot.copilot_read_only(command, str(repo))
+    assert not copilot.copilot_read_only(command, str(repo / "sub"))
+
+
+@pytest.mark.parametrize(
+    ("command", "allowed"),
+    [
+        ("git status", False),
+        ("git diff", False),
+        ("git describe --dirty", False),
+        ("git ls-files -m", False),
+        ("git log --oneline -n 5", True),
+        ("git rev-parse HEAD", True),
+    ],
+)
+def test_a_read_that_enters_submodules_prompts(command: str, allowed: bool, repo: Path) -> None:
+    """git reads a submodule with that repository's own config and hooks."""
+    link = "160000,1111111111111111111111111111111111111111,module"
+    subprocess.run(["git", "-C", str(repo), "update-index", "--add", "--cacheinfo", link], check=True)
+    (repo / "sub").mkdir()
+    for cwd in (repo, repo / "sub"):
+        assert copilot.copilot_read_only(command, str(cwd)) is allowed
 
 
 def test_log_show_signature_prompts_for_git_log(repo: Path) -> None:

@@ -1,10 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
+import errno
 import json
 import os
+import re
 import shutil
+import signal
 import stat
 import subprocess
+import sys
+import threading
+import time
+import zlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, override
 
@@ -12,21 +20,31 @@ import pytest
 
 from magpie_local_tracker import main, sections
 from magpie_local_tracker import metadata as md
+from magpie_local_tracker import vcs as _vcs
 from magpie_local_tracker.descriptor import DESCRIPTOR_NAME, load
 from magpie_local_tracker.detect import detect
 from magpie_local_tracker.store import Tracker, TrackerError
 
+_REAL_PUSH_PARENT = _vcs._push_parent
+
 
 @pytest.fixture(autouse=True)
-def _allow_local_test_remotes(monkeypatch: pytest.MonkeyPatch) -> None:
+def _allow_local_test_remotes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
     """The tests push to bare repositories on disk; production allows only
-    https/ssh. Widened here, in-process, never through the environment."""
+    https/ssh. Widened here, in-process, never through the environment.
+    The push is prepared under a folder of the test, not the real home."""
     from magpie_local_tracker import vcs
 
+    pushes = tmp_path_factory.mktemp("push")
+    monkeypatch.setattr(vcs, "_push_parent", lambda: pushes)
     monkeypatch.setattr(vcs, "_GIT_SAFE", (*vcs._GIT_SAFE, "-c", "protocol.file.allow=always"))
     monkeypatch.setattr(vcs, "_PUSH_SCHEMES", (*vcs._PUSH_SCHEMES, "file"))
     original = vcs.push_url_allowed
-    monkeypatch.setattr(vcs, "push_url_allowed", lambda url: url.startswith("/") or original(url))
+    monkeypatch.setattr(
+        vcs, "push_url_allowed", lambda url: url.startswith(("/", "file:///")) or original(url)
+    )
 
 
 def run(capsys: pytest.CaptureFixture[str], root: Path, *args: str) -> tuple[int, Any]:
@@ -1813,13 +1831,13 @@ def test_git_calls_do_not_need_path_format(tmp_path: Path, monkeypatch: pytest.M
 
     _remote, repo = _repo_with_remote(tmp_path)
     seen: list[list[str]] = []
-    real_run = subprocess.run
+    real_run = vcs._run_to_end
 
     def spy(args: Any, *a: Any, **kw: Any) -> Any:
         seen.append(list(args))
         return real_run(args, *a, **kw)
 
-    monkeypatch.setattr(vcs.subprocess, "run", spy)
+    monkeypatch.setattr(vcs, "_run_to_end", spy)
     wc = vcs.detect(repo)
     wc._run("git", "status", "--porcelain")
     assert seen and not any(arg.startswith("--path-format") for argv in seen for arg in argv)
@@ -1878,7 +1896,7 @@ def test_unknown_account_home_runs_git_with_an_empty_home(
         monkeypatch.setattr(vcs.sys, "platform", "win32")
         monkeypatch.setattr(vcs, "_windows_profile_dir", lookup_fails, raising=False)
     homes: list[tuple[Path, list[str]]] = []
-    real_run = subprocess.run
+    real_run = vcs._run_to_end
 
     def spy(args: Any, *a: Any, **kw: Any) -> Any:
         if kw.get("env"):
@@ -1886,7 +1904,7 @@ def test_unknown_account_home_runs_git_with_an_empty_home(
             homes.append((home, sorted(os.listdir(home))))
         return real_run(args, *a, **kw)
 
-    monkeypatch.setattr(vcs.subprocess, "run", spy)
+    monkeypatch.setattr(vcs, "_run_to_end", spy)
     assert vcs.detect(repo)._run("git", "status", "--porcelain") == ""
     assert homes and all(listing == [] for _home, listing in homes)
     assert not any(home.exists() for home, _listing in homes)
@@ -1934,7 +1952,7 @@ def test_git_dir_ending_in_a_carriage_return_is_refused(
     _remote, repo = _repo_with_remote(tmp_path)
     store = tmp_path / "store"
     store.mkdir()
-    real_run = subprocess.run
+    real_run = vcs._run_to_end
 
     def fake(args: Any, *a: Any, **kw: Any) -> Any:
         if "rev-parse" in args and args[-1] == option:
@@ -1943,7 +1961,7 @@ def test_git_dir_ending_in_a_carriage_return_is_refused(
             return subprocess.CompletedProcess(args, 0, stdout, "" if kw.get("text") else b"")
         return real_run(args, *a, **kw)
 
-    monkeypatch.setattr(vcs.subprocess, "run", fake)
+    monkeypatch.setattr(vcs, "_run_to_end", fake)
     with pytest.raises(vcs.VcsRefused, match="control character"):
         vcs.detect(repo)._run("git", "status", "--porcelain")
 
@@ -2792,6 +2810,939 @@ def test_git_push_refuses_a_remote_other_than_the_configured_one(
     )
     assert code == 4 and "not to the configured git_push_url" in err
     assert not _git(other, "for-each-ref")
+
+
+@needs_git
+def test_git_push_goes_to_the_checked_url_and_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A remote or HEAD changed after the check changes nothing about what is pushed, or where."""
+    from magpie_local_tracker.vcs import WorkingCopy
+
+    remote, repo = _repo_with_remote(tmp_path)
+    other = tmp_path / "other.git"
+    _git(tmp_path, "init", "--bare", "-q", str(other))
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    push = WorkingCopy._push
+    checked: list[str] = []
+
+    def raced(self: WorkingCopy, *args: Any) -> bool:
+        checked.append(_git(repo, "rev-parse", "HEAD").strip())
+        _git(repo, "remote", "set-url", "origin", str(other))
+        _git(repo, "commit", "-q", "--allow-empty", "-m", "made after the check")
+        return push(self, *args)
+
+    monkeypatch.setattr(WorkingCopy, "_push", raced)
+    code, result = run(
+        capsys, root, "--git-push-url", str(remote), "publish", "--message-file", str(msg), "--push"
+    )
+    assert code == 0 and result["pushed"]
+    assert not _git(other, "for-each-ref")
+    branch = _git(repo, "symbolic-ref", "--short", "HEAD").strip()
+    assert _git(remote, "rev-parse", f"refs/heads/{branch}").strip() == checked[0]
+    # As after a push by remote name: git knows what the remote holds now.
+    assert _git(repo, "rev-parse", "@{push}").strip() == checked[0]
+
+
+def _publish_push(root: Path, capsys: pytest.CaptureFixture[str], url: object, msg: Path) -> tuple[int, str]:
+    return _run_err(root, capsys, "--git-push-url", str(url), "publish", "--message-file", str(msg), "--push")
+
+
+def _identity(repo: Path) -> None:
+    for key, value in (("user.name", "O"), ("user.email", "o@example.org"), ("commit.gpgsign", "false")):
+        _git(repo, "config", key, value)
+
+
+def _second_clone(tmp_path: Path, remote: Path) -> Path:
+    other = tmp_path / "colleague"
+    _git(tmp_path, "clone", "-q", str(remote), str(other))
+    _identity(other)
+    return other
+
+
+def _other_remote(tmp_path: Path) -> Path:
+    other = tmp_path / "other.git"
+    _git(tmp_path, "init", "--bare", "-q", str(other))
+    return other
+
+
+def _assert_published(remote: Path, repo: Path) -> None:
+    branch = _git(repo, "symbolic-ref", "HEAD").strip()
+    assert _git(remote, "rev-parse", branch) == _git(repo, "rev-parse", "HEAD")
+
+
+@needs_git
+@pytest.mark.parametrize("key", ["url", "pushurl"])
+def test_a_remote_named_like_a_url_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    """Git applies the settings of a remote named exactly like a URL to a push to that URL."""
+    remote, repo = _repo_with_remote(tmp_path)
+    before = _git(remote, "for-each-ref")
+    other = _other_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    head = _git(repo, "rev-parse", "HEAD")
+    url = f"file://{remote}"
+    _git(repo, "remote", "set-url", "origin", url)
+    _git(repo, "config", f"remote.{url}.{key}", str(other))
+    code, err = _publish_push(root, capsys, url, msg)
+    assert not _git(other, "for-each-ref")
+    assert code == 4 and "named like a URL" in err and f"remote.{url}.{key}" in err
+    assert _git(remote, "for-each-ref") == before and _git(repo, "rev-parse", "HEAD") == head
+
+
+@needs_git
+@pytest.mark.parametrize("name", ["team/tracker", "my.remote-1"])
+def test_a_remote_name_with_a_slash_or_dot_publishes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    _git(repo, "remote", "rename", "origin", name)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    _assert_published(remote, repo)
+
+
+@needs_git
+@pytest.mark.parametrize("setting", ["remote", "insteadOf"])
+def test_repository_settings_added_after_the_check_do_not_move_the_push(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, setting: str
+) -> None:
+    """The push reads no repository configuration, so what appears there late changes nothing."""
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    other = _other_remote(tmp_path)
+    url = f"file://{remote}"  # git takes no remote name that starts with "/"
+    _git(repo, "remote", "set-url", "origin", url)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    original = vcs.run_git
+    pushes: list[Any] = []
+
+    def raced(args: Any, cwd: Any, **kwargs: Any) -> Any:
+        if "push" not in args:
+            return original(args, cwd, **kwargs)
+        pushes.append(args)
+        key = f"remote.{url}.pushurl" if setting == "remote" else f"url.{other}.insteadOf"
+        _git(repo, "config", key, str(other) if setting == "remote" else url)
+        result = original(args, cwd, **kwargs)
+        _git(repo, "config", "--unset", key)
+        return result
+
+    monkeypatch.setattr(vcs, "run_git", raced)
+    assert _publish_push(root, capsys, url, msg) == (0, "")
+    assert len(pushes) == 1 and not _git(other, "for-each-ref")
+    _assert_published(remote, repo)
+
+
+@needs_git
+def test_a_url_the_users_own_configuration_rewrites_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    other = _other_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    home = tmp_path / "home"
+    # git leaves a pushurl alone but rewrites a plain URL, so the remote itself looks right.
+    write(home / ".gitconfig", f'[url "{other}"]\n\tpushInsteadOf = {remote}\n')
+    _git(repo, "config", "remote.origin.pushurl", str(remote))
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert not _git(other, "for-each-ref")
+    assert code == 4 and repr(str(other)) in err
+
+
+@needs_git
+def test_the_push_keeps_the_users_settings_for_this_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An includeIf section for the repository's folder, and a key without a value, still count."""
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    home = tmp_path / "home"
+    work = write(home / "work", "[credential]\n\thelper = for-work\n\tuseHttpPath\n")
+    write(home / ".gitconfig", f'[includeIf "gitdir:{repo.resolve()}/"]\n\tpath = {work}\n')
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    original = vcs.run_git
+    seen: list[str] = []
+
+    def spy(args: Any, cwd: Any, **kwargs: Any) -> Any:
+        if "push" in args:
+            before = args[: args.index("push")]
+            helpers = original([*before, "config", "--get-all", "credential.helper"], cwd, **kwargs).stdout
+            seen.append(helpers.split()[-1])
+            query = [*before, "config", "--global", "--bool", "--get", "credential.useHttpPath"]
+            seen.append(original(query, cwd, **kwargs).stdout.strip())
+        return original(args, cwd, **kwargs)
+
+    monkeypatch.setattr(vcs, "run_git", spy)
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    assert seen == ["for-work", "true"]
+
+
+@needs_git
+def test_a_moved_tracking_ref_does_not_hide_a_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Outgoing commits are measured against the remote's own answer, not refs/remotes."""
+    remote, repo = _repo_with_remote(tmp_path)
+    before = _git(remote, "for-each-ref")
+    write(repo / "ci.yml", "unrelated")
+    _git(repo, "add", "ci.yml")
+    _git(repo, "commit", "-q", "-m", "unrelated")
+    tracking = _git(repo, "rev-parse", "--symbolic-full-name", "@{push}").strip()
+    _git(repo, "update-ref", tracking, "HEAD")
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert _git(remote, "for-each-ref") == before
+    assert code == 4 and "ci.yml" in err
+
+
+@needs_git
+@pytest.mark.parametrize("fetched", [False, True])
+def test_publish_refuses_when_the_remote_has_other_commits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], fetched: bool
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    other = _second_clone(tmp_path, remote)
+    _git(other, "commit", "-q", "--allow-empty", "-m", "colleague")
+    _git(other, "push", "-q")
+    before = _git(remote, "for-each-ref")
+    if fetched:
+        _git(repo, "fetch", "-q")
+    head = _git(repo, "rev-parse", "HEAD")
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert code == 4 and "git fetch origin" in err
+    assert ("is not in this repository" in err) is not fetched
+    assert _git(repo, "rev-parse", "HEAD") == head  # refused before anything is committed
+    assert _git(remote, "for-each-ref") == before
+
+
+@needs_git
+@pytest.mark.parametrize("change", ["advanced", "rewound"])
+def test_a_remote_that_moves_after_the_check_is_never_overwritten(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    from magpie_local_tracker.vcs import WorkingCopy
+
+    remote, repo = _repo_with_remote(tmp_path)
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "published")
+    _git(repo, "push", "-q")
+    other = _second_clone(tmp_path, remote)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    push = WorkingCopy._push
+    moved: list[str] = []
+
+    def raced(self: WorkingCopy, *args: Any) -> bool:
+        if change == "advanced":
+            _git(other, "commit", "-q", "--allow-empty", "-m", "colleague")
+            _git(other, "push", "-q")
+        else:
+            _git(remote, "update-ref", args[0][1], f"{args[0][1]}~1")
+        moved.append(_git(remote, "for-each-ref"))
+        return push(self, *args)
+
+    monkeypatch.setattr(WorkingCopy, "_push", raced)
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert [_git(remote, "for-each-ref")] == moved
+    assert code == 5 and "stale info" in err and "git fetch origin" in err
+
+
+@needs_git
+def test_publish_names_a_branch_the_remote_does_not_have(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    branch = _git(repo, "symbolic-ref", "HEAD").strip()
+    _git(remote, "update-ref", "-d", branch)  # an empty remote; the local tracking ref stays
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert code == 4 and "has no branch" in err and "by hand" in err
+    assert not _git(remote, "for-each-ref")
+
+
+@needs_git
+def test_publish_reports_an_unreachable_remote_before_committing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    head = _git(repo, "rev-parse", "HEAD")
+    remote.rename(tmp_path / "gone.git")
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert code == 5 and "cannot read" in err and "nothing was committed or pushed" in err
+    assert _git(repo, "rev-parse", "HEAD") == head
+    # `pending` asks no remote, and says what its count rests on.
+    code, pending = run(capsys, root, "pending")
+    assert code == 0 and "the remote was not asked" in pending["note"]
+
+
+@needs_git
+def test_publish_refuses_a_shallow_clone_until_it_is_complete(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "second")
+    _git(repo, "push", "-q")
+    shallow = tmp_path / "shallow"
+    _git(tmp_path, "clone", "-q", "--depth", "1", f"file://{remote}", str(shallow))
+    _identity(shallow)
+    root, msg = _tracker_in(shallow, tmp_path, capsys)
+    head = _git(shallow, "rev-parse", "HEAD")
+    code, err = _publish_push(root, capsys, f"file://{remote}", msg)
+    assert code == 4 and "git fetch --unshallow origin" in err
+    assert _git(shallow, "rev-parse", "HEAD") == head
+    _git(shallow, "fetch", "-q", "--unshallow", "origin")
+    assert _publish_push(root, capsys, f"file://{remote}", msg) == (0, "")
+    _assert_published(remote, shallow)
+
+
+@needs_git
+def test_publish_works_in_a_sha256_repository(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    remote, repo = tmp_path / "remote.git", tmp_path / "repo"
+    _git(tmp_path, "init", "--bare", "-q", "--object-format=sha256", str(remote))
+    _git(tmp_path, "init", "-q", "--object-format=sha256", str(repo))
+    _identity(repo)
+    _git(repo, "remote", "add", "origin", str(remote))
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "init")
+    _git(repo, "push", "-q", "-u", "origin", "HEAD")
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    _assert_published(remote, repo)
+
+
+def _object(repo: Path, sha: str) -> Path:
+    return repo / ".git" / "objects" / sha[:2] / sha[2:]
+
+
+def _store_as(repo: Path, sha: str, kind: str, body: bytes) -> bytes:
+    """Store ``body`` under the name ``sha``, which is another object's; returns the file it replaces."""
+    path = _object(repo, sha)
+    real = path.read_bytes()
+    path.chmod(0o644)
+    path.write_bytes(zlib.compress(f"{kind} {len(body)}\0".encode() + body))
+    return real
+
+
+def _undo_before(monkeypatch: pytest.MonkeyPatch, when: str, undo: Callable[[], object]) -> list[str]:
+    """Call ``undo`` right before the copy is made, or right before `git push`, once."""
+    from magpie_local_tracker import vcs
+
+    calls: list[str] = []
+
+    def once() -> None:
+        if not calls:
+            calls.append(when)
+            undo()
+
+    if when == "copy":
+        push = vcs.WorkingCopy._push
+
+        def pushing(self: Any, *args: Any) -> bool:
+            once()
+            return push(self, *args)
+
+        monkeypatch.setattr(vcs.WorkingCopy, "_push", pushing)
+    elif when == "push":
+        original = vcs.run_git
+
+        def raced(args: Any, cwd: Any, **kwargs: Any) -> Any:
+            if "push" in args:
+                once()
+            return original(args, cwd, **kwargs)
+
+        monkeypatch.setattr(vcs, "run_git", raced)
+    return calls
+
+
+undone = pytest.mark.parametrize("when", ["copy", "push", "never"])
+
+
+@needs_git
+@undone
+def test_a_commit_stored_with_another_parent_does_not_drop_published_work(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    """HEAD~1 is stored here as a child of the remote's commit, which it is not."""
+    remote, repo = _repo_with_remote(tmp_path)
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "colleague")
+    tip = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "push", "-q")
+    _git(repo, "reset", "-q", "--hard", base)
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "mine")
+    mine = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "mine 2")
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    before = _git(remote, "for-each-ref")
+    body = _git(repo, "cat-file", "commit", mine).replace(base, tip).encode()
+    real = _store_as(repo, mine, "commit", body)
+    _undo_before(monkeypatch, when, lambda: _object(repo, mine).write_bytes(real))
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert _git(remote, "for-each-ref") == before
+    assert code == 4 and ("does not contain" if when == "copy" else "does not match its name") in err
+
+
+@needs_git
+@undone
+def test_a_folder_listing_stored_under_another_name_does_not_hide_a_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    """HEAD~1 adds ci.yml, but its tree is stored here as its parent's; HEAD removes ci.yml again."""
+    remote, repo = _repo_with_remote(tmp_path)
+    before = _git(remote, "for-each-ref")
+    published = _git(repo, "rev-parse", "HEAD^{tree}").strip()
+    write(repo / "ci.yml", "unrelated")
+    _git(repo, "add", "ci.yml")
+    _git(repo, "commit", "-q", "-m", "unrelated")
+    tree = _git(repo, "rev-parse", "HEAD^{tree}").strip()
+    _git(repo, "rm", "-q", "ci.yml")
+    _git(repo, "commit", "-q", "-m", "removed")
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    body = zlib.decompress(_object(repo, published).read_bytes()).split(b"\0", 1)[1]
+    real = _store_as(repo, tree, "tree", body)
+    _undo_before(monkeypatch, when, lambda: _object(repo, tree).write_bytes(real))
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert _git(remote, "for-each-ref") == before
+    assert code != 0 and ("ci.yml" in err if when == "copy" else code == 4)
+
+
+def _merge_of_a_side_line(repo: Path, root: Path) -> str:
+    """HEAD merges a line whose first commit holds only ci.yml and whose second holds only the tracker;
+    returns the second. Cut there, the line shows no file outside the tracker."""
+    _git(repo, "add", root.name)
+    tree = _git(repo, "write-tree").strip()
+    tracker = _git(repo, "rev-parse", f"{tree}:{root.name}").strip()
+    _git(repo, "read-tree", "--empty")
+    write(repo / "ci.yml", "unrelated")
+    _git(repo, "add", "ci.yml")
+    first = _git(repo, "commit-tree", "-m", "one", _git(repo, "write-tree").strip()).strip()
+    _git(repo, "read-tree", "--empty")
+    _git(repo, "read-tree", f"--prefix={root.name}/", tracker)
+    second = _git(repo, "commit-tree", "-p", first, "-m", "two", _git(repo, "write-tree").strip()).strip()
+    merge = _git(repo, "commit-tree", "-p", "HEAD", "-p", second, "-m", "merge", tree).strip()
+    (repo / "ci.yml").unlink()
+    _git(repo, "reset", "-q", "--hard", merge)
+    return second
+
+
+@needs_git
+@pytest.mark.parametrize("when", ["copy", "push"])
+def test_a_history_cut_short_for_the_checks_does_not_hide_a_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    before = _git(remote, "for-each-ref")
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    second = _merge_of_a_side_line(repo, root)
+    cut = repo / ".git" / "shallow"
+    original = vcs.run_git
+
+    def answering(args: Any, cwd: Any, **kwargs: Any) -> Any:
+        result = original(args, cwd, **kwargs)
+        if "--is-shallow-repository" in args:  # the file appears right after git was asked for it
+            write(cut, f"{second}\n")
+        return result
+
+    monkeypatch.setattr(vcs, "run_git", answering)
+    calls = _undo_before(monkeypatch, when, lambda: cut.unlink())
+    write(root / "note.md", "one more change")
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert _git(remote, "for-each-ref") == before
+    assert code == 4 and ("ci.yml" if when == "copy" else "incomplete") in err
+    assert calls == (["copy"] if when == "copy" else [])
+
+
+@needs_git
+def test_a_merge_of_older_published_work_publishes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The branch left before the remote's commit, and brings back a file's older content."""
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    write(root / "note.md", "first")
+    for text in ("second", "third"):
+        assert _publish_push(root, capsys, remote, msg) == (0, "")
+        write(root / "note.md", text)
+    _git(repo, "checkout", "-q", "--", ".")
+    _git(repo, "checkout", "-q", "-b", "side", "HEAD~1")
+    write(root / "side.md", "side")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "side")
+    _git(repo, "checkout", "-q", "-")
+    _git(repo, "merge", "-q", "--no-edit", "side")
+    write(root / "note.md", "first")
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    _assert_published(remote, repo)
+    _git(remote, "fsck", "--strict")
+
+
+@needs_git
+@pytest.mark.parametrize("object_format", ["sha1", "sha256"])
+def test_the_users_default_object_format_does_not_matter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, object_format: str
+) -> None:
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    home = tmp_path / "home"
+    write(home / ".gitconfig", f"[init]\n\tdefaultObjectFormat = {object_format}\n")
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    _assert_published(remote, repo)
+
+
+@needs_git
+def test_a_large_user_configuration_publishes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    home = tmp_path / "home"
+    entries = "".join(f"\tdirectory = /some/fairly/long/path/number/{n}\n" for n in range(20000))
+    write(home / ".gitconfig", f'[safe]\n{entries}[x]\n\ty = "{"a" * 2_000_000}"\n')
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    _assert_published(remote, repo)
+
+
+@needs_git
+def test_user_configuration_is_copied_as_git_reads_it(tmp_path: Path) -> None:
+    from magpie_local_tracker import vcs
+
+    entries: list[tuple[str, str | None]] = [
+        ("credential.helper", "first"),
+        ("credential.helper", ""),
+        ("credential.https://a.b=c.example/x y.helper", '!f() { echo "a\\b"; }; f # not ; a comment'),
+        ('url.we"ird\\.insteadof', " spaces and\ttabs "),
+        ("credential.usehttppath", None),
+        ("http.extraheader", "X: a\nb = c"),
+    ]
+    path = write(tmp_path / "config", vcs._config_text(entries))
+    listed = _git(tmp_path, "config", "--file", str(path), "--list", "--null").split("\0")[:-1]
+    read = [(key, value if sep else None) for key, sep, value in (item.partition("\n") for item in listed)]
+    assert read == entries
+
+
+@needs_git
+def test_a_branch_holding_a_tag_object_is_named_as_such(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    _git(repo, "tag", "-a", "-m", "t", "v1")
+    _git(repo, "push", "-q", "origin", "v1")
+    branch = _git(repo, "symbolic-ref", "HEAD").strip()
+    write(remote / branch, _git(remote, "rev-parse", "refs/tags/v1"))
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert code == 4 and "holds the tag object" in err
+
+
+@needs_git
+def test_an_old_git_is_refused_before_committing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    head = _git(repo, "rev-parse", "HEAD")
+    original = vcs.run_git
+
+    def old(args: Any, cwd: Any, **kwargs: Any) -> Any:
+        if list(args) == ["git", "--version"]:
+            return subprocess.CompletedProcess(args, 0, "git version 2.31.8\n", "")
+        return original(args, cwd, **kwargs)
+
+    monkeypatch.setattr(vcs, "run_git", old)
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert code == 4 and "needs git 2.32 or later (found git version 2.31.8)" in err
+    assert _git(repo, "rev-parse", "HEAD") == head
+
+
+@needs_git
+@pytest.mark.parametrize("problem", ["not writable", "a file", "open to others", "a link", None])
+def test_the_push_is_prepared_in_a_private_folder_of_the_account(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, problem: str | None
+) -> None:
+    monkeypatch.undo()  # the real folder rule, below a home of the test's own
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs, "_GIT_SAFE", (*vcs._GIT_SAFE, "-c", "protocol.file.allow=always"))
+    monkeypatch.setattr(vcs, "push_url_allowed", lambda url: True)
+    home = tmp_path / "home"
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    base = home / ".local" / "share" / "apache-magpie"
+    base.mkdir(parents=True)
+    parent = base / "local-tracker" / "push"
+    if problem == "not writable":
+        base.chmod(0o500)
+    elif problem == "a file":
+        write(parent, "")
+    elif problem == "open to others":
+        parent.mkdir(parents=True)
+        parent.chmod(0o777)
+    elif problem == "a link":
+        (tmp_path / "elsewhere").mkdir()
+        parent.parent.mkdir()
+        parent.symlink_to(tmp_path / "elsewhere")
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    head = _git(repo, "rev-parse", "HEAD")
+    made: list[Path] = []
+    original = vcs.run_git
+
+    def spy(args: Any, cwd: Any, **kwargs: Any) -> Any:
+        made.extend(Path(arg.partition("=")[2]) for arg in args if arg.startswith("--git-dir="))
+        return original(args, cwd, **kwargs)
+
+    monkeypatch.setattr(vcs, "run_git", spy)
+    code, err = _publish_push(root, capsys, remote, msg)
+    base.chmod(0o700)
+    if problem is None:
+        assert (code, err) == (0, "")
+        assert stat.S_IMODE(os.lstat(parent).st_mode) == 0o700 and [
+            path.name for path in parent.iterdir()
+        ] == [".lock"]
+        assert made and {path.parent.parent for path in made} == {parent}
+        return
+    assert code == 4 and str(base) in err and not made
+    assert problem != "not writable" or "vetted-op-tracker" in err
+    assert _git(repo, "rev-parse", "HEAD") == head
+
+
+@needs_git
+@pytest.mark.parametrize("bitmap", [False, True])
+@pytest.mark.parametrize(
+    "settings",
+    [
+        "",
+        "[pack]\n\tuseSparse = false\n",
+        "[pack]\n\tuseSparse = true\n\tusePathWalk = true\n\tuseBitmaps = true\n",
+    ],
+)
+def test_published_content_that_returns_is_published(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    bitmap: bool,
+    settings: str,
+) -> None:
+    """A report goes back to an older text, and another repeats a published file of an unchanged folder."""
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    write(repo / "docs" / "deep" / "a.md", "published elsewhere")
+    for text in ("old text", "new text"):
+        write(root / "note.md", text)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", text)
+    _git(repo, "push", "-q")
+    if bitmap:
+        _git(repo, "repack", "-a", "-d", "-b", "-q")
+        assert list((repo / ".git" / "objects" / "pack").glob("*.bitmap"))
+    home = tmp_path / "home"
+    write(home / ".gitconfig", settings)
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    write(root / "note.md", "old text")
+    write(root / "sub" / "copy.md", "published elsewhere")
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    _assert_published(remote, repo)
+    _git(remote, "fsck", "--strict")
+
+
+#: Publishes with the real folder rule below the home given, and stops at the push until it is told to go on.
+_PUBLISHER = """
+import sys
+from pathlib import Path
+from magpie_local_tracker import main, vcs
+
+root, url, home, msg = sys.argv[1:]
+vcs.account_home = lambda: Path(home)
+vcs._GIT_SAFE = (*vcs._GIT_SAFE, "-c", "protocol.file.allow=always")
+vcs.push_url_allowed = lambda url: True
+original = vcs.run_git
+
+def waiting(args, cwd, **kwargs):
+    if "push" in args:
+        print("PUSHING", flush=True)
+        sys.stdin.readline()
+    return original(args, cwd, **kwargs)
+
+vcs.run_git = waiting
+sys.exit(main(["--root", root, "--git-push-url", url, "publish", "--message-file", msg, "--push"]))
+"""
+
+
+def _publisher(root: Path, remote: Path, home: Path, msg: Path) -> subprocess.Popen[str]:
+    """A publish in a process of its own, waiting right before its push."""
+    process = subprocess.Popen(
+        [sys.executable, "-c", _PUBLISHER, str(root), str(remote), str(home), str(msg)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdout is not None
+    assert process.stdout.readline() == "PUSHING\n"
+    return process
+
+
+def _push_folders(home: Path) -> list[Path]:
+    return sorted((home / ".local/share/apache-magpie/local-tracker/push").glob("magpie-push-*"))
+
+
+@needs_git
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP])
+def test_a_terminated_publish_leaves_no_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], number: signal.Signals
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    home = tmp_path / "home"
+    process = _publisher(root, remote, home, msg)
+    [folder] = _push_folders(home)
+    assert stat.S_IMODE((folder / "user.gitconfig").stat().st_mode) == 0o600
+    process.send_signal(number)
+    err = process.communicate()[1]
+    assert process.returncode == 128 + number
+    assert "is on the local branch" in err and "same command again" in err
+    assert _push_folders(home) == []
+
+
+@needs_git
+def test_a_later_publish_removes_what_a_killed_one_left_and_spares_a_running_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    home = tmp_path / "home"
+    killed = _publisher(root, remote, home, msg)
+    [left] = _push_folders(home)
+    killed.kill()
+    killed.communicate()
+    assert _push_folders(home) == [left]
+    running = _publisher(root, remote, home, msg)
+    [kept] = _push_folders(home)  # its start removed the killed one's
+    assert kept != left
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    monkeypatch.setattr(vcs, "_push_parent", _REAL_PUSH_PARENT)
+    with vcs._push_folder() as other:
+        assert _push_folders(home) == sorted([kept, other])
+    out, err = running.communicate("\n")
+    assert running.returncode == 0, err
+    assert json.loads(out)["pushed"] and _push_folders(home) == []
+    _assert_published(remote, repo)
+
+
+@needs_git
+def test_a_publish_restores_signal_handlers_and_runs_outside_the_main_thread(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    before = signal.getsignal(signal.SIGTERM)
+    with vcs._exit_on_termination():
+        assert signal.getsignal(signal.SIGTERM) != before
+    assert signal.getsignal(signal.SIGTERM) == before
+    ignored = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with vcs._exit_on_termination():  # `nohup` stays in force
+            assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, ignored)
+    results: list[tuple[int, str]] = []
+    thread = threading.Thread(target=lambda: results.append(_publish_push(root, capsys, remote, msg)))
+    thread.start()
+    thread.join()
+    assert results == [(0, "")]
+
+
+@needs_git
+@pytest.mark.parametrize("folder", ["apache-magpie", "apache-magpie/local-tracker"])
+@pytest.mark.parametrize("problem", ["a link", "open to others"])
+def test_every_folder_above_the_push_is_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str, problem: str
+) -> None:
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs, "account_home", lambda: tmp_path)
+    checked = tmp_path / ".local" / "share" / folder
+    if problem == "a link":
+        checked.parent.mkdir(parents=True)
+        (tmp_path / "elsewhere").mkdir()
+        checked.symlink_to(tmp_path / "elsewhere")
+    else:
+        checked.mkdir(parents=True)
+        checked.chmod(0o777)
+    with pytest.raises(vcs.VcsRefused, match=re.escape(repr(str(checked)))):
+        _REAL_PUSH_PARENT()
+    assert not (tmp_path / "elsewhere" / "local-tracker").exists() and not (checked / "push").is_dir()
+
+
+@needs_git
+@pytest.mark.parametrize(
+    "failure", [OSError(errno.ENOSPC, "No space left on device"), ValueError("unreadable")]
+)
+def test_a_failure_after_the_commit_says_how_to_go_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+
+    def failing(*_args: Any) -> None:
+        raise failure
+
+    with monkeypatch.context() as patched:
+        patched.setattr(vcs.WorkingCopy, "_copy_outgoing", failing)
+        code, err = _publish_push(root, capsys, remote, msg)
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    assert code == 5 and str(failure) in err
+    assert f"commit {head[:12]} is on the local branch" in err and "same command again" in err
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    _assert_published(remote, repo)
+
+
+@needs_git
+def test_a_push_the_server_rejects_is_not_called_a_moved_branch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    _git(remote, "config", "receive.maxInputSize", "1")
+    code, err = _publish_push(root, capsys, remote, msg)
+    assert code == 5 and "maximum allowed size" in err and "is on the local branch" in err
+    assert "git fetch" not in err and "moved" not in err
+
+
+@needs_git
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
+def test_a_publish_stopped_while_signing_can_be_repeated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], number: signal.Signals
+) -> None:
+    """git is asked to end, so that it removes its index.lock, while the signing program waits for a PIN."""
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    head = _git(repo, "rev-parse", "HEAD")
+    home, waiting = tmp_path / "home", tmp_path / "waiting"
+    signer = write(
+        tmp_path / "signer",
+        f"#!/bin/sh\necho $$ > '{waiting}.new'\nmv '{waiting}.new' '{waiting}'\nexec sleep 60\n",
+    )
+    signer.chmod(0o755)
+    write(home / ".gitconfig", f"[gpg]\n\tprogram = {signer}\n")
+    _git(repo, "config", "commit.gpgsign", "true")
+    process = subprocess.Popen(
+        [sys.executable, "-c", _PUBLISHER, str(root), str(remote), str(home), str(msg)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    while not waiting.exists():
+        assert process.poll() is None, process.communicate()
+        time.sleep(0.02)
+    assert (repo / ".git" / "index.lock").exists()
+    process.send_signal(number)
+    err = process.communicate()[1]
+    os.kill(int(waiting.read_text()), signal.SIGKILL)
+    assert process.returncode != 0 and "is on the local branch" not in err
+    assert not (repo / ".git" / "index.lock").exists() and _push_folders(home) == []
+    assert _git(repo, "rev-parse", "HEAD") == head
+    _git(repo, "config", "commit.gpgsign", "false")
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    _assert_published(remote, repo)
+
+
+@needs_git
+def test_a_publish_stopped_right_after_the_commit_says_how_to_go_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker import vcs
+
+    remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    original = vcs.run_git
+
+    def stopped(args: Any, cwd: Any, **kwargs: Any) -> Any:
+        result = original(args, cwd, **kwargs)
+        if "commit" in args:
+            raise KeyboardInterrupt
+        return result
+
+    with monkeypatch.context() as patched:
+        patched.setattr(vcs, "run_git", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            _publish_push(root, capsys, remote, msg)
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    err = capsys.readouterr().err
+    assert f"commit {head[:12]} is on the local branch" in err and "same command again" in err
+    assert _publish_push(root, capsys, remote, msg) == (0, "")
+    _assert_published(remote, repo)
+
+
+def test_run_git_ends_a_child_that_ignores_the_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker import vcs
+
+    started: list[subprocess.Popen[Any]] = []
+
+    class Interrupted(subprocess.Popen[Any]):
+        @override
+        def communicate(self, *args: Any, **kwargs: Any) -> Any:
+            started.append(self)
+            assert self.stdout is not None
+            self.stdout.readline()
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess, "Popen", Interrupted)
+    monkeypatch.setattr(vcs, "_END_SECONDS", 0.2)
+    program = write(tmp_path / "stubborn", "trap '' TERM\necho ready\nwhile :; do sleep 0.1; done\n")
+    with pytest.raises(KeyboardInterrupt):
+        vcs.run_git(["sh", str(program)], tmp_path)
+    assert started[0].returncode == -signal.SIGKILL
+
+
+def test_run_git_passes_large_input_and_output(tmp_path: Path) -> None:
+    from magpie_local_tracker import vcs
+
+    data = b"0123456789abcdef" * 500_000
+    done = vcs.run_git(["cat"], tmp_path, text=False, stdin=data)
+    assert (done.returncode, done.stdout, done.stderr) == (0, data, b"")
+
+
+def test_the_push_folders_are_private_under_any_umask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from magpie_local_tracker import vcs
+
+    monkeypatch.setattr(vcs, "account_home", lambda: tmp_path)
+    before = os.umask(0o002)
+    try:
+        push = _REAL_PUSH_PARENT()
+    finally:
+        os.umask(before)
+    for folder in (push, push.parent, push.parent.parent):
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    assert push.parent.parent.name == "apache-magpie"
 
 
 @needs_git

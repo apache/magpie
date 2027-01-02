@@ -1,0 +1,120 @@
+{
+  "description": "The organization policy is read, not passed: it grants the publisher objectAdmin, so CI can delete object versions.",
+  "scenario": "ci_can_delete_versions",
+  "inputs": {
+    "ancestor_policies": null
+  },
+  "responses": [
+    {
+      "operation": "gcp-projects-get-ancestors-iam-policy",
+      "params": {},
+      "result": [
+        {
+          "id": "acme-widget",
+          "type": "project",
+          "policy": {
+            "auditConfigs": [
+              {
+                "service": "secretmanager.googleapis.com",
+                "auditLogConfigs": [
+                  {
+                    "logType": "DATA_READ"
+                  },
+                  {
+                    "logType": "DATA_WRITE"
+                  }
+                ]
+              },
+              {
+                "service": "storage.googleapis.com",
+                "auditLogConfigs": [
+                  {
+                    "logType": "DATA_WRITE"
+                  }
+                ]
+              }
+            ],
+            "bindings": [
+              {
+                "role": "roles/owner",
+                "members": [
+                  "user:owner@example.org"
+                ]
+              },
+              {
+                "role": "roles/logging.logWriter",
+                "members": [
+                  "serviceAccount:publish@acme-widget.iam.gserviceaccount.com"
+                ]
+              }
+            ],
+            "etag": "BwYproject=",
+            "version": 1
+          }
+        },
+        {
+          "id": "111111111111",
+          "type": "organization",
+          "policy": {
+            "auditConfigs": [
+              {
+                "service": "cloudkms.googleapis.com",
+                "auditLogConfigs": [
+                  {
+                    "logType": "DATA_READ"
+                  },
+                  {
+                    "logType": "DATA_WRITE"
+                  }
+                ]
+              }
+            ],
+            "bindings": [
+              {
+                "role": "roles/resourcemanager.organizationAdmin",
+                "members": [
+                  "user:admin@example.org"
+                ]
+              },
+              {
+                "role": "roles/storage.objectAdmin",
+                "members": [
+                  "serviceAccount:publish@acme-widget.iam.gserviceaccount.com"
+                ]
+              }
+            ],
+            "etag": "BwYorg=",
+            "version": 1
+          }
+        }
+      ]
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.permissions.grants": [
+        {
+          "action_or_role": "roles/logging.logWriter",
+          "resources": [
+            "//cloudresourcemanager.googleapis.com/projects/acme-widget"
+          ],
+          "effect": "Allow"
+        },
+        {
+          "action_or_role": "roles/storage.objectAdmin",
+          "resources": [
+            "//cloudresourcemanager.googleapis.com/organizations/111111111111"
+          ],
+          "effect": "Allow"
+        },
+        {
+          "action_or_role": "roles/storage.objectCreator",
+          "resources": [
+            "//storage.googleapis.com/projects/_/buckets/acme-widget-live"
+          ],
+          "effect": "Allow"
+        }
+      ]
+    }
+  }
+}

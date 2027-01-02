@@ -181,6 +181,27 @@ class DiscoveryTest(unittest.TestCase):
         rows = list_skills.collect_rows(self.tmp / "unrelated-repo", script)
         self.assertEqual([r["invocation"] for r in rows], ["/magpie-setup:new-skill"])
 
+    def test_marketplace_picks_the_matching_or_newest_sibling_version(self) -> None:
+        for preferred, other in [
+            ("0.9.8", "0.9.10"),  # Exact match beats a newer version.
+            ("0.9.10", "0.9.9"),
+            ("0.9.10.dev10", "0.9.10.dev9"),
+            ("0.9.10", "0.9.10.dev10"),
+            ("0.9", "0.9.0.dev1"),
+            ("0.9.10", "snapshot"),
+            ("snapshot", "local"),
+        ]:
+            with self.subTest(preferred=preferred, other=other):
+                cache = self.tmp / "plugins" / "cache" / f"{preferred}-{other}"
+                script = cache / "magpie-utilities/0.9.8/skills/list-skills/scripts/list_skills.py"
+                script.parent.mkdir(parents=True)
+                script.touch()
+                write_skill(cache / "magpie-setup" / preferred / "skills", "expected")
+                write_skill(cache / "magpie-setup" / other / "skills", "other")
+
+                rows = list_skills.collect_rows(self.tmp / "unrelated-repo", script)
+                self.assertEqual([r["invocation"] for r in rows], ["/magpie-setup:expected"])
+
     def test_repository_and_marketplace_installs_are_both_reported(self) -> None:
         """Two install methods side by side are two different things to type,
         so both rows survive de-duplication."""

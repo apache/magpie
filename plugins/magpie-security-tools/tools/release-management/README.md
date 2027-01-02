@@ -20,6 +20,8 @@
     - [`archive-sweep`](#archive-sweep)
     - [`audit-report`](#audit-report)
     - [`keys-sync`](#keys-sync)
+    - [`backport-sync`](#backport-sync)
+    - [`planning-issue`](#planning-issue)
   - [Tests](#tests)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -66,13 +68,12 @@ Save the configuration once per skill run, then render each step from it:
 uv run --project <framework>/tools/release-config release-config load \
   --skill rc-cut <version> <rcN> > <scratch>/rc-cut-load.json
 uv run --project <framework>/tools/release-management release-management rc-cut render \
-  --step 2 --load <scratch>/rc-cut-load.json --upstream <upstream> --project <project> \
-  --framework <framework>
+  --step 2 --load <scratch>/rc-cut-load.json --upstream <upstream> --project <project>
 ```
 
 Every command prints one JSON object: the step's contract as the skill documents it, plus `text`, the block to show the release manager.
-`--framework` is the framework root, quoted into every `repro-archive` command a block carries;
-it defaults to the checkout the tool runs from, and a render that needs it refuses when neither is known.
+A command for the user's own terminal (`repro-archive`, `maven-artifact-verify`) starts the installed `magpie-security-tools` plugin's copy, `~/.claude/magpie/security-tools/<tool>`, with `UV_CACHE_DIR` set to `~/.local/share/apache-magpie/<tool>/uv-cache`.
+`rc-cut render --framework <path>` takes the release manager's own checkout of the framework instead, and refuses a path in `~/.cache` or `.apache-magpie`, which sandboxed commands can write.
 Config-derived commands may use only the placeholders the renderer knows:
 `<version>-<rcN>`, `<version>`, `<rcN>`, `<project>` and `<upstream>`.
 Release-specific values outside that set must already be concrete in the output of `release-config load`.
@@ -104,6 +105,12 @@ component supplies its own version, next free `rc_number`, and rendered
 | `render --step 3 [--asf-id ID]` | A leading `atr_project_check` when either backend is ATR, then backend-shaped `staging_commands` (`svnpubsub`, which requires `--asf-id`; `atr`, the Compose upload; `github-releases`, `s3`, `self-hosted`), the `atr_upload_commands` block when `vote_backend` is `atr` under another dist backend (never a Finish/publish), and each `registry-staging` artefact's `stage_command`, rendered with its own `version`. The text says to stop before all staging if the check fails; every project-bearing ATR command uses `atr_project`, or the `--project` slug when it is unset. |
 | `render --step 4 [--record F] [--self-check S] [--convenience-outcome NAME=RESULT …] [--run-url U] [--allow-unreviewed-archive [WHY]]` | The planning-issue comment: RC id, tag and staging URLs, artefacts, the reproducibility record parsed from what `repro-archive build` printed (first occurrence of each key; `sha512` only as 128 hex digits), convenience artefacts with their own outcome (`skipped` when their reproducibility is `off`, else `unreported`, unless given), the override line and the `rc-staging` label. `record_missing` names what the release manager has not pasted back yet, including `self_check` under `ci-automated`. |
 
+Run the entire Step 2 tag block in the release checkout. It compares local `HEAD` with
+the live tip of `metadata.release_branch` on `git_upstream_remote` (default `origin`).
+Set `release_branch_base` or pass `--release-branch` to `release-config load`.
+An unreadable or mismatched branch stops the block before signing. All tags in a wave
+use the same verified commit. If the block fails, stop before building.
+
 Custom builds print a reproducibility record after building: the tagged commit, epoch, SHA-512 checksum, and archive and repository SWHIDs.
 Rebuild blocks preserve shell comments and heredocs and stop if the checkout cannot be entered.
 The Step 2b contract reports effective per-artefact modes and uses `mixed` when active binary modes differ.
@@ -115,7 +122,7 @@ Refusals, in code rather than prose:
 - **Unresolved placeholders** — a config-derived command value still carrying a token shaped like `<name>` is refused with the field that supplied it; a shell redirect written with a space after `<`, such as `command < input`, is not a placeholder.
 - **Unconfigured backends** — `self-hosted` without `release_publish_command_template`, an unknown backend, or Step 3 under `ci-automated`.
 - **Failed reproducibility** — Step 4 refuses `differs` outcomes and `content-identical` where byte identity is required, before proposing `rc-staging`.
-- **Missing or malformed inputs** — `svnpubsub` staging without `--asf-id`, a configured `atr_project` that is not one slug, or a `repro-archive` command with no known framework root (`--framework`).
+- **Missing or malformed inputs** — `svnpubsub` staging without `--asf-id`, a configured `atr_project` that is not one slug, or an `rc-cut render --framework` that names the copy the skills run (`<framework>`).
 
 ### `verify-rc`
 
@@ -174,7 +181,7 @@ The verdict and final render each check both electorates, distinct threads, proj
 | Command | Prints |
 |---|---|
 | `verdict --preflight <file> --target {empty,populated} --upstream O/R --project P [--vote-passed] [--attestation] [--no-planning-issue] [--planning-issue URL]` | The Step 0 JSON: `release-config preflight`'s blockers as written, plus one per planning-issue fact that fails — `vote-passed` absent (no override), the target already populated (hand off to Infra) or its check result unknown, the trusted-hardware attestation missing when `ci-automated` requires it. `rm_is_pmc: false` with nothing else failing is `handoff-non-pmc`. Fail-closed: an unset flag is the blocking side. `read` names the blocker / outcome file to load; `scope` records the release it is for (`project`, `upstream`, `dist_backend`, `staging_url`, `target_url`). |
-| `render --load <file> --verdict <file> --upstream O/R --project P [--rm ID --roster-path P] [--apache-id] [--result-vote-url] [--rc-commit-sha] [--draft-tag T [--draft-tag-confirmed]]` | The Step 2 JSON: `command_block` shaped by `dist_backend` — `svn mv` + `svn list` + the final signed `<version>` tag on the RC commit (`svnpubsub`), `gh release edit --draft=false --prerelease=false --tag` (`github-releases`), `aws s3 mv --recursive` between the rendered staging and target URLs as `s3://` URIs, key prefix kept (`s3`), or `release_publish_command_template` (`self-hosted`); a held convenience artefact staged with the source is left out before the promotion runs with its `.asc` and one `.<digest>` file per `digest_set` entry (`svn rm … &&`, `--exclude`, `gh release delete-asset … &&`) — then the hand-off note (from a `handoff-non-pmc` verdict), the convenience artefacts (publish commands verbatim, a HOLD note per held artefact) and the mandatory mirror note. Refuses a verdict other than `proceed` / `handoff-non-pmc` or whose version, RC or `scope` differs from the load, a `--handoff` that disagrees with it, `self-hosted` without its template or with a held artefact staged with the source, a held staged name that is not one plain file name or a `digest_set` digest other than sha512 / sha256, an unreadable S3 bucket, `github-releases` without `--draft-tag` or with an unconfirmed discrepancy, `atr` (not supported yet) and an unknown backend. |
+| `render --load <file> --verdict <file> --upstream O/R --project P [--rm ID --roster-path P] [--apache-id] [--result-vote-url] [--rc-commit-sha] [--draft-tag T [--draft-tag-confirmed]]` | The Step 2 JSON: `command_block` shaped by `dist_backend` — `svn mv` + `svn list` + the final signed `<version>` tag on the RC commit (`svnpubsub`), the same signed tag, a check that the tag in `<upstream>` names the RC commit, then `gh release edit --draft=false --prerelease=false --tag --verify-tag`, chained with `&&` (`github-releases`), `aws s3 mv --recursive` between the rendered staging and target URLs as `s3://` URIs, key prefix kept (`s3`), or `release_publish_command_template` (`self-hosted`); a held convenience artefact staged with the source is left out before the promotion runs with its `.asc` and one `.<digest>` file per `digest_set` entry (`svn rm … &&`, `--exclude`, `gh release delete-asset … &&`) — then the hand-off note (from a `handoff-non-pmc` verdict), the convenience artefacts (publish commands verbatim, a HOLD note per held artefact) and the mandatory mirror note. Refuses an `--rc-commit-sha` that is not a full commit id, a verdict other than `proceed` / `handoff-non-pmc` or whose version, RC or `scope` differs from the load, a `--handoff` that disagrees with it, `self-hosted` without its template or with a held artefact staged with the source, a held staged name that is not one plain file name or a `digest_set` digest other than sha512 / sha256, an unreadable S3 bucket, `github-releases` without `--draft-tag` or with an unconfirmed discrepancy, `atr` (not supported yet) and an unknown backend. |
 
 ### `announce-draft`
 
@@ -188,6 +195,9 @@ The verdict and final render each check both electorates, distinct threads, proj
 
 `--preflight` is what `release-config preflight --skill prepare …` printed; `--load` what `release-config load --skill prepare …` printed;
 `--prs` what `gh pr list --json number,title,url,labels,mergedAt` printed.
+A `<word>` part of a `version_manifest_files` entry, as in `plugins/foo-<name>/plugin.json`, is any name within that one path segment:
+`versions` and `category-x` read every file on disk that such a `LOCAL` path stands for,
+and `next-dev-version`, `prep-pr`, `post-pr` and `archive-review` match the paths they are given against it.
 Formerly skill-local scripts: `prev-tag`, `category-x` and `next-dev-version` print what `prev_tag.py`, `category_x.py` and `next_dev_version.py` printed, and exit `2` with `{"error"}` on bad input.
 
 | Command | Prints |
@@ -196,6 +206,7 @@ Formerly skill-local scripts: `prev-tag`, `category-x` and `next-dev-version` pr
 | `prev-tag --tags F --version V [--train T] [--tag-prefix P]` | 1a: the highest final release tag below the version in the train, skipping pre-releases. |
 | `plan-query --upstream U --base B [--previous-tag T] [--tag-date D]` | 1a: the `gh api … commits/<tag>` read that dates the tag, and the `gh pr list --search "merged:>=<date>"` query (a non-ISO date is refused). |
 | `plan --prs F --version V --product-name N --base B [--previous-tag T] [--upstream U] [--train N] [--rm N] [--template F] [--skip-empty-check [WHY]] [--opened-at T] [--cut-date D --rm-login L]` | 1a/1b: the empty-set hand-off (`empty_pr_set: true`), or the issue title, body (the default template, or `release_planning_issue_template` with its placeholders filled; PRs numbered and grouped by first label), the quoted `gh issue create` line and `unfilled_placeholders`. A non-ISO `--opened-at` is refused. With `--cut-date` and `--rm-login` (both, for the `upstream-issue` release-plan store), the body carries the `release-plan` block (at `<release-plan-block>` in a template, else at the end; without them that placeholder is removed) and the line adds `--milestone "<version>"`; a date that is not a calendar `YYYY-MM-DD` or a login that is not a GitHub login is refused. |
+| `plan-block --cut-date D --rm-login L [--current F]` | 1c, `release_plans.backend: github-wiki` only: the `release-plan` block for `release-plan-put`. `--current` is what `release-plan-get` printed; without it the plan is new (`new: true`) and `trackers` is empty. With it the trackers are kept and only the cut date and release manager change, shown as `before` / `after`, with `expected_block_hash` for the guarded put; the same values give `changed: false` and no block. A date that is not a calendar `YYYY-MM-DD`, a login that is not a GitHub login, or a malformed `--current` is refused by name, never echoing the value. |
 | `versions --target V PATH=LOCAL…` | 2a: the current version string in each manifest (`release-verify version`'s extraction, reimplemented), `current_dev_version`, and `needs_reading` for a file it cannot read. |
 | `category-x --deny ID… PATH=LOCAL…` | 2b: the Category-X hard stop, whole-token and separator-insensitive. |
 | `notice (--diff F \| [--old F] --new F)` | 2c: the attribution paragraphs a NOTICE change removes and adds, from a unified diff or from the whole file at both refs (`--old` omitted when the previous tag had none). Whether a removal is justified stays with the agent. |
@@ -250,6 +261,26 @@ release-verify reads the keys with gpg in a throwaway `GNUPGHOME`; this tool nev
 | `render --step 2 --preflight F --load F --check F --key-file F --key-listing F [--backend svnpubsub\|atr\|git\|generic]` | `keys_block_to_append` (`# <uid>` plus the one armoured public block; refused unless `--key-listing`, the Step 1 listing of the key file, holds exactly the one primary key Step 1 checked), `svn_command_sequence` and `keyserver_upload_reminder`. The sequence is `svn checkout --depth immediates` / `svn commit` for `dist.apache.org` (`atr_offer` under `release_dist_backend = atr`), a git clone, branch, commit, push and `gh pr create --web` for `github.com` (`…/blob/<branch>/<path>`, also `raw/` and `raw.githubusercontent.com`: the branch is the first segment and the path the rest, so `KEYS` may sit in a sub-directory, with a warning when it does; `keys_file_branch` (preflight `values` or config) names a branch holding `/`, which the URL must start with or the render refuses naming both; a file not named `KEYS` is refused), generic instructions otherwise. The reminder is `https://<keyserver>/upload` plus the Step 1 expiry advisory. Every UID, fingerprint and URL is quoted. |
 
 Refused (exit `2`): a Step 1 that did not proceed; a `dist/dev` KEYS URL; a fetched file holding private-key material or not exactly one public block; a key with no UID.
+
+### `backport-sync`
+
+`--prs` is the raw JSON array the vetted read `pr-list-milestone <milestone> <default-branch>` printed, saved to a file;
+`--branch-log` is a file holding `git log --format='%H%x00%s%x00%b%x1e' upstream/<branch>`.
+It runs no `git` or `gh` command itself.
+
+| Command | Prints |
+|---|---|
+| `candidates --prs F --branch-log F` | `{"to_pick": [{"number", "title", "merge_sha", "merged_at"}, …], "already": [{"number", "reason"}, …]}`: the milestone's merged PRs in merge order, split into those still to pick onto the branch and those already on it, by a `(#<N>)` in a branch commit's subject or a `(cherry picked from commit <merge-sha>)` line in its body. A `Revert "…"` commit does not mark the PRs named inside its quoted subject. Unreadable or malformed input exits `2` with `{"ok": false, "refused"}`. |
+
+### `planning-issue`
+
+Which authors on a planning issue are committers: those with `write`, `maintain` or `admin` permission on the repository.
+The skills follow [`planning-issue-authors.md`](https://github.com/apache/magpie/blob/main/plugins/magpie-release-management/planning-issue-authors.md), which names the reads to save;
+each file holds JSON objects one after another, as `gh api --jq` prints them.
+
+| Command | Prints |
+|---|---|
+| `authors --issue F [--comments F] [--permissions F]` | `opener` (`login`, `url`, `counts`, `reason`); `comments_counted` (`id`, `login`, `url`, `created_at`, oldest first); `comments_listed`, the comments that do not count, as `login`, `url` and `reason`, never their text; `permissions_needed`, the logins whose permission is still to be read. Logins compare without case. A saved permission decides; without one the author does not count, and the association only skips the read for an author with no role (`NONE` and the first-timer values). A deleted account and an app never count. Input of another shape, or two different permissions for one login, exits `2` with `{"ok": false, "refused"}`. |
 
 ## Tests
 

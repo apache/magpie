@@ -21,14 +21,18 @@ name: skill-and-tool-validator
 on:  # yamllint disable-line rule:truthy
   pull_request:
     paths:
+      - "plugins/magpie-*/skills/**"
       - "skills/**"
+      - ".agents/skills/**"
       - ".claude/skills/**"
       - "tools/skill-and-tool-validator/**"
       - ".github/workflows/skill-and-tool-validator.yml"
   push:
     branches: [main, "v*-test", "v*-stable"]
     paths:
+      - "plugins/magpie-*/skills/**"
       - "skills/**"
+      - ".agents/skills/**"
       - ".claude/skills/**"
       - "tools/skill-and-tool-validator/**"
       - ".github/workflows/skill-and-tool-validator.yml"

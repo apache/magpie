@@ -135,6 +135,7 @@ capability:resolve:
           - 'plugins/magpie-issue/skills/deduplicate/**'
           - 'plugins/magpie-release-management/skills/announce-draft/**'
           - 'plugins/magpie-release-management/skills/archive-sweep/**'
+          - 'plugins/magpie-release-management/skills/backport-sync/**'
           - 'plugins/magpie-release-management/skills/keys-sync/**'
           - 'plugins/magpie-release-management/skills/prepare/**'
           - 'plugins/magpie-release-management/skills/promote/**'
@@ -149,6 +150,7 @@ capability:resolve:
           - 'tools/skill-evals/evals/issue-deduplicate/**'
           - 'tools/skill-evals/evals/release-announce-draft/**'
           - 'tools/skill-evals/evals/release-archive-sweep/**'
+          - 'tools/skill-evals/evals/release-backport-sync/**'
           - 'tools/skill-evals/evals/release-keys-sync/**'
           - 'tools/skill-evals/evals/release-prepare/**'
           - 'tools/skill-evals/evals/release-promote/**'
@@ -228,6 +230,7 @@ capability:triage:
   - changed-files:
       - any-glob-to-any-file:
           - 'plugins/magpie-contributor-growth/skills/committer-onboarding/**'
+          - 'plugins/magpie-issue/skills/board-sync/**'
           - 'plugins/magpie-issue/skills/stale-sweep/**'
           - 'plugins/magpie-issue/skills/triage/**'
           - 'plugins/magpie-mentoring/skills/good-first-issue-sweep/**'
@@ -255,6 +258,7 @@ capability:triage:
           - 'tools/skill-evals/evals/dependency-vulnerability-audit/**'
           - 'tools/skill-evals/evals/flaky-test-triage/**'
           - 'tools/skill-evals/evals/good-first-issue-sweep/**'
+          - 'tools/skill-evals/evals/issue-board-sync/**'
           - 'tools/skill-evals/evals/issue-stale-sweep/**'
           - 'tools/skill-evals/evals/issue-triage/**'
           - 'tools/skill-evals/evals/license-compliance-audit/**'
@@ -324,6 +328,7 @@ family:issue:
       - any-glob-to-any-file:
           - 'plugins/magpie-issue/**'
           - 'tools/skill-evals/evals/issue-backlog-stats/**'
+          - 'tools/skill-evals/evals/issue-board-sync/**'
           - 'tools/skill-evals/evals/issue-deduplicate/**'
           - 'tools/skill-evals/evals/issue-fix-workflow/**'
           - 'tools/skill-evals/evals/issue-reassess-stats/**'
@@ -375,6 +380,7 @@ family:release-management:
           - 'tools/skill-evals/evals/release-announce-draft/**'
           - 'tools/skill-evals/evals/release-archive-sweep/**'
           - 'tools/skill-evals/evals/release-audit-report/**'
+          - 'tools/skill-evals/evals/release-backport-sync/**'
           - 'tools/skill-evals/evals/release-keys-sync/**'
           - 'tools/skill-evals/evals/release-prepare/**'
           - 'tools/skill-evals/evals/release-promote/**'
@@ -578,6 +584,7 @@ contract:sbom-pipeline:
       - changed-files:
           - any-glob-to-any-file:
               - 'tools/sbom-pipeline/**'
+              - 'tools/sbom-pipeline-python/**'
 
 contract:scan-format:
   - any:
@@ -589,6 +596,7 @@ contract:security-cross-ref:
   - any:
       - changed-files:
           - any-glob-to-any-file:
+              - 'tools/ghsa/**'
               - 'tools/osv/**'
 
 contract:security-model:
@@ -652,6 +660,7 @@ substrate:analytics:
   - any:
       - changed-files:
           - any-glob-to-any-file:
+              - 'tools/board-sync/**'
               - 'tools/contributor-metrics/**'
               - 'tools/dashboard-generator/**'
               - 'tools/pr-management/**'
